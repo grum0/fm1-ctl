@@ -130,6 +130,21 @@ been tried). Version 0.2.0 adds:
   voice, the accent on each cycle's first hit, Reset also cleared by a Song Position Pointer; no separate Grids
   swing (it follows the global Swing).
 
+**0.5.5** (the Zoom ST-224 and its chop part):
+
+- **The ST-224 as an instrument** (Rig: "Zoom ST-224", channel 1, as the unit comes up at power-on). With the drum
+  part on it, the kit lanes play Grumo's pad layout (bank 1 the kit 36–43, bank 2 percussion 44–51), whatever the
+  lane-note settings say. The pads play only while a note is held, so each hit is held until that pad's next hit, at
+  most the pad's own length (Drums → ST-224 → Hold pads at most); the open hat stops at the next closed hat.
+- **Hit levels**: the ST-224 ignores velocity, so a hit's level goes out as poly pressure (note 60 + pad, 0–99) just
+  before it, when it changes and on each pad's first hit in a bar; or soft snares go to the ghost-snare pad (43), or
+  both. The pressure sets the pad's LEVEL on the unit.
+- **The chop part** (Drums → Chops): bank 3's eight slices of one break (52–59) on the ST-224's channel, each held
+  one chop length (1/16 to 1 bar). In order the break plays straight; Rearrange swaps slices, stutters, plays the
+  other half of the break or leaves a gap, from the seed and the bar (Mutate changes it as it does the other parts).
+- **Panic** no longer sends Reset All Controllers to the ST-224's channel: on the unit it sets every pad's level to
+  49, its pan to the middle and turns the effect and reverse off.
+
 **0.5.3** (full Grids controls, density per lane group, Ghosts):
 
 - **Density per lane group** (Drums): kick, snare / clap / rim, and percussion and hats, each on top of Density, in

@@ -121,7 +121,12 @@ void eng_range(int id, int *lo, int *hi)
         case F_GHOSTS: case F_M_BIAS: case F_M_SHAPE: case F_M_STEPS: case F_M_SHUFFLE: break;
         case F_M_MEMORY: h = 1; break;
         case F_M_LEN: l = 1, h = 16; break;
-        case F_M_RHYTHM: case F_ROOM: h = 2; break;
+        case F_M_RHYTHM: case F_ROOM: case F_ST_LEVEL: h = 2; break;
+        case F_ST_HOLD: h = 5; break;
+        case F_CHOPS: h = 1; break;
+        case F_CHOP_CHAN: h = 15; break;
+        case F_CHOP_LEN: h = 4; break;
+        case F_CHOP_MIX: break;
         default:
             if (id >= F_G_ROT0 && id < F_G_ROT0 + 3)
                 h = 31;
@@ -217,6 +222,12 @@ int eng_get(int id)
         case F_M_LEN: return E.g.m_len;
         case F_M_RHYTHM: return E.g.m_rhythm;
         case F_ROOM: return E.g.room;
+        case F_ST_LEVEL: return E.g.st_level;
+        case F_ST_HOLD: return E.g.st_hold;
+        case F_CHOPS: return E.g.chops;
+        case F_CHOP_CHAN: return E.g.chop_chan;
+        case F_CHOP_LEN: return E.g.chop_len;
+        case F_CHOP_MIX: return E.g.chop_mix;
         default:
             if (id >= F_G_ROT0 && id < F_G_ROT0 + 3)
                 return E.g.g_rot[id - F_G_ROT0];
@@ -713,6 +724,11 @@ void eng_panic(int64_t now)
     for (p = 0; p < GEN_NPARTS; p++)
         if (E.g.part[p].dev == DV_TANZBAR)
             tanz_chans |= 1u << E.g.part[p].chan;
+    for (p = 0; p < GEN_NPARTS; p++)            /* (0.5.5: nor the ST-224's: it would set every pad's level to 49, */
+        if (E.g.part[p].dev == DV_ST224)        /* its pans to the middle, and its effect and reverse off) */
+            tanz_chans |= 1u << E.g.part[p].chan;
+    if (E.g.chops)
+        tanz_chans |= 1u << E.g.chop_chan;
     for (ch = 0; ch < 16; ch++) {                /* and whatever else is sounding, on every channel */
         send3(0xB0u | (uint32_t)ch, 123, 0);     /* all notes off */
         send3(0xB0u | (uint32_t)ch, 120, 0);     /* all sound off */
@@ -803,6 +819,7 @@ int eng_style_tempo(int on)
     gen_style_bpm(st, &lo, &hi);
     return t < lo ? lo : t > hi ? hi : t;
 }
+int eng_lane_note(int lane) { return gen_lane_out(lane); }
 void eng_grids_reset(void)
 {
     E.g.g_origin = gen_song_bar() + 1u;          /* (a pure function of the bar again from there) */
@@ -889,6 +906,12 @@ static void set_one(int id, int v, int64_t now)
         case F_M_LEN: E.g.m_len = (uint8_t)v; break;
         case F_M_RHYTHM: E.g.m_rhythm = (uint8_t)v; break;
         case F_ROOM: E.g.room = (uint8_t)v; break;
+        case F_ST_LEVEL: E.g.st_level = (uint8_t)v; break;
+        case F_ST_HOLD: E.g.st_hold = (uint8_t)v; break;
+        case F_CHOPS: E.g.chops = (uint8_t)v; break;
+        case F_CHOP_CHAN: E.g.chop_chan = (uint8_t)v; break;
+        case F_CHOP_LEN: E.g.chop_len = (uint8_t)v; break;
+        case F_CHOP_MIX: E.g.chop_mix = (uint8_t)v; break;
         default:
             if (id >= F_G_ROT0 && id < F_G_ROT0 + 3)
                 E.g.g_rot[id - F_G_ROT0] = (uint8_t)v;

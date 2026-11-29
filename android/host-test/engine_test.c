@@ -2243,6 +2243,183 @@ static void test_marble_054(void)
     printf("0.5.4: Grids as agreed, Marble upgrade, chords make room ok\n");
 }
 
+/* 0.5.5: the ST-224 (drums on channel 10's status nibble 9) and its chop part */
+static int st_off(int i)                                   /* the log index of note-on i's note off, or -1 */
+{
+    int j, st = log_[i].m[0] & 0x0F;
+    for (j = i + 1; j < nlog; j++)
+        if (log_[j].n == 3 && (log_[j].m[0] & 0x0F) == st && log_[j].m[1] == log_[i].m[1] &&
+            ((log_[j].m[0] & 0xF0) == 0x80 || ((log_[j].m[0] & 0xF0) == 0x90 && !log_[j].m[2])))
+            return j;
+    return -1;
+}
+static int st_next_on(int i, int note)                     /* the next note-on of that note on i's channel, or -1 */
+{
+    int j;
+    for (j = i + 1; j < nlog; j++)
+        if (log_[j].n == 3 && log_[j].m[0] == log_[i].m[0] && log_[j].m[1] == note && log_[j].m[2])
+            return j;
+    return -1;
+}
+static void st_begin(int style, int level, int hold)
+{
+    gr_begin(style, 0);
+    eng_set(F_PART(GP_DRUMS, PF_DEV), DV_ST224, vnow);
+    eng_set(F_ST_LEVEL, level, vnow);
+    eng_set(F_ST_HOLD, hold, vnow);
+}
+static void test_st224_055(void)
+{
+    static const int HOLD[16] = {96, 96, 96, 48, 24, 96, 384, 48, 96, 96, 72, 72, 48, 24, 24, 192};
+    const int64_t SUB = 500 * MS / 96, TOL = 2 * MS;
+    int i, ons, outside, longer, badhold, badcut, badlvl, press, soft37, n43, k, m;
+    int lv[128];
+    int seen[16];
+    /* the kit on Grumo's pads, held until the pad's next hit, levels by pressure */
+    st_begin(GS_BOOMBAP, ST_LV_PRESS, 0);
+    eng_set(F_GHOSTS, 127, vnow);
+    eng_set(F_PART(GP_DRUMS, PF_DENS), 110, vnow);
+    gr_go(16000);
+    ons = outside = longer = badhold = badcut = badlvl = press = soft37 = n43 = 0;
+    for (i = 0; i < 128; i++)
+        lv[i] = -1;
+    memset(seen, 0, sizeof seen);
+    for (i = 0; i < nlog; i++) {
+        int st = log_[i].m[0], nt = log_[i].m[1], off, nx, pd;
+        if (log_[i].n != 3)
+            continue;
+        if (st == 0xA9) {
+            press++;
+            CHECK(nt >= 60 && nt < 76 && log_[i].m[2] >= 1 && log_[i].m[2] <= 99, "pressure %d %d", nt, log_[i].m[2]);
+            lv[nt] = log_[i].m[2];
+            continue;
+        }
+        if (st != 0x99 || !log_[i].m[2])
+            continue;
+        ons++;
+        if (nt < 36 || nt > 51) {
+            outside++;
+            continue;
+        }
+        pd = nt - 36;
+        seen[pd] = 1;
+        n43 += nt == 43;
+        soft37 += nt == 37 && log_[i].m[2] < 64;
+        if (lv[60 + pd] != 1 + log_[i].m[2] * 98 / 127)
+            badlvl++;
+        off = st_off(i);
+        CHECK(off > 0, "drum note %d never ended", nt);
+        if (off < 0)
+            continue;
+        longer += log_[off].t - log_[i].t > 8 * SUB + TOL;
+        badhold += log_[off].t - log_[i].t > HOLD[pd] * SUB + TOL;
+        nx = st_next_on(i, nt);
+        if (nx > 0 && log_[off].t > log_[nx].t + TOL)
+            badhold++;
+        if (nt == 41 && (nx = st_next_on(i, 40)) > 0 && log_[off].t > log_[nx].t + TOL)
+            badcut++;
+    }
+    CHECK(ons > 100 && outside == 0, "ST-224: %d hits, %d off its pads", ons, outside);
+    CHECK(seen[0] && seen[1] && seen[4], "ST-224: kick, snare or closed hat missing");
+    CHECK(longer > ons / 4, "ST-224: only %d of %d hits held past the old gate", longer, ons);
+    CHECK(badhold == 0, "ST-224: %d hits held too long or past the pad's next hit", badhold);
+    CHECK(badcut == 0, "ST-224: %d open hats not cut by the closed hat", badcut);
+    CHECK(press > 0 && badlvl == 0, "ST-224: %d pressures, %d hits at the wrong level", press, badlvl);
+    CHECK(soft37 > 0 && n43 == 0, "pressure mode: %d soft snares on the snare pad, %d on the ghost pad", soft37, n43);
+    CHECK(eng_lane_note(L_CLAP) == 38 && eng_lane_note(L_RIM) == 39 && eng_lane_note(L_CYM) == 42 &&
+          eng_lane_note(L_SIM1) == eng_get(F_LANE0 + L_SIM1), "ST-224 lane notes");
+    eng_set(F_PART(GP_DRUMS, PF_DEV), DV_TANZBAR, vnow);
+    CHECK(eng_lane_note(L_CLAP) == eng_get(F_LANE0 + L_CLAP), "Tanzbär lane notes");
+    /* the ghost pad, no pressure */
+    st_begin(GS_BOOMBAP, ST_LV_GHOST, 0);
+    eng_set(F_GHOSTS, 127, vnow);
+    gr_go(16000);
+    CHECK(count(0xA0, 9) == 0, "ghost mode sent pressure");
+    CHECK(gr_count(43, 1, 127) > 0 && gr_count(37, 1, 63) == 0, "ghost mode: soft snares not on the ghost pad");
+    /* both: ghosts on their pad, with levels */
+    st_begin(GS_BOOMBAP, ST_LV_BOTH, 0);
+    eng_set(F_GHOSTS, 127, vnow);
+    gr_go(8000);
+    CHECK(count(0xA0, 9) > 0 && gr_count(43, 1, 127) > 0, "both: no pressure or no ghost pad");
+    /* Hold 1/16: nothing held longer */
+    st_begin(GS_PFUNK, ST_LV_PRESS, 1);
+    gr_go(8000);
+    for (i = k = 0; i < nlog; i++)
+        if (log_[i].n == 3 && log_[i].m[0] == 0x99 && log_[i].m[2]) {
+            int off = st_off(i);
+            k += off < 0 || log_[off].t - log_[i].t > 24 * SUB + TOL;
+        }
+    CHECK(k == 0, "Hold 1/16: %d hits longer", k);
+    /* the chop part in order: slices 1..8 an eighth each, held to the next */
+    gr_begin(GS_BOOMBAP, 0);
+    eng_set(F_PHRASE, 0, vnow);
+    eng_set(F_CHOP_CHAN, 0, vnow);
+    eng_set(F_CHOP_MIX, 0, vnow);
+    eng_set(F_CHOPS, 1, vnow);
+    gr_go(8000);
+    for (i = k = m = 0; i < nlog; i++)
+        if (log_[i].n == 3 && log_[i].m[0] == 0x90 && log_[i].m[2]) {
+            int off = st_off(i);
+            CHECK(log_[i].m[1] == 52 + k % 8, "chops in order: slot %d played %d", k, log_[i].m[1]);
+            if (off > 0 && log_[off].at < vnow && llabs(log_[off].t - log_[i].t - 48 * SUB) > TOL)   /* (not the stop's) */
+                m++;
+            k++;
+        }
+    CHECK(k >= 24 && m == 0, "chops in order: %d slices, %d not an eighth long", k, m);
+    /* a bar long: one slice a bar, going round */
+    gr_begin(GS_BOOMBAP, 0);
+    eng_set(F_CHOP_CHAN, 0, vnow);
+    eng_set(F_CHOP_MIX, 0, vnow);
+    eng_set(F_CHOP_LEN, 4, vnow);
+    eng_set(F_CHOPS, 1, vnow);
+    gr_go(10000);
+    for (i = k = 0; i < nlog; i++)
+        if (log_[i].n == 3 && log_[i].m[0] == 0x90 && log_[i].m[2]) {
+            CHECK(log_[i].m[1] == 52 + k % 8, "bar chops: bar %d played %d", k, log_[i].m[1]);
+            k++;
+        }
+    CHECK(k >= 4 && k <= 6, "bar chops: %d slices in 5 bars", k);
+    /* rearranged: not in order, and the same from the same seed */
+    {
+        uint8_t a[64], b[64];
+        int na = 0, nb = 0, diff = 0;
+        for (m = 0; m < 2; m++) {
+            gr_begin(GS_BOOMBAP, 0);
+            eng_set(F_PHRASE, 0, vnow);
+            eng_set(F_CHOP_CHAN, 0, vnow);
+            eng_set(F_CHOP_MIX, 110, vnow);
+            eng_set(F_CHOPS, 1, vnow);
+            gr_go(8000);
+            for (i = 0; i < nlog; i++)
+                if (log_[i].n == 3 && log_[i].m[0] == 0x90 && log_[i].m[2]) {
+                    if (m == 0 && na < 64)
+                        a[na++] = log_[i].m[1];
+                    if (m == 1 && nb < 64)
+                        b[nb++] = log_[i].m[1];
+                }
+        }
+        CHECK(na == nb && !memcmp(a, b, (size_t)na), "rearranged chops differ between runs");
+        for (i = 0; i < na; i++)
+            diff += a[i] != 52 + i % 8;
+        CHECK(diff > 0, "rearranged chops play in order");
+        CHECK(na >= 24, "rearranged chops: %d slices", na);
+    }
+    /* panic: no reset of controllers on the ST-224's channel (or the chops') */
+    st_begin(GS_BOOMBAP, ST_LV_PRESS, 0);
+    eng_set(F_CHOP_CHAN, 2, vnow);
+    eng_set(F_CHOPS, 1, vnow);
+    nlog = 0;
+    eng_panic(vnow);
+    for (i = k = m = 0; i < nlog; i++)
+        if (log_[i].n == 3 && (log_[i].m[0] & 0xF0) == 0xB0 && log_[i].m[1] == 121) {
+            int ch = log_[i].m[0] & 15;
+            k += ch == 9 || ch == 2;
+            m++;
+        }
+    CHECK(k == 0 && m == 14, "panic: %d resets on the ST-224's channels, %d in all", k, m);
+    printf("0.5.5: ST-224 and chop part ok\n");
+}
+
 int main(void)
 {
     test_ranges();
@@ -2277,6 +2454,7 @@ int main(void)
     test_e_052();
     test_grids_053();
     test_marble_054();
+    test_st224_055();
     test_panic();
     printf(fails ? "FAILED (%d)\n" : "ok\n", fails);
     free(log_);

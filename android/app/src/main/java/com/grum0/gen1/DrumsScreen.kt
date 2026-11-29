@@ -25,6 +25,9 @@ private val HATS = listOf("With the kit", "1/4", "1/8", "1/16")
 private val GROUPS = listOf("Kick density", "Snare, clap, rim density", "Percussion and hats density")
 private val VOICES = listOf("BD", "SD", "HH")
 private val GRES = listOf("half speed", "normal", "double speed")
+private val ST_LEVEL = listOf("Pressure (the pad's level per hit)", "Ghost-snare pad (soft snares)", "Both")
+private val ST_HOLD = listOf("Each pad's own", "1/16", "1/8", "1/4", "1/2", "1 bar")
+private val CHOP_LEN = listOf("1/16", "1/8", "1/4", "1/2", "1 bar")
 private val FILLS = listOf("at the phrase's end", "never", "every bar", "every 2 bars", "every 4 bars", "every 8 bars", "every 16 bars")
 
 @Composable
@@ -47,6 +50,32 @@ fun DrumsScreen(s: Store) {
                 if (s.vals[F.SIM_CHAN] == 0) "same as the drums" else "ch ${s.vals[F.SIM_CHAN]}",
                 listOf("same as the drums") + List(16) { "ch ${it + 1}" },
             ) { s.set(F.SIM_CHAN, it) }
+        }
+
+        if (s.drumsOnSt224()) Section("ST-224 (the drums' instrument)") {
+            Text(
+                "Pads: bank 1 the kit (36–43), bank 2 percussion (44–51). Each hit is held until the pad's next hit, " +
+                    "at most the pad's own length; the open hat stops at the closed hat. Velocity doesn't reach the " +
+                    "ST-224, so a hit's level goes out as poly pressure just before it (this sets the pad's LEVEL on the unit).",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Pick("Hit levels by", ST_LEVEL.getOrElse(s.vals[F.ST_LEVEL]) { "?" }, ST_LEVEL) { s.set(F.ST_LEVEL, it) }
+            Pick("Hold pads at most", ST_HOLD.getOrElse(s.vals[F.ST_HOLD]) { "?" }, ST_HOLD) { s.set(F.ST_HOLD, it) }
+        }
+
+        Section("Chops (ST-224 bank 3)") {
+            Text(
+                "Bank 3's eight pads (52–59) are slices of one break, played on the ST-224's channel (${s.st224Chan()}) " +
+                    "with the drums. In order, the break plays straight; Rearrange swaps slices, stutters and leaves gaps. " +
+                    "Each slice is held one chop length, with no tempo following (resample on the unit for big tempo changes).",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            SwitchRow("Chops", s.vals[F.CHOPS] == 1) { s.set(F.CHOPS, if (it) 1 else 0) }
+            if (s.vals[F.CHOPS] == 1) {
+                Text("Chop length", style = MaterialTheme.typography.bodyMedium)
+                ChipGrid(CHOP_LEN, { it == s.vals[F.CHOP_LEN] }, 5) { s.set(F.CHOP_LEN, it) }
+                SliderRow(s, "Rearrange", F.CHOP_MIX, { if (it == 0) "in order" else "$it" })
+            }
         }
 
         Section("Hats, flams, fills") {
@@ -82,6 +111,7 @@ fun DrumsScreen(s: Store) {
         }
 
         Section("This bar, lane by lane") {
+            if (s.drumsOnSt224()) Text("On the ST-224 the kit lanes play its pads (the numbers shown); the Simmons lanes keep theirs.", style = MaterialTheme.typography.bodySmall)
             for (l in 0 until F.NLANES) LaneRow(s, l)
             SmallButton("Reset lane notes to the Tanzbär's") { s.resetLaneNotes() }
         }
@@ -95,7 +125,10 @@ private fun LaneRow(s: Store, lane: Int) {
     Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(s.laneNames[lane], Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Stepper("${s.vals[id]}", { s.set(id, s.vals[id] - 1) }, { s.set(id, s.vals[id] + 1) })
+            if (s.drumsOnSt224() && lane < F.L_SIM1)
+                Text("pad ${Native.nLaneNote(lane)}", style = MaterialTheme.typography.bodyMedium)
+            else
+                Stepper("${s.vals[id]}", { s.set(id, s.vals[id] - 1) }, { s.set(id, s.vals[id] + 1) })
         }
         Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             for (i in 0 until 16) {

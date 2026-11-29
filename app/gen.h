@@ -15,7 +15,14 @@ enum { L_KICK, L_SNARE, L_RIM, L_CLAP, L_CHH, L_OHH, L_TOML, L_TOMH, L_CONGL, L_
 enum { GEN_LOCK_KICK, GEN_LOCK_SNARE, GEN_LOCK_OHAT, GEN_LOCK_CLAP, GEN_NLOCK };
 /* the drum lanes' density groups (0.5.3) */
 enum { GEN_GRP_KICK, GEN_GRP_SNARE, GEN_GRP_PERC, GEN_NGRP };
-enum { DV_GENERIC, DV_MB33, DV_HADES, DV_MONOLOGUE, DV_JV1010, DV_VOLCAFM, DV_MBASE, DV_TANZBAR, GEN_NDEV };
+enum { DV_GENERIC, DV_MB33, DV_HADES, DV_MONOLOGUE, DV_JV1010, DV_VOLCAFM, DV_MBASE, DV_TANZBAR, DV_ST224, GEN_NDEV };
+/* the Zoom SampleTrak ST-224 (0.5.5): its pads' notes (bank 1 kit 36..43, bank 2 percussion 44..51, bank 3 chops
+ * 52..59), poly pressure on note 60 + pad for a pad's level 0..99 */
+#define GEN_ST_PAD0 36
+#define GEN_ST_CHOP0 52
+#define GEN_ST_LEVEL0 60
+enum { ST_LV_PRESS, ST_LV_GHOST, ST_LV_BOTH, ST_NLV };   /* the ST-224's hit levels: by pressure, soft snares to the
+                                                          * ghost-snare pad, or both */
 enum { GS_DILLA, GS_SOULQ, GS_GFUNK, GS_BOMB, GS_QUINCY, GS_JUSTIFIED, GS_MPLS, GS_NPG, GS_NJS, GS_BOOGIE, GS_PFUNK,
        GS_JAZZFUNK, GS_ELECTRO, GS_ELECTRO2, GS_WONKY, GS_BIGBEAT, GS_BRAINDANCE, GS_DETROIT, GS_808, GS_GLITCH,
        GS_HALFTIME, GS_FLAT, GS_RAVE, GS_ACIDDREAM,
@@ -107,6 +114,13 @@ typedef struct {
     uint8_t m_memory, m_shuffle, m_len;  /* Marble: Déjà vu memory (0/1), shuffle (0..127), loop length 1..16 (16) */
     uint8_t m_rhythm;                    /* Marble: 0 coin (as before), 1 answer, 2 Markov */
     uint8_t room;                        /* chords make room for the lead: 0 off, 1 shorten, 2 drop */
+    /* 0.5.5: the ST-224 (the drum part on DV_ST224) and the chop part on its bank 3 (defaults: off) */
+    uint8_t st_level;                    /* ST_LV_*: how a hit's level reaches it (velocity is ignored there) */
+    uint8_t st_hold;                     /* how long a pad is held at most: 0 each pad's own, 1..5 1/16 .. 1 bar */
+    uint8_t chops;                       /* 1: the chop part plays bank 3's slices, on the drum part's clock */
+    uint8_t chop_chan;                   /* its channel 0..15 (the app sets the ST-224's) */
+    uint8_t chop_len;                    /* how long each slice is held: 0..4, 1/16 .. 1 bar (1: an eighth) */
+    uint8_t chop_mix;                    /* 0..127: how far the slices are rearranged (0: the break in order) */
 } gen_cfg_t;
 
 typedef void (*gen_out_t)(uint32_t status, uint32_t d1, uint32_t d2);
@@ -130,6 +144,7 @@ int gen_phrase_bars(void);
 void gen_chord_text(char *b);            /* "Cm9" */
 int gen_part_heard(int p);               /* the part has a note on now */
 uint16_t gen_lane_steps(int lane);       /* the drum part's hits this bar (for the screen) */
+int gen_lane_out(int lane);              /* the note a drum lane sends now (on the ST-224: its pad; 0.5.5) */
 
 const char *gen_style_name(int s);
 int gen_style_cat(int s);                /* CAT_* */

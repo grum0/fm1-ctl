@@ -4,7 +4,8 @@
  *   golden     every style under every drum mode, all seven parts on, four bars at 120 BPM from a fixed seed; one
  *              fingerprint (FNV-1a over every message and its time) per pair, compared with golden.txt. A change
  *              to a style nobody meant to touch shows up here. After a change made on purpose:
- *              `render golden --update` rewrites golden.txt (say so in the commit).
+ *              `render golden --update` rewrites golden.txt (say so in the commit). Lines "st STYLE ...": the same
+ *              in drum mode Style with the drums on the ST-224 and its chop part on (0.5.5).
  *   preview    one standard MIDI file per style (eight bars at the middle of the style's tempo range, drum mode
  *              Style, one track per part on Grumo's channels) into a directory, to audition on the MPC.
  *
@@ -29,6 +30,7 @@ typedef struct { int64_t t; uint8_t m[3]; uint8_t n; } ev_t;
 static ev_t *evs;
 static int nev, capev;
 static int64_t vnow;
+static int run_st;                             /* 1: the drums on the ST-224 (channel 1) with the chop part on */
 
 static void sink(void *ud, int64_t when, const uint8_t *m, int n)
 {
@@ -64,6 +66,12 @@ static int64_t run(int style, int dmode, unsigned parts, int bpm, int bars)
         eng_set(F_PART(p, PF_DEV), PART_INST[p].dev, vnow);
         eng_set(F_PART(p, PF_ON), (int)((parts >> p) & 1u), vnow);
     }
+    if (run_st) {
+        eng_set(F_PART(GP_DRUMS, PF_CHAN), 0, vnow);
+        eng_set(F_PART(GP_DRUMS, PF_DEV), DV_ST224, vnow);
+        eng_set(F_CHOP_CHAN, 0, vnow);
+        eng_set(F_CHOPS, 1, vnow);
+    }
     nev = 0;
     t0 = vnow;
     eng_play(1, vnow);
@@ -84,43 +92,63 @@ static uint64_t fnv(uint64_t h, const void *p, size_t n)
     return h;
 }
 
+static void fingerprint(char *out, size_t n, const char *pre, int s, int m, int64_t t0)
+{
+    int i;
+    uint64_t h = 14695981039346656037ull;
+    for (i = 0; i < nev; i++) {
+        int64_t dt = evs[i].t - t0;
+        h = fnv(h, &dt, sizeof dt);
+        h = fnv(h, evs[i].m, evs[i].n);
+    }
+    if (m < 0)
+        snprintf(out, n, "%s%d %016llx %d", pre, s, (unsigned long long)h, nev);
+    else
+        snprintf(out, n, "%s%d %d %016llx %d", pre, s, m, (unsigned long long)h, nev);
+}
+
 static int golden(int update)
 {
     const char *path = "golden.txt";
-    int s, m, nm = gen_nmodes(GP_DRUMS), bad = 0, lines = 0;
+    int s, m, nm = gen_nmodes(GP_DRUMS), bad = 0, lines = 0, slines = 0;
     FILE *f;
     char want[256];
     char (*got)[96] = calloc((size_t)(GEN_NSTYLES * nm), sizeof *got);
-    if (!got)
+    char (*gst)[96] = calloc((size_t)GEN_NSTYLES, sizeof *gst);
+    if (!got || !gst)
         return 2;
     for (s = 0; s < GEN_NSTYLES; s++)
         for (m = 0; m < nm; m++) {
-            int i;
-            uint64_t h = 14695981039346656037ull;
             int64_t t0 = run(s, m, (1u << GEN_NPARTS) - 1u, 120, 4);
-            for (i = 0; i < nev; i++) {
-                int64_t dt = evs[i].t - t0;
-                h = fnv(h, &dt, sizeof dt);
-                h = fnv(h, evs[i].m, evs[i].n);
-            }
-            snprintf(got[s * nm + m], sizeof got[0], "%d %d %016llx %d", s, m, (unsigned long long)h, nev);
+            fingerprint(got[s * nm + m], sizeof got[0], "", s, m, t0);
         }
+    run_st = 1;
+    for (s = 0; s < GEN_NSTYLES; s++) {
+        int64_t t0 = run(s, 0, (1u << GEN_NPARTS) - 1u, 120, 4);
+        fingerprint(gst[s], sizeof gst[0], "st ", s, -1, t0);
+    }
+    run_st = 0;
     if (update) {
         f = fopen(path, "w");
         if (!f)
             return 2;
-        fprintf(f, "# GEN-1 golden output: style, drum mode, fingerprint, messages (render.c; seed %d, 4 bars at 120)\n", SEED);
+        fprintf(f, "# GEN-1 golden output: style, drum mode, fingerprint, messages (render.c; seed %d, 4 bars at 120);\n"
+                   "# \"st\" lines: style in drum mode Style on the ST-224 with its chop part\n", SEED);
         for (s = 0; s < GEN_NSTYLES * nm; s++)
             fprintf(f, "%s\n", got[s]);
+        for (s = 0; s < GEN_NSTYLES; s++)
+            fprintf(f, "%s\n", gst[s]);
         fclose(f);
-        printf("golden: wrote %d fingerprints to %s\n", GEN_NSTYLES * nm, path);
+        printf("golden: wrote %d fingerprints to %s\n", GEN_NSTYLES * nm + GEN_NSTYLES, path);
         free(got);
+        free(gst);
         return 0;
     }
     f = fopen(path, "r");
     if (!f) {
         printf("golden: %s missing (run with --update)\n", path);
         free(got);
+        free(gst);
         return 1;
     }
     while (fgets(want, sizeof want, f)) {
@@ -128,6 +156,19 @@ static int golden(int update)
         if (want[0] == '#')
             continue;
         want[strcspn(want, "\n")] = 0;
+        if (!strncmp(want, "st ", 3)) {
+            if (sscanf(want + 3, "%d", &ws) != 1 || ws < 0 || ws >= GEN_NSTYLES) {
+                printf("golden: a line for a style that no longer exists: %s\n", want);
+                bad++;
+                continue;
+            }
+            slines++;
+            if (strcmp(want, gst[ws])) {
+                printf("golden: %s on the ST-224 with chops changed (was %s, now %s)\n", gen_style_name(ws), want, gst[ws]);
+                bad++;
+            }
+            continue;
+        }
         if (sscanf(want, "%d %d", &ws, &wm) != 2 || ws < 0 || ws >= GEN_NSTYLES || wm < 0 || wm >= nm) {
             printf("golden: a line for a style or mode that no longer exists: %s\n", want);
             bad++;
@@ -141,14 +182,16 @@ static int golden(int update)
         }
     }
     fclose(f);
-    if (lines < GEN_NSTYLES * nm)
-        printf("golden: %d style/mode pairs have no fingerprint yet (new styles: run with --update)\n", GEN_NSTYLES * nm - lines);
+    if (lines < GEN_NSTYLES * nm || slines < GEN_NSTYLES)
+        printf("golden: %d style/mode pairs have no fingerprint yet (new styles: run with --update)\n",
+               GEN_NSTYLES * nm - lines + GEN_NSTYLES - slines);
     free(got);
+    free(gst);
     if (bad) {
         printf("golden: %d differences. If the change is meant, run `render golden --update` and say so in the commit.\n", bad);
         return 1;
     }
-    printf("golden: %d style/mode pairs unchanged\n", lines);
+    printf("golden: %d style/mode pairs and %d ST-224 runs unchanged\n", lines, slines);
     return 0;
 }
 

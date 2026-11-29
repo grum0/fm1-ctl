@@ -24,7 +24,8 @@ int main(void)
     KN("G_SWING", F_G_SWING); KN("G_RES", F_G_RES); KN("G_OHAT", F_G_OHAT); KN("GHOSTS", F_GHOSTS);
     KN("G_ROT0", F_G_ROT0); KN("M_BIAS", F_M_BIAS); KN("M_SHAPE", F_M_SHAPE); KN("M_STEPS", F_M_STEPS);
     KN("M_MEMORY", F_M_MEMORY); KN("M_SHUFFLE", F_M_SHUFFLE); KN("M_LEN", F_M_LEN); KN("M_RHYTHM", F_M_RHYTHM);
-    KN("ROOM", F_ROOM);
+    KN("ROOM", F_ROOM); KN("ST_LEVEL", F_ST_LEVEL); KN("ST_HOLD", F_ST_HOLD); KN("CHOPS", F_CHOPS);
+    KN("CHOP_CHAN", F_CHOP_CHAN); KN("CHOP_LEN", F_CHOP_LEN); KN("CHOP_MIX", F_CHOP_MIX);
     KN("COUNT", F_COUNT);
     printf("\n");
     KN("PF_ON", PF_ON); KN("PF_CHAN", PF_CHAN); KN("PF_DEV", PF_DEV); KN("PF_VAR", PF_VAR); KN("PF_DENS", PF_DENS);
@@ -38,9 +39,10 @@ int main(void)
     KN("GP_LEAD", GP_LEAD); KN("GP_KICK", GP_KICK); KN("GP_RAND", GP_RAND);
     KN("DV_GENERIC", DV_GENERIC); KN("DV_MB33", DV_MB33); KN("DV_HADES", DV_HADES); KN("DV_MONOLOGUE", DV_MONOLOGUE);
     KN("DV_JV1010", DV_JV1010); KN("DV_VOLCAFM", DV_VOLCAFM); KN("DV_MBASE", DV_MBASE); KN("DV_TANZBAR", DV_TANZBAR);
+    KN("DV_ST224", DV_ST224);
     KN("CLK_INT_OUT", CLK_INT_OUT); KN("CLK_INT", CLK_INT); KN("CLK_EXT", CLK_EXT);
     KN("DS_ALL", DS_ALL); KN("DS_KIT", DS_KIT); KN("DS_SIM", DS_SIM);
-    KN("L_KICK", L_KICK); KN("L_SNARE", L_SNARE); KN("L_CHH", L_CHH);
+    KN("L_KICK", L_KICK); KN("L_SNARE", L_SNARE); KN("L_CHH", L_CHH); KN("L_SIM1", L_SIM1);
     printf("    fun part(p: Int, f: Int) = PART0 + p * 8 + f\n    fun trk(t: Int, f: Int) = TRK0 + t * 5 + f\n}\n");
     return 0;
 }

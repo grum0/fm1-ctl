@@ -545,6 +545,17 @@ JNIEXPORT void JNICALL J(nGridsReset)(JNIEnv *env, jobject self)
     pthread_mutex_unlock(&mu);
 }
 
+/* 0.5.5: the note a drum lane sends now (on the ST-224 its pad, which the lane-note setting doesn't move) */
+JNIEXPORT jint JNICALL J(nLaneNote)(JNIEnv *env, jobject self, jint lane)
+{
+    int v;
+    (void)env, (void)self;
+    pthread_mutex_lock(&mu);
+    v = eng_lane_note(lane);
+    pthread_mutex_unlock(&mu);
+    return v;
+}
+
 /* 0.5.0: the Tanzbär's sound, worked out by the engine; the screen sends what these return */
 JNIEXPORT jint JNICALL J(nBellMelodic)(JNIEnv *env, jobject self, jint mode)
 {

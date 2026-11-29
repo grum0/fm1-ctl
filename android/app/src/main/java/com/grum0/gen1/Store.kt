@@ -26,6 +26,7 @@ val INSTRUMENTS = listOf(
     Instrument("jv1010b", "Roland JV-1010, 2nd part", F.DV_JV1010, 7),   // (it is multitimbral: a second part, a second channel)
     Instrument("volca", "Volca FM", F.DV_VOLCAFM, 2),
     Instrument("other", "Other (generic)", F.DV_GENERIC, 16),
+    Instrument("st224", "Zoom ST-224", F.DV_ST224, 1),   // 0.5.5 (it goes back to channel 1 at power-on)
 )
 
 /** The first build's placeholder channels: saved channels equal to these were never set by hand, and give way to the real ones. */
@@ -185,6 +186,12 @@ class Store(ctx: Context) {
     // ------------------------------------------------------------------ the Tanzbär's sound per style and key --
     private fun tanzIndex() = INSTRUMENTS.indexOfFirst { it.dev == F.DV_TANZBAR }
 
+    /** The drum part's instrument is the ST-224 (0.5.5: its pads, holds and levels; the lane notes are its pads). */
+    fun drumsOnSt224() = INSTRUMENTS[target[F.GP_DRUMS]].dev == F.DV_ST224
+
+    /** The ST-224's channel, 1..16. */
+    fun st224Chan() = INSTRUMENTS.indexOfFirst { it.dev == F.DV_ST224 }.let { if (it >= 0) chan[it] else 1 }
+
     /** The drums play on the Tanzbär (the part is on and its instrument is the Tanzbär). */
     private fun drumsOnTanz() =
         vals[F.part(F.GP_DRUMS, F.PF_ON)] == 1 && INSTRUMENTS[target[F.GP_DRUMS]].dev == F.DV_TANZBAR
@@ -249,6 +256,7 @@ class Store(ctx: Context) {
         }
         Native.nSet(F.KEYS_CHAN, chan[keysTarget] - 1)
         Native.nSet(F.SEQ_CH, chan[seqTarget] - 1)
+        INSTRUMENTS.indexOfFirst { it.dev == F.DV_ST224 }.takeIf { it >= 0 }?.let { Native.nSet(F.CHOP_CHAN, chan[it] - 1) }   // (the chop part: the ST-224's)
         refreshAll()
         touch()
     }

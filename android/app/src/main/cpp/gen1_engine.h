@@ -55,6 +55,12 @@ enum {
                                           *        Shuffle (0), Length (16), Rhythm (0 coin, 1 answer, 2 Markov) */
     F_M_SHAPE, F_M_STEPS, F_M_MEMORY, F_M_SHUFFLE, F_M_LEN, F_M_RHYTHM,
     F_ROOM,                              /*        chords make room for the lead (0 off, 1 shorten, 2 drop) */
+    F_ST_LEVEL,                          /* 0.5.5: the ST-224's hit levels (ST_LV_*: pressure, ghost pad, both; 0) */
+    F_ST_HOLD,                           /*        its pads held at most: 0 each pad's own, 1..5 1/16 .. 1 bar (0) */
+    F_CHOPS,                             /*        the chop part on its bank 3 (0 off, 1 on) */
+    F_CHOP_CHAN,                         /*        its channel 0..15 (the app sets the ST-224's; 0) */
+    F_CHOP_LEN,                          /*        chop length 0..4: 1/16, 1/8, 1/4, 1/2, 1 bar (1) */
+    F_CHOP_MIX,                          /*        Rearrange 0..127 (64) */
     F_COUNT
 };
 enum { PF_ON, PF_CHAN, PF_DEV, PF_VAR, PF_DENS, PF_FLAIR, PF_MODE, PF_OCT };
@@ -98,6 +104,7 @@ int eng_tanz_sound(int kick_key, int melodic, uint8_t *cc, uint8_t *val);   /* t
 int eng_style_tempo(int on);                     /* the tempo a style change moves to ("Picking a style moves the
                                                   * tempo"); the current one when off, following, or in range */
 void eng_grids_reset(void);                      /* Grids' Reset: its pattern starts again from the next bar */
+int eng_lane_note(int lane);                     /* the note a drum lane sends now (on the ST-224: its pad, fixed) */
 int eng_jv_hint(int style, int out[4]);          /* the JV-1010 parts for chords, Marble, arp, lead (0 none); 1 if known */
 const char *eng_jv_part(int part);               /* a part's name in the performance ("" if none) */
 void eng_panic(int64_t now);                     /* every note off; all notes off, all sound off, reset controllers

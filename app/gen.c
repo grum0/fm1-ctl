@@ -23,8 +23,9 @@
 #include "gen_cad.h"
 #include "style_grids.h"
 
-#define GEN_MAXON 10
-enum { EV_BEND, EV_CC, EV_NOTE };        /* in the order they go out within a subtick */
+#define GEN_MAXON 10                     /* notes a part holds at once (the drums on the ST-224, or with chops: */
+#define GEN_MAXON_ST 16                  /* this many, as its pads are held; 0.5.5) */
+enum { EV_BEND, EV_CC, EV_PRESS, EV_NOTE };   /* in the order they go out within a subtick (EV_PRESS: poly pressure) */
 typedef struct { uint16_t pos, dur; uint8_t kind, a, b, ch; } gev_t;
 typedef struct { uint8_t note, ch; uint16_t left; } gon_t;
 typedef struct { uint8_t root, q; } chord_t;
@@ -118,6 +119,7 @@ static const gdev_t DEV[GEN_NDEV] = {
     {"Volca FM", 24, 96, 3, 120, 108, 1, 0, 0, 0},
     {"MBase 11", 24, 72, 1, 127, 110, 0, 0, 0, 0},
     {"Tanzbar", 0, 127, 16, 127, 115, 0, 0, 0, 0},
+    {"ST-224", 0, 127, 8, 127, 115, 0, 0, 0, 0},              /* velocity ignored: levels by poly pressure (0.5.5) */
 };
 
 /* styles */
@@ -752,8 +754,8 @@ static const uint8_t PHRASE_BARS[4] = {1, 2, 4, 8};
 #define GEN_LOCK() plat_lock()
 #define GEN_UNLOCK(f) plat_unlock(f)
 #endif
-#define GEN_POOL 496
-static const uint16_t GEV_OFF[GEN_NPARTS + 1] = {0, 128, 224, 264, 360, 456, 472, GEN_POOL};   /* a part's share */
+#define GEN_POOL 624
+static const uint16_t GEV_OFF[GEN_NPARTS + 1] = {0, 256, 352, 392, 488, 584, 600, GEN_POOL};   /* a part's share */
 typedef struct {
     gev_t ev[GEN_POOL];
     uint16_t n[GEN_NPARTS];
@@ -764,7 +766,7 @@ typedef struct {
 static gbuf_t gb[2];
 static gbuf_t *wb;                       /* the buffer being written */
 static uint32_t bb;                      /* the bar being written */
-static gon_t gon[GEN_NPARTS][GEN_MAXON];
+static gon_t gon[GEN_NPARTS][GEN_MAXON_ST];
 static struct {
     gen_cfg_t *c;
     gen_out_t out;
@@ -987,6 +989,12 @@ static int lane_late(int l)
     const style_t *s = sty();
     return l == L_KICK ? s->lk : l == L_SNARE || l == L_CLAP || l == L_RIM || l == L_SIM2 ? s->ls : s->lh;
 }
+/* the ST-224 (0.5.5): the lanes on Grumo's pad layout, bank 1 the kit (kick, snare, clap, rim, closed hat, open hat,
+ * crash/ride, ghost snare), bank 2 percussion (toms, congas, cowbell, clave, shaker, second kick); the Simmons lanes
+ * keep their own notes (they may go to another channel) */
+static const uint8_t ST_LANE[GEN_NLANES] = {36, 37, 39, 38, 40, 41, 44, 45, 46, 47, 48, 49, 42, 0, 0};
+static int on_st224(void) { return g.c->part[GP_DRUMS].dev == DV_ST224; }
+static int lnote(int l) { return on_st224() && l < L_SIM1 ? ST_LANE[l] : g.c->lane_note[l]; }
 static int lane_ch(int l)
 {
     return (l == L_SIM1 || l == L_SIM2) && g.c->sim_chan ? g.c->sim_chan - 1 : g.c->part[GP_DRUMS].chan;
@@ -1032,7 +1040,7 @@ static void drum_put(int l, int pos, int vel)
 {
     if (!lane_sent(l))
         return;
-    gput_ev(GP_DRUMS, pos, EV_NOTE, g.c->lane_note[l], gclamp(vel, 1, 127), 8, lane_ch(l));
+    gput_ev(GP_DRUMS, pos, EV_NOTE, lnote(l), gclamp(vel, 1, 127), 8, lane_ch(l));
     wb->lanes[l] |= (uint16_t)(1u << (gclamp(pos, 0, (int)GEN_BAR - 1) / (int)GEN_STEP));
 }
 /* a hit; Flam: a grace note before some of the snare's loud ones (which ones: by the seed, the bar and the place) */
@@ -1299,7 +1307,7 @@ static void drum_ghosts(int to)
     const gev_t *e = &wb->ev[GEV_OFF[GP_DRUMS]];
     uint32_t busy = 0, seed = pseed(GP_DRUMS, 0x6057u);
     int i, s, n = wb->n[GP_DRUMS];
-    int kn = g.c->lane_note[L_KICK], sn = g.c->lane_note[L_SNARE], kc = lane_ch(L_KICK), sc = lane_ch(L_SNARE);
+    int kn = lnote(L_KICK), sn = lnote(L_SNARE), kc = lane_ch(L_KICK), sc = lane_ch(L_SNARE);
     for (i = 0; i < n; i++)
         if (e[i].kind == EV_NOTE && ((e[i].a == kn && e[i].ch == kc) || (e[i].a == sn && e[i].ch == sc))) {
             int st16 = ((int)e[i].pos + (int)GEN_STEP / 2) / (int)GEN_STEP;   /* the step and its neighbours */
@@ -2109,7 +2117,7 @@ static void gsend(uint32_t st, uint32_t ch, uint32_t a, uint32_t b)
 void gen_part_off(int p)
 {
     int i;
-    for (i = 0; i < GEN_MAXON; i++)
+    for (i = 0; i < GEN_MAXON_ST; i++)
         if (gon[p][i].left) {
             gsend(0x80u, gon[p][i].ch, gon[p][i].note, 0);
             gon[p][i].left = 0;
@@ -2122,16 +2130,20 @@ void gen_part_off(int p)
 }
 static void note_on(int p, const gev_t *e)
 {
-    int i, free = -1, oldest = 0;
-    for (i = 0; i < GEN_MAXON; i++) {
+    int i, free = -1, oldest = -1;
+    int lim = p == GP_DRUMS && (on_st224() || g.c->chops) ? GEN_MAXON_ST : GEN_MAXON;
+    for (i = 0; i < GEN_MAXON_ST; i++) {
         gon_t *o = &gon[p][i];
         if (o->left && o->note == e->a && o->ch == e->ch) {   /* the same note again: its off first */
             gsend(0x80u, o->ch, o->note, 0);
             o->left = 0;
         }
+    }
+    for (i = 0; i < lim; i++) {
+        const gon_t *o = &gon[p][i];
         if (!o->left)
             free = i;
-        else if (o->left < gon[p][oldest].left || !gon[p][oldest].left)
+        else if (oldest < 0 || o->left < gon[p][oldest].left)
             oldest = i;
     }
     if (free < 0) {                                      /* full: the note nearest its end makes room */
@@ -2280,7 +2292,7 @@ static int bell_val(int pc)
 static void bell_line(void)
 {
     const gev_t *e = &wb->ev[GEV_OFF[GP_DRUMS]];
-    int n = wb->n[GP_DRUMS], i, v, note = g.c->lane_note[L_COWB], ch = lane_ch(L_COWB), li = bell_line_of(g.c->style);
+    int n = wb->n[GP_DRUMS], i, v, note = lnote(L_COWB), ch = lane_ch(L_COWB), li = bell_line_of(g.c->style);
     for (i = 0; i < n; i++) {
         int step, pc;
         if (e[i].kind != EV_NOTE || e[i].a != note || e[i].pos < BELL_LEAD)
@@ -2351,7 +2363,7 @@ static void sound_locks(void)
     if (!g.c->locks || !mask)
         return;
     for (k = 0; k < GEN_NLOCK; k++) {
-        int note = g.c->lane_note[LOCK_LANE[k]], ch = lane_ch(LOCK_LANE[k]), cc = g.c->lock_cc[k], base, last = -1;
+        int note = lnote(LOCK_LANE[k]), ch = lane_ch(LOCK_LANE[k]), cc = g.c->lock_cc[k], base, last = -1;
         if (!(mask >> k & 1) || !cc || cc > 127)
             continue;
         base = g.c->lock_base[k];
@@ -2371,6 +2383,89 @@ static void sound_locks(void)
             if (nv == base)
                 gput_ev(GP_DRUMS, next - LOCK_LEAD > e[i].pos ? next - LOCK_LEAD : e[i].pos + 1, EV_CC, cc, base, 1, ch);
         }
+    }
+}
+
+/* ------------------------------------------------- the ST-224 (0.5.5) --- */
+/* Its pads play only while the note is held (gate mode), so a hit is held until that pad's next hit, at most the
+ * pad's own length (a kick's tail, a crash's ring); the open hat stops at the next closed hat (at the bar line at
+ * the latest). Velocity is ignored:
+ * a hit's level goes out as poly pressure on note 60 + pad (0..99) just before it, when it differs from that pad's
+ * last in the bar (each pad's first hit in a bar always sends, so a level a panic or the unit changed comes back).
+ * Soft snares can go to the ghost-snare pad instead. */
+#define ST_GHOST_VEL 64                  /* a snare softer than this is a ghost */
+static const uint16_t ST_HOLD[16] = {    /* pads 36..51, subticks: */
+    96, 96, 96, 48, 24, 96, 384, 48,     /* kick, snare, clap, rim, closed hat, open hat, crash/ride, ghost snare */
+    96, 96, 72, 72, 48, 24, 24, 192};    /* toms, congas, cowbell, clave, shaker, second kick (an 808's tail) */
+static const uint16_t ST_LEN[5] = {24, 48, 96, 192, 384};   /* 1/16, 1/8, 1/4, 1/2, a bar */
+static int st_level(int vel) { return 1 + gclamp(vel, 1, 127) * 98 / 127; }
+static int st_pad(const gev_t *e, int ch)
+{
+    return e->kind == EV_NOTE && e->ch == ch && e->a >= GEN_ST_PAD0 && e->a < GEN_ST_CHOP0 ? e->a - GEN_ST_PAD0 : -1;
+}
+static void st224(void)
+{
+    gev_t *e = &wb->ev[GEV_OFF[GP_DRUMS]];
+    int i, j, k = 0, n = wb->n[GP_DRUMS], ch = g.c->part[GP_DRUMS].chan, lv = g.c->st_level % ST_NLV;
+    for (i = 0; i < n; i++) {                            /* soft snares to the ghost pad; one hit per pad and step */
+        int pd = st_pad(&e[i], ch), dup = 0;
+        if (pd == 1 && lv != ST_LV_PRESS && e[i].b < ST_GHOST_VEL)
+            e[i].a = (uint8_t)(GEN_ST_PAD0 + 7), pd = 7;
+        for (j = 0; pd >= 0 && j < k && !dup; j++)
+            dup = st_pad(&e[j], ch) == pd && e[j].pos == e[i].pos;
+        if (!dup)
+            e[k++] = e[i];
+    }
+    wb->n[GP_DRUMS] = (uint16_t)k;
+    for (i = 0; i < k; i++) {
+        int pd = st_pad(&e[i], ch), next = (int)GEN_BAR * 4, prev = -1, hold;
+        if (pd < 0)
+            continue;
+        hold = g.c->st_hold ? ST_LEN[(g.c->st_hold - 1) % 5] : ST_HOLD[pd];
+        if (pd == 5)                                     /* (the open hat: the next bar's closed hat can't be seen */
+            next = (int)GEN_BAR;                         /* here, so it ends at the bar line at the latest) */
+        for (j = 0; j < k; j++) {
+            int q = st_pad(&e[j], ch);
+            if (q == pd && e[j].pos > e[i].pos && e[j].pos < next)
+                next = e[j].pos;
+            if (pd == 5 && q == 4 && e[j].pos > e[i].pos && e[j].pos < next)   /* the open hat: cut by the closed */
+                next = e[j].pos;
+            if (q == pd && e[j].pos < e[i].pos && (prev < 0 || e[j].pos > e[prev].pos))
+                prev = j;
+        }
+        e[i].dur = (uint16_t)(next - e[i].pos < hold ? next - e[i].pos : hold);
+        if (lv != ST_LV_GHOST && (prev < 0 || st_level(e[prev].b) != st_level(e[i].b)))
+            gput_ev(GP_DRUMS, e[i].pos, EV_PRESS, GEN_ST_LEVEL0 + pd, st_level(e[i].b), 1, ch);
+    }
+}
+/* The chop part: bank 3 holds one break cut into eight slices (pads 52..59). In order, the slots play slices 1..8
+ * and round again, each slice held one chop length (so the break lasts eight of them); Rearrange swaps slots for
+ * another slice, a repeat of the last (a stutter), the slice half a break away, or a gap. The bar's first slot keeps
+ * its slice below the top setting. A pure function of the seed and the slot's place in the loop (the phrase, or the
+ * break when it is longer), changing with Mutate as the other parts do. Straight: no swing (the break has its own). */
+static void chops(void)
+{
+    int L = ST_LEN[g.c->chop_len % 5], n = (int)GEN_BAR / L, k, prev = -1;
+    uint32_t C = (uint32_t)phrase_len() * (uint32_t)n, sd = gh(pseed(GP_DRUMS, 0xC40Bu), epoch());
+    if (C < 8u)
+        C = 8u;
+    for (k = 0; k < n; k++) {
+        uint32_t u = (bb * (uint32_t)n + (uint32_t)k) % C, h = gh(sd, u);
+        int sl = (int)(u % 8u), r;
+        if ((k > 0 || g.c->chop_mix >= 127) && (int)(h % 127u) < g.c->chop_mix) {
+            r = (int)(h >> 8 & 7u);
+            if (r < 4)
+                sl = (int)(h >> 12 & 7u);
+            else if (r < 6 && prev >= 0)
+                sl = prev;
+            else if (r == 6 && g.c->chop_mix >= 32 && k > 0) {
+                prev = -1;
+                continue;                                /* a gap */
+            } else
+                sl = (sl + 4) & 7;
+        }
+        gput_ev(GP_DRUMS, k * L, EV_NOTE, GEN_ST_CHOP0 + sl, 100, L, g.c->chop_chan);
+        prev = sl;
     }
 }
 #undef LK
@@ -2400,7 +2495,7 @@ static void zap_bars(void)
     for (r = 0; r < (int)(sizeof ZAP_RULES / sizeof ZAP_RULES[0]); r++) {
         if (ZAP_RULES[r].style != g.c->style || (ZAP_RULES[r].bars >> (bb % 4u) & 1u))
             continue;
-        note = g.c->lane_note[ZAP_RULES[r].lane];
+        note = lnote(ZAP_RULES[r].lane);
         ch = lane_ch(ZAP_RULES[r].lane);
         for (i = 0, k = 0, n = wb->n[GP_DRUMS]; i < n; i++)
             if (!(e[i].kind == EV_NOTE && e[i].a == note && e[i].ch == ch && is_grid_hit(ZAP_RULES[r].lane, e[i].pos)))
@@ -2423,7 +2518,7 @@ static void pump(void)
     if (!(STYLE_META[g.c->style % GEN_NSTYLES].fx & SFX_PUMP))
         return;
     if (g.c->part[GP_DRUMS].on) {
-        int note = g.c->lane_note[L_KICK], kch = lane_ch(L_KICK);
+        int note = lnote(L_KICK), kch = lane_ch(L_KICK);
         for (i = 0; i < wb->n[GP_DRUMS] && nk < 16; i++)
             if (e[i].kind == EV_NOTE && e[i].a == note && e[i].ch == kch && (!nk || e[i].pos >= kp[nk - 1] + 6))
                 kp[nk++] = e[i].pos;
@@ -2514,7 +2609,7 @@ static void break_edits(void)
         wb->lanes[l] = 0;
     for (i = 0; i < (int)wb->n[GP_DRUMS]; i++)
         for (l = 0; l < GEN_NLANES; l++)
-            if (e[i].kind == EV_NOTE && e[i].a == g.c->lane_note[l] && e[i].ch == lane_ch(l)) {
+            if (e[i].kind == EV_NOTE && e[i].a == lnote(l) && e[i].ch == lane_ch(l)) {
                 wb->lanes[l] |= (uint16_t)(1u << (gclamp(e[i].pos, 0, (int)GEN_BAR - 1) / S));
                 break;
             }
@@ -2547,7 +2642,7 @@ static void polymeter(void)
     for (i = 0, j = 0; i < n; i++) {                    /* those lanes, as the grid wrote them, go */
         int drop = 0, st16 = ((int)e[i].pos + S / 2) / S;
         for (k = 0; k < 3; k++)
-            drop |= e[i].kind == EV_NOTE && e[i].a == g.c->lane_note[PL[k]] && e[i].ch == lane_ch(PL[k]) && st16 < end;
+            drop |= e[i].kind == EV_NOTE && e[i].a == lnote(PL[k]) && e[i].ch == lane_ch(PL[k]) && st16 < end;
         if (!drop)
             e[j++] = e[i];
     }
@@ -2603,7 +2698,7 @@ static int drift_xy(int axis)
 static void kick_triplets(void)
 {
     gev_t *e = &wb->ev[GEV_OFF[GP_DRUMS]];
-    int i, S = (int)GEN_STEP, note = g.c->lane_note[L_KICK], ch = lane_ch(L_KICK);
+    int i, S = (int)GEN_STEP, note = lnote(L_KICK), ch = lane_ch(L_KICK);
     if (!(STYLE_META[g.c->style % GEN_NSTYLES].fx & SFX_TRIP))
         return;
     for (i = 0; i < wb->n[GP_DRUMS]; i++)
@@ -2741,10 +2836,15 @@ void gen_service(void)
         }
         if (p == GP_BASS)
             wobble();
-        if (p == GP_DRUMS && g.c->bell && g.c->bell_cc)
+        if (p == GP_DRUMS && g.c->bell && g.c->bell_cc && !on_st224())   /* (a tune CC means nothing to the ST-224) */
             bell_line();
-        if (p == GP_DRUMS)
+        if (p == GP_DRUMS) {
             sound_locks();
+            if (g.c->chops)
+                chops();
+            if (on_st224())
+                st224();
+        }
         if (p == GP_CHORD) {
             pump();
             sweep();
@@ -2779,7 +2879,7 @@ void gen_subtick(void)
                 gen_part_off(p);
             continue;
         }
-        for (i = 0; i < GEN_MAXON; i++)
+        for (i = 0; i < GEN_MAXON_ST; i++)
             if (gon[p][i].left && --gon[p][i].left == 0)
                 gsend(0x80u, gon[p][i].ch, gon[p][i].note, 0);
         while (c->ok && g.i[p] < c->n[p] && c->ev[GEV_OFF[p] + g.i[p]].pos <= g.pos) {
@@ -2787,7 +2887,7 @@ void gen_subtick(void)
             if (e->kind == EV_NOTE)
                 note_on(p, e);
             else
-                gsend(e->kind == EV_CC ? 0xB0u : 0xE0u, e->ch, e->a, e->b);
+                gsend(e->kind == EV_CC ? 0xB0u : e->kind == EV_PRESS ? 0xA0u : 0xE0u, e->ch, e->a, e->b);
         }
     }
     if (++g.pos >= GEN_BAR) {
@@ -2845,11 +2945,12 @@ int gen_phrase_bars(void) { return g.c ? phrase_len() : 1; }
 int gen_part_heard(int p)
 {
     int i;
-    for (i = 0; i < GEN_MAXON; i++)
+    for (i = 0; i < GEN_MAXON_ST; i++)
         if (gon[p][i].left)
             return 1;
     return 0;
 }
+int gen_lane_out(int lane) { return g.c ? lnote(((lane % GEN_NLANES) + GEN_NLANES) % GEN_NLANES) : 0; }
 uint16_t gen_lane_steps(int lane) { return gb[g.cur].ok ? gb[g.cur].lanes[lane % GEN_NLANES] : 0u; }
 void gen_chord_text(char *b)
 {
@@ -2890,6 +2991,8 @@ void gen_defaults(gen_cfg_t *c)
     c->m_bias = c->m_shape = 64;                    /* (0.5.4: Marble as before) */
     c->m_steps = 127;
     c->m_len = 16;
+    c->chop_len = 1;                                     /* (0.5.5: slices an eighth long, rearranged halfway) */
+    c->chop_mix = 64;
     c->bend = 2;
     c->mb_lo = 36;
     c->dset = DS_KIT;                                    /* (the Simmons' notes are the Tanzbar's snare and kick) */
@@ -2912,7 +3015,8 @@ int gen_valid(const gen_cfg_t *c)
         c->hat_straight > 100u || c->space > 100u || c->spread > 24u || c->couple > 3u || c->voice > 3u || c->ratchet > 127u ||
         c->bell > 1u || c->bell_cc > 127u || c->pocket > 1u || c->locks > 1u ||
         c->g_euclid > 1u || c->g_swing > 25u || c->g_res > 2u || c->g_ohat > 1u || c->ghosts > 127u ||
-        c->m_memory > 1u || c->m_len < 1u || c->m_len > 16u || c->m_rhythm > 2u || c->room > 2u)
+        c->m_memory > 1u || c->m_len < 1u || c->m_len > 16u || c->m_rhythm > 2u || c->room > 2u ||
+        c->st_level >= ST_NLV || c->st_hold > 5u || c->chops > 1u || c->chop_chan > 15u || c->chop_len > 4u || c->chop_mix > 127u)
         return 0;
     for (i = 0; i < GEN_NLANES; i++)
         if (c->lane_note[i] > 127u)

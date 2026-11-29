@@ -68,7 +68,13 @@ object F {
     const val M_LEN = 172
     const val M_RHYTHM = 173
     const val ROOM = 174
-    const val COUNT = 175
+    const val ST_LEVEL = 175
+    const val ST_HOLD = 176
+    const val CHOPS = 177
+    const val CHOP_CHAN = 178
+    const val CHOP_LEN = 179
+    const val CHOP_MIX = 180
+    const val COUNT = 181
 
     const val PF_ON = 0
     const val PF_CHAN = 1
@@ -87,7 +93,7 @@ object F {
     const val NPARTS = 7
     const val NLANES = 15
     const val NSTYLES = 89
-    const val NDEV = 8
+    const val NDEV = 9
     const val NDSET = 5
     const val NTRACKS = 4
     const val NCATS = 9
@@ -107,6 +113,7 @@ object F {
     const val DV_VOLCAFM = 5
     const val DV_MBASE = 6
     const val DV_TANZBAR = 7
+    const val DV_ST224 = 8
     const val CLK_INT_OUT = 0
     const val CLK_INT = 1
     const val CLK_EXT = 2
@@ -116,6 +123,7 @@ object F {
     const val L_KICK = 0
     const val L_SNARE = 1
     const val L_CHH = 4
+    const val L_SIM1 = 13
     fun part(p: Int, f: Int) = PART0 + p * 8 + f
     fun trk(t: Int, f: Int) = TRK0 + t * 5 + f
 }
