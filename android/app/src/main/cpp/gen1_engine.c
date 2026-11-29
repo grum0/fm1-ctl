@@ -555,6 +555,184 @@ void eng_render(int playing, uint32_t pos, uint32_t n, int64_t t0, int64_t per_n
     }
 }
 
+/* ------------------------------------------------------------- MIDI export --- */
+typedef struct { eng_xev_t *ev; int n, cap, over; int64_t per; } xcap_t;
+static void x_sink(void *ud, int64_t when, const uint8_t *m, int len)
+{
+    xcap_t *x = (xcap_t *)ud;
+    eng_xev_t *e;
+    if (len < 1 || m[0] >= 0xF0u)
+        return;                                  /* (no clock or transport bytes in a file) */
+    if (x->n >= x->cap) {
+        x->over = 1;
+        return;
+    }
+    e = &x->ev[x->n++];
+    e->tick = (uint32_t)((when < 0 ? 0 : when + x->per / 2) / x->per);
+    e->n = (uint8_t)(len > 3 ? 3 : len);
+    memcpy(e->m, m, e->n);
+}
+typedef struct { uint8_t *b; int n, cap; } xw_t;
+static void xb(xw_t *w, unsigned v)
+{
+    if (w->n < w->cap)
+        w->b[w->n] = (uint8_t)v;
+    w->n++;
+}
+static void xvar(xw_t *w, uint32_t v)
+{
+    uint8_t t[5];
+    int k = 0;
+    t[k++] = (uint8_t)(v & 0x7Fu);
+    while (v >>= 7)
+        t[k++] = (uint8_t)(0x80u | (v & 0x7Fu));
+    while (k--)
+        xb(w, t[k]);
+}
+static void xbe(xw_t *w, uint32_t v, int k)
+{
+    while (k--)
+        xb(w, (v >> (8 * k)) & 0xFFu);
+}
+static void xtext(xw_t *w, const char *s)          /* a track name at delta 0 */
+{
+    uint32_t n = (uint32_t)strlen(s);
+    xvar(w, 0);
+    xb(w, 0xFF);
+    xb(w, 0x03);
+    xvar(w, n);
+    while (*s)
+        xb(w, (uint8_t)*s++);
+}
+static int xtrack_begin(xw_t *w)
+{
+    int at;
+    xb(w, 'M'), xb(w, 'T'), xb(w, 'r'), xb(w, 'k');
+    at = w->n;
+    xbe(w, 0, 4);
+    return at;
+}
+static void xtrack_end(xw_t *w, int at, uint32_t delta)
+{
+    uint32_t len;
+    xvar(w, delta);
+    xb(w, 0xFF), xb(w, 0x2F), xb(w, 0x00);
+    len = (uint32_t)(w->n - at - 4);
+    if (at + 4 <= w->cap) {
+        w->b[at] = (uint8_t)(len >> 24);
+        w->b[at + 1] = (uint8_t)(len >> 16);
+        w->b[at + 2] = (uint8_t)(len >> 8);
+        w->b[at + 3] = (uint8_t)len;
+    }
+}
+static void x_name(char *o, int cap, int ch)       /* "Drums + Melodic kick (Tanzbar)", or "Channel 5" */
+{
+    int p, n = 0, first = -1;
+    o[0] = 0;
+    for (p = 0; p < GEN_NPARTS; p++) {
+        const char *s = gen_part_name(p);
+        if (!E.g.part[p].on || E.g.part[p].chan != ch)
+            continue;
+        if (first < 0)
+            first = p;
+        else if (n < cap - 4)
+            o[n++] = ' ', o[n++] = '+', o[n++] = ' ';
+        while (*s && n < cap - 1)
+            o[n++] = *s++;
+    }
+    if (first >= 0) {
+        const char *d = gen_dev_name(E.g.part[first].dev);
+        if (n < cap - 3)
+            o[n++] = ' ', o[n++] = '(';
+        while (*d && n < cap - 2)
+            o[n++] = *d++;
+        o[n++] = ')';
+        o[n] = 0;
+        return;
+    }
+    o[n++] = 'C', o[n++] = 'h', o[n++] = ' ';
+    if (ch + 1 >= 10)
+        o[n++] = (char)('0' + (ch + 1) / 10);
+    o[n++] = (char)('0' + (ch + 1) % 10);
+    o[n] = 0;
+}
+unsigned eng_export_state_size(void) { return (unsigned)sizeof E + gen_state_size(); }
+int eng_export(int bars, int from_top, void *state, eng_xev_t *ev, int ev_cap, uint8_t *out, int out_cap,
+               const char *const names[16])
+{
+    xcap_t x;
+    xw_t w;
+    uint32_t from, n, end, used = 0, tempo;
+    int i, ch, at, ntr = 1, st = E.g.style;
+    char nm[96];
+    if (E.running || E.start_pending)
+        return ENG_X_PLAYING;
+    bars = bars < 1 ? 1 : bars > 64 ? 64 : bars;
+    memcpy(state, &E, sizeof E);
+    gen_state_save((uint8_t *)state + sizeof E);
+    tempo = E.c.tempo;
+    x.ev = ev, x.n = 0, x.cap = ev_cap, x.over = 0, x.per = sub_ns();
+    E.sink = x_sink;
+    E.ud = &x;
+    E.last_when = 0;
+    E.npool = 0;                                 /* (the arpeggiator's held keys stay out of the file) */
+    E.arp_left = 0;
+    memset(E.held, 0, sizeof E.held);
+    from = from_top ? 0u : gen_song_bar() * (uint32_t)GEN_BAR;
+    n = (uint32_t)bars * (uint32_t)GEN_BAR;
+    eng_render(1, from, n, 0, x.per);
+    eng_render(0, from + n, 1, (int64_t)n * x.per, x.per);   /* stop: every note ends on the last tick */
+    memcpy(&E, state, sizeof E);
+    gen_state_load((const uint8_t *)state + sizeof E);
+    if (x.over)
+        return ENG_X_EVENTS;
+    end = n;
+    for (i = 0; i < x.n; i++) {
+        if (ev[i].tick > end)
+            ev[i].tick = end;
+        used |= 1u << (ev[i].m[0] & 15u);
+    }
+    for (ch = 0; ch < 16; ch++)
+        ntr += (used >> ch) & 1u;
+    w.b = out, w.n = 0, w.cap = out_cap;
+    xb(&w, 'M'), xb(&w, 'T'), xb(&w, 'h'), xb(&w, 'd');
+    xbe(&w, 6, 4);
+    xbe(&w, 1, 2);
+    xbe(&w, (uint32_t)ntr, 2);
+    xbe(&w, 96, 2);
+    at = xtrack_begin(&w);                       /* the tempo track */
+    strcpy(nm, "GEN-1: ");
+    strncat(nm, st >= 0 && st < GEN_NSTYLES ? gen_style_name(st) : "", sizeof nm - 8);
+    xtext(&w, nm);
+    xvar(&w, 0), xb(&w, 0xFF), xb(&w, 0x58), xb(&w, 4), xb(&w, 4), xb(&w, 2), xb(&w, 24), xb(&w, 8);
+    xvar(&w, 0), xb(&w, 0xFF), xb(&w, 0x51), xb(&w, 3);
+    xbe(&w, 60000000u / (tempo ? tempo : 120u), 3);
+    xtrack_end(&w, at, end);
+    for (ch = 0; ch < 16; ch++) {
+        uint32_t last = 0;
+        if (!((used >> ch) & 1u))
+            continue;
+        at = xtrack_begin(&w);
+        if (names && names[ch] && names[ch][0])
+            xtext(&w, names[ch]);
+        else {
+            x_name(nm, (int)sizeof nm, ch);
+            xtext(&w, nm);
+        }
+        for (i = 0; i < x.n; i++) {
+            int k;
+            if ((ev[i].m[0] & 15u) != (unsigned)ch)
+                continue;
+            xvar(&w, ev[i].tick - last);
+            last = ev[i].tick;
+            for (k = 0; k < ev[i].n; k++)
+                xb(&w, ev[i].m[k]);
+        }
+        xtrack_end(&w, at, end - last);
+    }
+    return w.n > out_cap ? ENG_X_SPACE : w.n;
+}
+
 int64_t eng_pump(int64_t now)
 {
     E.now = now;

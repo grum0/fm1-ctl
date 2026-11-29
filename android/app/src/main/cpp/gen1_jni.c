@@ -11,6 +11,7 @@
 #include <time.h>
 #include <string.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include "gen1_engine.h"
 
 #define TAG "GEN-1"
@@ -543,6 +544,44 @@ JNIEXPORT void JNICALL J(nGridsReset)(JNIEnv *env, jobject self)
     pthread_mutex_lock(&mu);
     eng_grids_reset();
     pthread_mutex_unlock(&mu);
+}
+
+/* 0.5.6: MIDI export (screen side only; while stopped). The buffers are the app's, made here outside the lock; the
+ * engine holds the lock while it renders, a few milliseconds in which the clock thread only has the arpeggiator
+ * to play. Returns the file, or null while playing or if it doesn't fit (the caller says which). */
+#define X_EVENTS 65536
+JNIEXPORT jbyteArray JNICALL J(nExport)(JNIEnv *env, jobject self, jint bars, jboolean from_top, jobjectArray names)
+{
+    const char *nm[16] = {0};
+    jstring js[16] = {0};
+    unsigned ss = eng_export_state_size();
+    int i, len, cap = X_EVENTS * 8 + 65536;
+    void *st = malloc(ss);
+    eng_xev_t *ev = malloc(sizeof(eng_xev_t) * X_EVENTS);
+    uint8_t *out = malloc((size_t)cap);
+    jbyteArray r = NULL;
+    (void)self;
+    for (i = 0; names && i < 16 && i < (*env)->GetArrayLength(env, names); i++) {
+        js[i] = (jstring)(*env)->GetObjectArrayElement(env, names, i);
+        nm[i] = js[i] ? (*env)->GetStringUTFChars(env, js[i], NULL) : NULL;
+    }
+    if (st && ev && out) {
+        pthread_mutex_lock(&mu);
+        len = eng_export(bars, from_top ? 1 : 0, st, ev, X_EVENTS, out, cap, nm);
+        pthread_mutex_unlock(&mu);
+        if (len > 0 && (r = (*env)->NewByteArray(env, len)) != NULL)
+            (*env)->SetByteArrayRegion(env, r, 0, len, (const jbyte *)out);
+    }
+    for (i = 0; i < 16; i++)
+        if (js[i]) {
+            if (nm[i])
+                (*env)->ReleaseStringUTFChars(env, js[i], nm[i]);
+            (*env)->DeleteLocalRef(env, js[i]);
+        }
+    free(st);
+    free(ev);
+    free(out);
+    return r;
 }
 
 /* 0.5.5: the note a drum lane sends now (on the ST-224 its pad, which the lane-note setting doesn't move) */

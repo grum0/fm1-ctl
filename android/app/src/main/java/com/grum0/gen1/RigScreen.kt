@@ -14,7 +14,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.Button
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -112,6 +116,8 @@ fun RigScreen(s: Store) {
             StepRow(s, "MBase kick: transpose", F.MB_XPOSE, { if (it > 0) "+$it" else "$it" })
             StepRow(s, "MBase kick: tune CC 101 at start", F.MB_TUNE, { if (it == 0) "off" else "$it" })
         }
+
+        Section("Export MIDI") { ExportMidi(s) }
 
         Section("Settings") {
             SwitchRow("Keep the screen on", s.keepAwake) {
@@ -220,4 +226,43 @@ fun RigScreen(s: Store) {
             )
         }
     }
+}
+
+/** 0.5.6: the next 4, 8 or 16 bars as a .mid (a track per channel, the tempo track first), saved where the player picks.
+ * Only while stopped: the engine renders the bars from a copy of its state, so nothing playing or the song position
+ * moves. The bytes are made before the picker opens and written on the screen's side, never from the clock path. */
+@Composable
+private fun ExportMidi(s: Store) {
+    val ctx = LocalContext.current
+    var pending by remember { mutableStateOf<ByteArray?>(null) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/midi")) { uri ->
+        val bytes = pending
+        pending = null
+        if (uri == null || bytes == null) return@rememberLauncherForActivityResult
+        s.exportNote = try {
+            ctx.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+            "Saved (${bytes.size} bytes)."
+        } catch (e: Exception) {
+            "Couldn't save: ${e.message}"
+        }
+    }
+    Text(
+        "One track per channel, named after its parts and instrument, at the app's tempo, ready to load into the MPC. " +
+            "Only while stopped.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Text("Bars", style = MaterialTheme.typography.bodyMedium)
+    ChipGrid(listOf("4", "8", "16"), { listOf(4, 8, 16)[it] == s.exportBars }, 3) { s.exportBars = listOf(4, 8, 16)[it] }
+    Text("From", style = MaterialTheme.typography.bodyMedium)
+    ChipGrid(listOf("Bar 1", "The bar the song is at"), { (it == 0) == s.exportFromTop }, 2) { s.exportFromTop = it == 0 }
+    Button(onClick = {
+        val bytes = s.exportMidi()
+        if (bytes == null) {
+            s.exportNote = if (s.running) "Stop first: the export renders while stopped." else "The bars didn't fit; try fewer."
+        } else {
+            pending = bytes
+            save.launch(s.exportFileName())
+        }
+    }, enabled = !s.running) { Text("Export .mid…") }
+    if (s.exportNote.isNotEmpty()) Text(s.exportNote, style = MaterialTheme.typography.bodySmall)
 }

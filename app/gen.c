@@ -2951,6 +2951,32 @@ int gen_part_heard(int p)
     return 0;
 }
 int gen_lane_out(int lane) { return g.c ? lnote(((lane % GEN_NLANES) + GEN_NLANES) % GEN_NLANES) : 0; }
+/* the state, in one fixed order; wb as the index of the buffer it points at */
+#define GST_PUT(x) (memcpy(p, &(x), sizeof(x)), p += sizeof(x))
+#define GST_GET(x) (memcpy(&(x), p, sizeof(x)), p += sizeof(x))
+unsigned gen_state_size(void) { return (unsigned)(sizeof gb + 1 + sizeof bb + sizeof gon + sizeof g + sizeof cadc); }
+void gen_state_save(void *buf)
+{
+    uint8_t *p = (uint8_t *)buf, w = (uint8_t)(wb == &gb[1]);
+    GST_PUT(gb);
+    GST_PUT(w);
+    GST_PUT(bb);
+    GST_PUT(gon);
+    GST_PUT(g);
+    GST_PUT(cadc);
+}
+void gen_state_load(const void *buf)
+{
+    const uint8_t *p = (const uint8_t *)buf;
+    uint8_t w;
+    GST_GET(gb);
+    GST_GET(w);
+    wb = &gb[w & 1u];
+    GST_GET(bb);
+    GST_GET(gon);
+    GST_GET(g);
+    GST_GET(cadc);
+}
 uint16_t gen_lane_steps(int lane) { return gb[g.cur].ok ? gb[g.cur].lanes[lane % GEN_NLANES] : 0u; }
 void gen_chord_text(char *b)
 {

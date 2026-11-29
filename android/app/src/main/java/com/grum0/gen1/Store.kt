@@ -186,6 +186,30 @@ class Store(ctx: Context) {
     // ------------------------------------------------------------------ the Tanzbär's sound per style and key --
     private fun tanzIndex() = INSTRUMENTS.indexOfFirst { it.dev == F.DV_TANZBAR }
 
+    // 0.5.6: MIDI export (not saved; Rig → Export MIDI)
+    var exportBars by mutableIntStateOf(8)
+    var exportFromTop by mutableStateOf(true)
+    var exportNote by mutableStateOf("")
+
+    /** Each channel's track name: the parts on it with their instrument, e.g. "Drums (Tanzbär Lite)". */
+    fun exportNames(): Array<String?> = Array(16) { ch ->
+        val parts = (0 until F.NPARTS).filter { vals[F.part(it, F.PF_ON)] == 1 && chan[target[it]] == ch + 1 }
+        when {
+            parts.isNotEmpty() -> parts.joinToString(" + ") { partNames[it] } + " (" + INSTRUMENTS[target[parts[0]]].name + ")"
+            chan[seqTarget] == ch + 1 -> "Sequencer (" + INSTRUMENTS[seqTarget].name + ")"
+            else -> null
+        }
+    }
+
+    /** The file name for an export: style, tempo, length. */
+    fun exportFileName(): String {
+        val st = styleNames.getOrElse(vals[F.STYLE]) { "GEN-1" }.replace(Regex("[^A-Za-z0-9 ()+-]"), "")
+        return "GEN-1 $st ${vals[F.TEMPO]} bpm ${exportBars} bars.mid"
+    }
+
+    /** The .mid's bytes, or null (stopped only). Screen side; the engine renders a copy and puts everything back. */
+    fun exportMidi(): ByteArray? = if (running) null else Native.nExport(exportBars, exportFromTop, exportNames())
+
     /** The drum part's instrument is the ST-224 (0.5.5: its pads, holds and levels; the lane notes are its pads). */
     fun drumsOnSt224() = INSTRUMENTS[target[F.GP_DRUMS]].dev == F.DV_ST224
 

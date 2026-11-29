@@ -92,6 +92,17 @@ void eng_bell_table(int cc, const uint8_t tab[12]);   /* the cowbell line's tune
  * Position Pointer does: on the next sixteenth, quiet until it. playing 0 stops (the arpeggiator keeps its clock).
  * No MIDI clock is sent: the host has its own. Not for use with CLK_EXT (that clock comes from MIDI in). */
 void eng_render(int playing, uint32_t pos, uint32_t n, int64_t t0, int64_t per_ns);
+/* 0.5.6, MIDI export: `bars` bars (from bar 1, or from the bar the song is at) rendered at the app's tempo into a
+ * standard MIDI file (type 1, 96 ticks a quarter note: a tempo track, then a track per channel used, named
+ * names[ch] or after its parts and device). Only while stopped (the transport, not the arpeggiator): the engine and
+ * the generator are saved into `state` (eng_export_state_size() bytes) first and put back after, and nothing goes
+ * to the sink, so nothing that sounds or the song position changes. The caller gives every buffer; no allocation.
+ * Returns the file's length, or ENG_X_PLAYING, ENG_X_EVENTS (ev too small) or ENG_X_SPACE (out too small). */
+typedef struct { uint32_t tick; uint8_t m[3], n; } eng_xev_t;
+enum { ENG_X_PLAYING = -1, ENG_X_EVENTS = -2, ENG_X_SPACE = -3 };
+unsigned eng_export_state_size(void);
+int eng_export(int bars, int from_top, void *state, eng_xev_t *ev, int ev_cap, uint8_t *out, int out_cap,
+               const char *const names[16]);
 
 /* The Tanzbär's sound per style and key (0.5.0, moved from the app's Kotlin): what to send, for the screen side to
  * send it (never from the clock). Cowbell pitch: */

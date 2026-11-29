@@ -145,6 +145,16 @@ been tried). Version 0.2.0 adds:
 - **Panic** no longer sends Reset All Controllers to the ST-224's channel: on the unit it sets every pad's level to
   49, its pan to the middle and turns the effect and reverse off.
 
+**0.5.6** (MIDI export):
+
+- **Rig → Export MIDI**: 4, 8 or 16 bars from bar 1 or from the bar the song is at, saved as a standard MIDI file
+  (type 1, 96 ticks a quarter note) where you pick (Android's "Save as"). A tempo track (the app's tempo, 4/4), then
+  one track per channel used, named after its parts and instrument ("Drums (Tanzbär Lite)"), each on its own
+  channel, so the MPC's tracks can take them as they are. Every note ends by the last bar.
+- **Only while stopped.** The engine renders the bars from a saved copy of its state and puts it back, so the song
+  position, the next Start or Continue and anything else are as before. While playing the button is off: rendering
+  while playing would hold the engine's lock (and so the clock thread) for the whole render.
+
 **0.5.3** (full Grids controls, density per lane group, Ghosts):
 
 - **Density per lane group** (Drums): kick, snare / clap / rim, and percussion and hats, each on top of Density, in

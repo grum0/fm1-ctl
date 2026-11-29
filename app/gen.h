@@ -146,6 +146,11 @@ int gen_part_heard(int p);               /* the part has a note on now */
 uint16_t gen_lane_steps(int lane);       /* the drum part's hits this bar (for the screen) */
 int gen_lane_out(int lane);              /* the note a drum lane sends now (on the ST-224: its pad; 0.5.5) */
 
+/* 0.5.6: the generator's whole state (both bars, the notes sounding, the transport) into or out of a caller's
+ * buffer of gen_state_size() bytes, so a caller can render ahead (an export) and put everything back */
+unsigned gen_state_size(void);
+void gen_state_save(void *buf);
+void gen_state_load(const void *buf);
 const char *gen_style_name(int s);
 int gen_style_cat(int s);                /* CAT_* */
 void gen_style_bpm(int s, int *lo, int *hi);   /* the tempos it sits at, as set on the MPC (half-time styles counted fast) */

@@ -2420,6 +2420,169 @@ static void test_st224_055(void)
     printf("0.5.5: ST-224 and chop part ok\n");
 }
 
+/* 0.5.6: MIDI export */
+typedef struct { uint32_t tick; uint8_t m[3], n; } xref_t;
+static xref_t xr[20000], xf[20000];
+static int nxr, nxf, x_tracks, x_div, x_tempo;
+static char x_name0[64], x_name1[64];
+static uint8_t x_out[400000];
+static eng_xev_t x_ev[20000];
+static uint8_t x_state[200000];
+static uint32_t xrd(const uint8_t *b, int k) { uint32_t v = 0; while (k--) v = v << 8 | *b++; return v; }
+static int x_parse(const uint8_t *b, int len)            /* the file's channel messages into xf, in track order */
+{
+    int pos = 14, tr;
+    if (len < 14 || memcmp(b, "MThd", 4) || xrd(b + 4, 4) != 6 || xrd(b + 8, 2) != 1)
+        return 0;
+    x_tracks = (int)xrd(b + 10, 2);
+    x_div = (int)xrd(b + 12, 2);
+    nxf = 0;
+    for (tr = 0; tr < x_tracks; tr++) {
+        int end;
+        uint32_t t = 0;
+        if (pos + 8 > len || memcmp(b + pos, "MTrk", 4))
+            return 0;
+        end = pos + 8 + (int)xrd(b + pos + 4, 4);
+        pos += 8;
+        while (pos < end) {
+            uint32_t d = 0;
+            do d = d << 7 | (b[pos] & 0x7Fu); while (b[pos++] & 0x80u);
+            t += d;
+            if (b[pos] == 0xFF) {
+                int ty = b[pos + 1], l = b[pos + 2];
+                if (ty == 0x03 && tr < 2)
+                    snprintf(tr ? x_name1 : x_name0, 64, "%.*s", l, (const char *)b + pos + 3);
+                if (ty == 0x51)
+                    x_tempo = (int)xrd(b + pos + 3, 3);
+                pos += 3 + l;
+            } else {
+                int n = (b[pos] & 0xF0) == 0xC0 || (b[pos] & 0xF0) == 0xD0 ? 2 : 3;
+                xf[nxf].tick = t;
+                xf[nxf].n = (uint8_t)n;
+                memcpy(xf[nxf].m, b + pos, (size_t)n);
+                nxf++;
+                pos += n;
+            }
+        }
+        if (pos != end)
+            return 0;
+    }
+    return 1;
+}
+static void x_ref(uint32_t from, int bars)              /* the same bars through eng_render, into xr (by channel) */
+{
+    int64_t per = 625000000LL / 120, t0 = vnow;
+    uint32_t n = (uint32_t)bars * 384u;
+    int i, ch;
+    nlog = 0;
+    eng_render(1, from, n, t0, per);
+    eng_render(0, from + n, 1, t0 + (int64_t)n * per, per);
+    nxr = 0;
+    for (ch = 0; ch < 16; ch++)
+        for (i = 0; i < nlog; i++)
+            if (log_[i].m[0] < 0xF0 && (log_[i].m[0] & 15) == ch) {
+                int64_t tk = (log_[i].t - t0 + per / 2) / per;
+                xr[nxr].tick = (uint32_t)(tk > (int64_t)n ? (int64_t)n : tk);
+                xr[nxr].n = (uint8_t)log_[i].n;
+                memcpy(xr[nxr].m, log_[i].m, 3);
+                nxr++;
+            }
+}
+static int x_same(void)
+{
+    int i;
+    if (nxr != nxf)
+        return 0;
+    for (i = 0; i < nxr; i++)
+        if (xr[i].tick != xf[i].tick || xr[i].n != xf[i].n || memcmp(xr[i].m, xf[i].m, xr[i].n))
+            return 0;
+    return 1;
+}
+static void test_export_056(void)
+{
+    static const int ST[3] = {GS_DILLA, GS_FRENCH, GS_PUNKFUNK};
+    int k, len, notes, i;
+    for (k = 0; k < 3; k++) {
+        /* from the top: the file holds what eng_render plays, channel by channel, at 96 ticks a quarter */
+        core_setup(ST[k]);
+        nlog = 0;
+        len = eng_export(8, 1, x_state, x_ev, 20000, x_out, (int)sizeof x_out, 0);
+        CHECK(len > 0 && nlog == 0, "export %d: %d bytes, %d messages to the sink", k, len, nlog);
+        CHECK(x_parse(x_out, len), "export %d: not a type 1 file", k);
+        CHECK(x_div == 96 && x_tempo == 500000, "export %d: division %d tempo %d", k, x_div, x_tempo);
+        CHECK(!strncmp(x_name0, "GEN-1: ", 7) && strstr(x_name1, "Drums"), "export names: %s / %s", x_name0, x_name1);
+        core_setup(ST[k]);
+        x_ref(0, 8);
+        for (i = notes = 0; i < nxr; i++)
+            notes += (xr[i].m[0] & 0xF0) == 0x90 && xr[i].m[2];
+        CHECK(notes > 100 && x_same(), "export %d: %d messages in the file, %d played (%d notes)", k, nxf, nxr, notes);
+    }
+    /* from the bar the song is at, after playing and stopping; and nothing changes for what plays next */
+    {
+        static msg_t a[6000];
+        int na, bar;
+        core_setup(GS_DILLA);
+        eng_play(1, vnow);
+        run_internal(6900);
+        eng_play(0, vnow);
+        run_internal(200);
+        bar = (int)gen_song_bar();
+        nlog = 0;
+        len = eng_export(4, 0, x_state, x_ev, 20000, x_out, (int)sizeof x_out, 0);
+        CHECK(len > 0 && nlog == 0 && x_parse(x_out, len), "export from the bar: %d", len);
+        CHECK(gen_song_bar() == (uint32_t)bar, "export moved the song bar");
+        eng_play(1, vnow);
+        run_internal(4000);
+        eng_play(0, vnow);
+        na = nlog < 6000 ? nlog : 6000;
+        memcpy(a, log_, (size_t)na * sizeof a[0]);
+        core_setup(GS_DILLA);                    /* the same without the export */
+        eng_play(1, vnow);
+        run_internal(6900);
+        eng_play(0, vnow);
+        run_internal(200);
+        nlog = 0;
+        eng_play(1, vnow);
+        run_internal(4000);
+        eng_play(0, vnow);
+        CHECK(nlog == na && !memcmp(a, log_, (size_t)na * sizeof a[0]), "export changed what played after it");
+        core_setup(GS_DILLA);
+        x_ref((uint32_t)bar * 384u, 4);
+        CHECK(bar >= 3 && x_same(), "export from bar %d: %d in the file, %d played", bar, nxf, nxr);
+    }
+    /* while playing: refused, and the live output as it would be */
+    {
+        static msg_t a[6000];
+        int na, r;
+        core_setup(GS_FRENCH);
+        eng_play(1, vnow);
+        run_internal(2000);
+        r = eng_export(4, 1, x_state, x_ev, 20000, x_out, (int)sizeof x_out, 0);
+        run_internal(2000);
+        eng_play(0, vnow);
+        na = nlog < 6000 ? nlog : 6000;
+        memcpy(a, log_, (size_t)na * sizeof a[0]);
+        core_setup(GS_FRENCH);
+        eng_play(1, vnow);
+        run_internal(2000);
+        run_internal(2000);
+        eng_play(0, vnow);
+        CHECK(r == ENG_X_PLAYING && nlog == na && !memcmp(a, log_, (size_t)na * sizeof a[0]), "export while playing: %d", r);
+    }
+    /* small buffers, and names given */
+    {
+        const char *nm[16] = {0};
+        core_setup(GS_DILLA);
+        CHECK(eng_export(8, 1, x_state, x_ev, 50, x_out, (int)sizeof x_out, 0) == ENG_X_EVENTS, "export: events");
+        CHECK(eng_export(8, 1, x_state, x_ev, 20000, x_out, 100, 0) == ENG_X_SPACE, "export: space");
+        nm[1] = "Drums: Tanzbar Lite";
+        len = eng_export(4, 1, x_state, x_ev, 20000, x_out, (int)sizeof x_out, nm);
+        CHECK(len > 0 && x_parse(x_out, len) && !strcmp(x_name1, "Drums: Tanzbar Lite"), "export names given: %s", x_name1);
+        CHECK(eng_export_state_size() <= sizeof x_state, "export state %u", eng_export_state_size());
+    }
+    printf("0.5.6: MIDI export ok\n");
+}
+
 int main(void)
 {
     test_ranges();
@@ -2455,6 +2618,7 @@ int main(void)
     test_grids_053();
     test_marble_054();
     test_st224_055();
+    test_export_056();
     test_panic();
     printf(fails ? "FAILED (%d)\n" : "ok\n", fails);
     free(log_);
