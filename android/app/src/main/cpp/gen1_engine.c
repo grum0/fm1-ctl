@@ -137,7 +137,9 @@ void eng_range(int id, int *lo, int *hi)
         case F_CHOP_LEN: h = 4; break;
         case F_CHOP_MIX: break;
         default:
-            if (id >= F_G_ROT0 && id < F_G_ROT0 + 3)
+            if (id >= F_LOCK_ON0 && id < F_LOCK_LAST + 1)
+                h = 65535;
+            else if (id >= F_G_ROT0 && id < F_G_ROT0 + 3)
                 h = 31;
             else
             if (id >= F_DENS_GRP0 && id < F_DENS_GRP0 + GEN_NGRP)
@@ -238,6 +240,10 @@ int eng_get(int id)
         case F_CHOP_LEN: return E.g.chop_len;
         case F_CHOP_MIX: return E.g.chop_mix;
         default:
+            if (id >= F_LOCK_ON0 && id < F_LOCK_OFF0)
+                return E.g.lock_on[id - F_LOCK_ON0];
+            if (id >= F_LOCK_OFF0 && id < F_LOCK_LAST + 1)
+                return E.g.lock_off[id - F_LOCK_OFF0];
             if (id >= F_G_ROT0 && id < F_G_ROT0 + 3)
                 return E.g.g_rot[id - F_G_ROT0];
             if (id >= F_DENS_GRP0 && id < F_DENS_GRP0 + GEN_NGRP)
@@ -1176,7 +1182,11 @@ static void set_one(int id, int v, int64_t now)
         case F_CHOP_LEN: E.g.chop_len = (uint8_t)v; break;
         case F_CHOP_MIX: E.g.chop_mix = (uint8_t)v; break;
         default:
-            if (id >= F_G_ROT0 && id < F_G_ROT0 + 3)
+            if (id >= F_LOCK_ON0 && id < F_LOCK_OFF0)
+                E.g.lock_on[id - F_LOCK_ON0] = (uint16_t)v;
+            else if (id >= F_LOCK_OFF0 && id < F_LOCK_LAST + 1)
+                E.g.lock_off[id - F_LOCK_OFF0] = (uint16_t)v;
+            else if (id >= F_G_ROT0 && id < F_G_ROT0 + 3)
                 E.g.g_rot[id - F_G_ROT0] = (uint8_t)v;
             else
             if (id >= F_DENS_GRP0 && id < F_DENS_GRP0 + GEN_NGRP)

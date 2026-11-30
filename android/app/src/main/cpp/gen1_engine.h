@@ -61,6 +61,9 @@ enum {
     F_CHOP_CHAN,                         /*        its channel 0..15 (the app sets the ST-224's; 0) */
     F_CHOP_LEN,                          /*        chop length 0..4: 1/16, 1/8, 1/4, 1/2, 1 bar (1) */
     F_CHOP_MIX,                          /*        Rearrange 0..127 (64) */
+    F_LOCK_ON0,                          /* 0.5.8: the pattern grid's locks, per drum lane (GEN_NLANES each), 0..65535: */
+    F_LOCK_OFF0 = F_LOCK_ON0 + GEN_NLANES,   /* steps always played (on) and never (off; off wins) */
+    F_LOCK_LAST = F_LOCK_OFF0 + GEN_NLANES - 1,
     F_COUNT
 };
 enum { PF_ON, PF_CHAN, PF_DEV, PF_VAR, PF_DENS, PF_FLAIR, PF_MODE, PF_OCT };

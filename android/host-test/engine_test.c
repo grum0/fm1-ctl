@@ -2638,6 +2638,58 @@ static void test_profiles_057(void)
     printf("0.5.7: instrument profiles ok\n");
 }
 
+/* 0.5.8: the pattern grid's step locks */
+static void test_grid_058(void)
+{
+    static const int MODES[3] = {0, 1, 2};
+    int64_t per = 625000000LL / 120;
+    int seed, m, i, kick3, snare4, bars, md;
+    for (md = 0; md < 3; md++)
+        for (seed = 1; seed <= 3; seed++)
+            for (m = 0; m < 2; m++) {
+                int64_t t0;
+                core_setup(GS_DILLA);
+                eng_set(F_PART(GP_DRUMS, PF_MODE), MODES[md], vnow);
+                eng_set(F_SEED, seed * 777, vnow);
+                eng_set(F_MUTATE, m ? 8 : 0, vnow);
+                eng_set(F_LOCK_ON0 + L_KICK, 1 << 3, vnow);       /* the kick on step 4 (counting from 1) */
+                eng_set(F_LOCK_OFF0 + L_SNARE, 1 << 4, vnow);     /* no snare on the second beat */
+                eng_set(F_LOCK_ON0 + L_SNARE, 1 << 4, vnow);      /* (off wins) */
+                nlog = 0;
+                t0 = vnow;
+                eng_render(1, 0, 8u * 384u, t0, per);
+                for (bars = 0; bars < 8; bars++) {
+                    kick3 = snare4 = 0;
+                    for (i = 0; i < nlog; i++) {
+                        int64_t pos = (log_[i].t - t0) / per - bars * 384;
+                        if (log_[i].n != 3 || log_[i].m[0] != 0x91 || !log_[i].m[2] || pos < 0 || pos >= 384)
+                            continue;
+                        if (log_[i].m[1] == eng_get(F_LANE0 + L_KICK) && pos >= 66 && pos < 96)
+                            kick3++;
+                        if (log_[i].m[1] == eng_get(F_LANE0 + L_SNARE) && pos >= 84 && pos < 108)
+                            snare4++;
+                    }
+                    CHECK(kick3 >= 1 && snare4 == 0, "locks: mode %d seed %d mutate %d bar %d: %d kicks on 4, %d snares on 5",
+                          md, seed, m, bars, kick3, snare4);
+                }
+                CHECK((gen_lane_steps(L_KICK) >> 3 & 1) && !(gen_lane_steps(L_SNARE) >> 4 & 1), "locks: the grid's bits");
+            }
+    /* no locks: as before (the golden check covers every style); a lock on a lane the drum set doesn't send: nothing */
+    core_setup(GS_DILLA);
+    eng_set(F_LOCK_ON0 + L_SIM1, 0xFFFF, vnow);
+    nlog = 0;
+    eng_render(1, 0, 384u, vnow, per);
+    for (i = kick3 = 0; i < nlog; i++)
+        kick3 += log_[i].n == 3 && (log_[i].m[0] & 0xF0) == 0x90 && log_[i].m[2] && log_[i].m[1] == eng_get(F_LANE0 + L_SIM1) &&
+                 log_[i].m[0] == 0x91;
+    {
+        int lo, hi;
+        eng_range(F_LOCK_OFF0, &lo, &hi);
+        CHECK(eng_get(F_LOCK_ON0 + L_SIM1) == 0xFFFF && lo == 0 && hi == 65535 && kick3 == 0, "lock range, or a lane not sent");
+    }
+    printf("0.5.8: step locks ok\n");
+}
+
 int main(void)
 {
     test_ranges();
@@ -2675,6 +2727,7 @@ int main(void)
     test_st224_055();
     test_export_056();
     test_profiles_057();
+    test_grid_058();
     test_panic();
     printf(fails ? "FAILED (%d)\n" : "ok\n", fails);
     free(log_);

@@ -121,6 +121,9 @@ typedef struct {
     uint8_t chop_chan;                   /* its channel 0..15 (the app sets the ST-224's) */
     uint8_t chop_len;                    /* how long each slice is held: 0..4, 1/16 .. 1 bar (1: an eighth) */
     uint8_t chop_mix;                    /* 0..127: how far the slices are rearranged (0: the break in order) */
+    /* 0.5.8: the pattern grid's step locks, per drum lane (bit n: step n): on always plays, off never (off wins) */
+    uint16_t lock_on[GEN_NLANES];
+    uint16_t lock_off[GEN_NLANES];
 } gen_cfg_t;
 
 typedef void (*gen_out_t)(uint32_t status, uint32_t d1, uint32_t d2);

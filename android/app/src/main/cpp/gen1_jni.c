@@ -546,6 +546,17 @@ JNIEXPORT void JNICALL J(nGridsReset)(JNIEnv *env, jobject self)
     pthread_mutex_unlock(&mu);
 }
 
+/* 0.5.8: the sixteenth playing now (-1 stopped), for the pattern grid's playhead, read once per display frame */
+JNIEXPORT jint JNICALL J(nPlayStep)(JNIEnv *env, jobject self)
+{
+    int32_t s[8];
+    (void)env, (void)self;
+    pthread_mutex_lock(&mu);
+    eng_status(s, now_ns());
+    pthread_mutex_unlock(&mu);
+    return s[0] ? s[2] : -1;
+}
+
 /* 0.5.7: instrument profiles (const data: no lock needed) */
 JNIEXPORT jint JNICALL J(nProfFind)(JNIEnv *env, jobject self, jstring key)
 {

@@ -171,6 +171,17 @@ been tried). Version 0.2.0 adds:
 - Values are saved by instrument key, sent when moved, and again on Start, when the output opens and after a panic
   (the program first, then the controllers moved, then the tempo), always from the screen's side.
 
+**0.5.8** (the playing surface, for the phone screen):
+
+- **Drums → Pattern grid**: the bar just made, lane by lane, 16 steps, with a playhead read once per display frame.
+  Tap a step to lock it on (white frame: it always plays, velocity 100), again to knock it out (red: it never plays,
+  flams and ratchets on it included), again to free it. Locks work in every drum mode and survive Mutate and new
+  seeds; they are settings (two 16-bit masks per lane at the end of the table), saved like the rest. "Clear all
+  locks" frees them all. The bass coupling and the melodic kick keep following the generated kick.
+- **Grids as an XY pad** (Drums → Grids, not in Euclidean mode): one finger moves Map X and Y, a second finger's
+  height sets Chaos.
+- Not built yet: conditions on locked steps (A:B, PRE, !PRE by long-press) and multitouch faders.
+
 **0.5.3** (full Grids controls, density per lane group, Ghosts):
 
 - **Density per lane group** (Drums): kick, snare / clap / rim, and percussion and hats, each on top of Density, in

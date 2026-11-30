@@ -2386,6 +2386,54 @@ static void sound_locks(void)
     }
 }
 
+/* ------------------------------------------- step locks (0.5.8) --- */
+/* The pattern grid's locks, after the drums are built in any mode (fills, edits, ghosts included): a step locked
+ * on gets a hit on that lane if it has none (velocity 100, the lane's swing, no lateness or jitter); a step knocked
+ * out loses every hit of that lane nearest it (flams and ratchets with it). The lane's step bits follow, so the grid
+ * shows what plays. The bass coupling and melodic kick keep following the generated kick (as for lane mutes). A pure
+ * function of seed, bar and locks. */
+static int lane_step_of(int l, int pos)
+{
+    int s0 = pos / (int)GEN_STEP, best = s0, bd = 1 << 20, s;
+    rng_t r = {1u};
+    for (s = s0 - 1; s <= s0 + 1; s++) {
+        int d;
+        if (s < 0 || s > 15)
+            continue;
+        d = pos - dpos(l, s, 0, 0, &r);
+        d = d < 0 ? -d : d;
+        if (d < bd)
+            bd = d, best = s;
+    }
+    return best;
+}
+static void step_locks(void)
+{
+    gev_t *e = &wb->ev[GEV_OFF[GP_DRUMS]];
+    int l, i, k, n;
+    rng_t r = {1u};
+    for (l = 0; l < GEN_NLANES; l++) {
+        uint16_t on = g.c->lock_on[l], off = g.c->lock_off[l];
+        if (!(on | off) || !lane_sent(l))
+            continue;
+        on &= (uint16_t)~off;
+        n = wb->n[GP_DRUMS];
+        for (i = k = 0; i < n; i++) {
+            int mine = e[i].kind == EV_NOTE && e[i].a == lnote(l) && e[i].ch == lane_ch(l);
+            if (mine && (off >> lane_step_of(l, e[i].pos) & 1u))
+                continue;
+            if (mine)
+                on &= (uint16_t)~(1u << lane_step_of(l, e[i].pos));
+            e[k++] = e[i];
+        }
+        wb->n[GP_DRUMS] = (uint16_t)k;
+        wb->lanes[l] &= (uint16_t)~off;
+        for (i = 0; i < 16; i++)
+            if (on >> i & 1u)
+                drum_put(l, dpos(l, i, 0, 0, &r), 100);
+    }
+}
+
 /* ------------------------------------------------- the ST-224 (0.5.5) --- */
 /* Its pads play only while the note is held (gate mode), so a hit is held until that pad's next hit, at most the
  * pad's own length (a kick's tail, a crash's ring); the open hat stops at the next closed hat (at the bar line at
@@ -2836,6 +2884,8 @@ void gen_service(void)
         }
         if (p == GP_BASS)
             wobble();
+        if (p == GP_DRUMS)
+            step_locks();
         if (p == GP_DRUMS && g.c->bell && g.c->bell_cc && !on_st224())   /* (a tune CC means nothing to the ST-224) */
             bell_line();
         if (p == GP_DRUMS) {

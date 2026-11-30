@@ -74,7 +74,9 @@ object F {
     const val CHOP_CHAN = 178
     const val CHOP_LEN = 179
     const val CHOP_MIX = 180
-    const val COUNT = 181
+    const val LOCK_ON0 = 181
+    const val LOCK_OFF0 = 196
+    const val COUNT = 211
 
     const val PF_ON = 0
     const val PF_CHAN = 1

@@ -387,6 +387,26 @@ class Store(ctx: Context) {
     /** The Tanzbär's controllers as last left, sent again when the MIDI output opens, so the unit matches the sliders. */
     fun sendTanzAll() = tanz.forEach { (cc, v) -> sendCc(0, cc, v) }
 
+    /** 0.5.8: a step of the pattern grid: nothing → locked on → knocked out → nothing. */
+    fun cycleLock(lane: Int, step: Int) {
+        val b = 1 shl step
+        val on = vals[F.LOCK_ON0 + lane]
+        val off = vals[F.LOCK_OFF0 + lane]
+        when {
+            on and b != 0 -> {
+                set(F.LOCK_ON0 + lane, on and b.inv())
+                set(F.LOCK_OFF0 + lane, off or b)
+            }
+            off and b != 0 -> set(F.LOCK_OFF0 + lane, off and b.inv())
+            else -> set(F.LOCK_ON0 + lane, on or b)
+        }
+    }
+
+    fun clearLocks() = (0 until F.NLANES).forEach {
+        if (vals[F.LOCK_ON0 + it] != 0) set(F.LOCK_ON0 + it, 0)
+        if (vals[F.LOCK_OFF0 + it] != 0) set(F.LOCK_OFF0 + it, 0)
+    }
+
     /** 0.5.7: each instrument's profile (null: none, e.g. "Other"). */
     val profiles: List<Profile?> by lazy { INSTRUMENTS.map { loadProfile(it.key) } }
 

@@ -1,6 +1,20 @@
 package com.grum0.gen1
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +49,8 @@ fun DrumsScreen(s: Store) {
     val drums = F.GP_DRUMS
     val modes = s.modeNames[drums]
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) {
+        Section("Pattern grid") { PatternGrid(s) }
+
         Section("Drums") {
             SwitchRow("Play", s.vals[F.part(drums, F.PF_ON)] == 1) { s.set(F.part(drums, F.PF_ON), if (it) 1 else 0) }
             Pick("Mode", modes.getOrElse(s.vals[F.part(drums, F.PF_MODE)]) { "?" }, modes) { s.set(F.part(drums, F.PF_MODE), it) }
@@ -99,6 +115,7 @@ fun DrumsScreen(s: Store) {
                     SliderRow(s, "${VOICES[v]} rotation", F.G_ROT0 + v)
                 }
             } else {
+                XyPad(s)
                 SliderRow(s, "Map X", F.GX)
                 SliderRow(s, "Map Y", F.GY)
                 SliderRow(s, "Chaos", F.CHAOS)
@@ -137,6 +154,85 @@ private fun LaneRow(s: Store, lane: Int) {
                 val c = if (hit && now) Color.White else if (hit) Accent else if (i % 4 == 0) Color(0xFF34343C) else Color(0xFF25252C)
                 Box(Modifier.weight(1f).height(10.dp).background(c, RoundedCornerShape(2.dp)))
             }
+        }
+    }
+}
+
+/** 0.5.8: the bar just made, lane by lane, with the playhead (read once per display frame, never from MIDI ticks).
+ *  Tap a step: locked on (always plays, white frame) → knocked out (never plays, red) → back. Locks live in the
+ *  core (F.LOCK_ON0 / F.LOCK_OFF0), applied as each bar is made, in every drum mode. */
+@Composable
+private fun PatternGrid(s: Store) {
+    var head by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(Unit) {
+        while (true) withFrameNanos { head = Native.nPlayStep() }
+    }
+    val lanes = (0 until F.NLANES).filter { it < F.L_SIM1 || s.vals[F.DSET] != 0 }
+    Text("Tap a step: locked on (white), knocked out (red), back. In every drum mode; Mutate and new seeds keep them.", style = MaterialTheme.typography.bodySmall)
+    for (l in lanes) {
+        val bits = s.lanes[l]
+        val on = s.vals[F.LOCK_ON0 + l]
+        val off = s.vals[F.LOCK_OFF0 + l]
+        Row(Modifier.fillMaxWidth().padding(vertical = 1.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(s.laneNames[l], Modifier.width(64.dp), style = MaterialTheme.typography.bodySmall)
+            for (i in 0 until 16) {
+                val hit = bits shr i and 1 == 1
+                val lockOn = on shr i and 1 == 1
+                val lockOff = off shr i and 1 == 1
+                val c = when {
+                    hit && head == i -> Color.White
+                    hit -> Accent
+                    lockOff -> Color(0xFF3A1E22)
+                    i % 4 == 0 -> Color(0xFF34343C)
+                    else -> Color(0xFF25252C)
+                }
+                val frame = if (lockOn) Color.White else if (lockOff) Color(0xFFE0505A) else if (head == i) Color(0xFF8A8A96) else Color.Transparent
+                Box(
+                    Modifier.weight(1f).height(22.dp).padding(1.dp)
+                        .background(c, RoundedCornerShape(3.dp))
+                        .border(1.5.dp, frame, RoundedCornerShape(3.dp))
+                        .clickable { s.cycleLock(l, i) },
+                )
+            }
+        }
+    }
+    SmallButton("Clear all locks") { s.clearLocks() }
+}
+
+/** 0.5.8: Grids' map as an XY pad: one finger moves Map X (across) and Y (up); a second finger sets Chaos by its
+ *  height. Values go through the usual settings, only when they change. */
+@Composable
+private fun XyPad(s: Store) {
+    Text("Map: one finger for X and Y, a second finger's height for Chaos.", style = MaterialTheme.typography.bodySmall)
+    Box(
+        Modifier.fillMaxWidth().aspectRatio(1.8f).padding(vertical = 4.dp)
+            .background(Color(0xFF1D1D23), RoundedCornerShape(6.dp))
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val down = ev.changes.filter { it.pressed }
+                        if (down.isEmpty()) continue
+                        fun v(f: Float, size: Int) = (f / size.coerceAtLeast(1) * 127f).toInt().coerceIn(0, 127)
+                        val x = v(down[0].position.x, size.width)
+                        val y = 127 - v(down[0].position.y, size.height)
+                        if (x != s.vals[F.GX]) s.set(F.GX, x)
+                        if (y != s.vals[F.GY]) s.set(F.GY, y)
+                        if (down.size > 1) {
+                            val c = 127 - v(down[1].position.y, size.height)
+                            if (c != s.vals[F.CHAOS]) s.set(F.CHAOS, c)
+                        }
+                        ev.changes.forEach { it.consume() }
+                    }
+                }
+            },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val p = Offset(s.vals[F.GX] / 127f * size.width, (1f - s.vals[F.GY] / 127f) * size.height)
+            drawLine(Color(0xFF34343C), Offset(p.x, 0f), Offset(p.x, size.height))
+            drawLine(Color(0xFF34343C), Offset(0f, p.y), Offset(size.width, p.y))
+            drawCircle(Accent.copy(alpha = 0.35f), radius = 10f + s.vals[F.CHAOS] / 127f * size.height * 0.4f, center = p, style = Stroke(2f))
+            drawCircle(Accent, radius = 10f, center = p)
         }
     }
 }
