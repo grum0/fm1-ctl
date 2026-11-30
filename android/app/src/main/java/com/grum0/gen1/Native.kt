@@ -27,6 +27,11 @@ object Native {
     external fun nStyleTempo(on: Int): Int                            // the tempo after a style change
     external fun nGridsReset()                                        // 0.5.3: Grids' pattern from the top at the next bar
     external fun nLaneNote(lane: Int): Int                            // 0.5.5: the note a drum lane sends (the ST-224's pad)
+    external fun nProfFind(key: String): Int                          // 0.5.7: an instrument's profile, or -1
+    external fun nProfInfo(p: Int, what: Int): Int                    // F.PI_*
+    external fun nProfStr(p: Int, what: Int, i: Int): String          // F.PS_*
+    external fun nProfCc(p: Int, i: Int, what: Int): Int              // F.PC_*
+    external fun nProfTempo(p: Int, bpm: Int, out: IntArray): Int     // (cc, value) pairs setting the unit's tempo
     external fun nExport(bars: Int, fromTop: Boolean, names: Array<String?>): ByteArray?   // 0.5.6: a .mid of the next bars (stopped only)
     external fun nMonOpen(on: Int)
     external fun nMonRead(since: Int, t: LongArray, b: ByteArray, res: IntArray)

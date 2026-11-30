@@ -83,26 +83,7 @@ fun ControlScreen(s: Store) {
             }
         }
 
-        Section("Any instrument") {
-            var bend by remember { mutableFloatStateOf(8192f) }
-            Pick("Send to", instNames[s.ccTarget], instNames) { s.chooseCcTarget(it) }
-            for ((label, cc) in COMMON_CC) {
-                ValueSlider("$label  (CC $cc)", s.ccValue(s.ccTarget, cc), { s.setCc(s.ccTarget, cc, it) })
-            }
-            Text("Pitch bend", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium)
-            Slider(
-                value = bend,
-                onValueChange = {
-                    bend = it
-                    s.sendBend(s.ccTarget, it.toInt())
-                },
-                onValueChangeFinished = {
-                    bend = 8192f
-                    s.sendBend(s.ccTarget, 8192)
-                },
-                valueRange = 0f..16383f,
-            )
-        }
+        Section("Instrument controls") { InstrumentPage(s, instNames) }
 
         Section("Four-track sequencer") {
             Text(
@@ -119,5 +100,65 @@ fun ControlScreen(s: Store) {
                 StepRow(s, "Note", F.trk(t, F.TF_NOTE), { "$it ${noteName(it)}" })
             }
         }
+    }
+}
+
+/** 0.5.7: the chosen instrument's page, built from its profile (names, sections, ranges; program changes with their
+ *  names; a tempo the unit follows). Values saved by instrument key; sent on change and again on Start. */
+@Composable
+private fun InstrumentPage(s: Store, instNames: List<String>) {
+    var bend by remember { mutableFloatStateOf(8192f) }
+    val t = s.ccTarget
+    val ins = INSTRUMENTS[t]
+    val prof = s.profiles[t]
+    Pick("Instrument", instNames[t], instNames) { s.chooseCcTarget(it) }
+    if (ins.dev == F.DV_TANZBAR) {
+        Text("The Tanzbär's controls are in its section above (they follow the style).", style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    if (prof == null || prof.ccs.isEmpty()) {
+        Text(
+            if (prof == null) "No profile for it: the controllers most synths take." else "No controllers known for it over MIDI: the common ones.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        for ((label, cc) in COMMON_CC) ValueSlider("$label  (CC $cc)", s.ccValue(t, cc), { s.setCc(t, cc, it) })
+    } else {
+        for ((sec, items) in prof.ccs.groupBy { it.section }) {
+            if (sec.isNotEmpty()) Text(sec, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall, color = Mint)
+            for (c in items) when (c.kind) {
+                F.PK_PC -> Pick(c.name, c.options.getOrElse(s.pcValue(t)) { "${s.pcValue(t)}" }, c.options) { s.setPc(t, it) }
+                F.PK_TEMPO -> SwitchRow("${c.name} (${s.vals[F.TEMPO]} BPM)", s.tempoFollows(t)) { s.setTempoFollows(t, it) }
+                else -> ValueSlider(
+                    "${c.name}  (CC ${c.num})",
+                    (s.ccValue(t, c.num) - c.lo).coerceIn(0, c.hi - c.lo),
+                    { s.setCc(t, c.num, it + c.lo) },
+                    max = c.hi - c.lo,
+                    note = if (c.lo != 0) "(+${c.lo})" else "",
+                )
+            }
+        }
+        if (prof.fromMidiGuide) Text("Controllers from MIDI Guide (midi.guide, CC BY-SA 4.0).", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
+    }
+    if (prof != null && prof.drums.isNotEmpty()) {
+        Text(
+            "Notes: " + prof.drums.joinToString(", ") { "${it.first} ${it.second}" },
+            Modifier.padding(top = 6.dp),
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    if (prof?.voices != F.PV_DRUM) {
+        Text("Pitch bend", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium)
+        Slider(
+            value = bend,
+            onValueChange = {
+                bend = it
+                s.sendBend(t, it.toInt())
+            },
+            onValueChangeFinished = {
+                bend = 8192f
+                s.sendBend(t, 8192)
+            },
+            valueRange = 0f..16383f,
+        )
     }
 }

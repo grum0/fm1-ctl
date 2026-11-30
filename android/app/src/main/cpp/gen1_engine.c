@@ -4,6 +4,15 @@
 #include "gen1_engine.h"
 #include "tanz_data.h"                          /* (generated: tools/tanzbar/make_tanz.py) */
 #include "jv_data.h"                            /* (generated: tools/jv1010/make_jv.py) */
+typedef struct { const char *name, *section, *options; uint8_t kind, num, lo, hi; int16_t def; } prof_cc_t;
+typedef struct { const char *name; uint8_t note; } prof_drum_t;
+typedef struct {
+    const char *key, *name, *source;
+    uint8_t chan, voices, parts;
+    int16_t cutoff;
+    uint16_t cc0, ncc, dr0, ndr;
+} prof_t;
+#include "profile_data.h"                       /* (generated: tools/profiles/make_profiles.py) */
 
 static const uint8_t RATE_TICKS[NRATE] = {24, 12, 8, 6, 4, 3};
 #define SEQ_TICKS 6u                     /* a sixteenth */
@@ -553,6 +562,82 @@ void eng_render(int playing, uint32_t pos, uint32_t n, int64_t t0, int64_t per_n
             gen_service();                       /* (a block may hold more than a bar: the next one made in time) */
         subtick_at(playing, pos + i, t0 + (int64_t)i * per_ns);
     }
+}
+
+/* ------------------------------------------------------- instrument profiles --- */
+int eng_prof_count(void) { return PROF_N; }
+int eng_prof_find(const char *key)
+{
+    int p;
+    for (p = 0; key && p < PROF_N; p++)
+        if (!strcmp(PROF[p].key, key))
+            return p;
+    return -1;
+}
+int eng_prof_info(int p, int what)
+{
+    if (p < 0 || p >= PROF_N)
+        return -1;
+    switch (what) {
+    case PI_CHAN: return PROF[p].chan;
+    case PI_VOICES: return PROF[p].voices;
+    case PI_PARTS: return PROF[p].parts;
+    case PI_CUTOFF: return PROF[p].cutoff;
+    case PI_NCC: return PROF[p].ncc;
+    case PI_NDRUM: return PROF[p].ndr;
+    default: return -1;
+    }
+}
+const char *eng_prof_str(int p, int what, int i)
+{
+    const prof_cc_t *c;
+    if (p < 0 || p >= PROF_N)
+        return "";
+    if (what == PS_KEY)
+        return PROF[p].key;
+    if (what == PS_NAME)
+        return PROF[p].name;
+    if (what == PS_SOURCE)
+        return PROF[p].source;
+    if (what == PS_DRUM_NAME)
+        return i >= 0 && i < PROF[p].ndr ? PROF_DRUM[PROF[p].dr0 + i].name : "";
+    if (i < 0 || i >= PROF[p].ncc)
+        return "";
+    c = &PROF_CC[PROF[p].cc0 + i];
+    return what == PS_CC_NAME ? c->name : what == PS_CC_SECTION ? c->section : what == PS_CC_OPTIONS ? c->options : "";
+}
+int eng_prof_cc(int p, int i, int what)
+{
+    const prof_cc_t *c;
+    if (p < 0 || p >= PROF_N)
+        return -1;
+    if (what == PC_DRUM_NOTE)
+        return i >= 0 && i < PROF[p].ndr ? PROF_DRUM[PROF[p].dr0 + i].note : -1;
+    if (i < 0 || i >= PROF[p].ncc)
+        return -1;
+    c = &PROF_CC[PROF[p].cc0 + i];
+    switch (what) {
+    case PC_KIND: return c->kind;
+    case PC_NUM: return c->num;
+    case PC_LO: return c->lo;
+    case PC_HI: return c->hi;
+    case PC_DEF: return c->def;
+    default: return -1;
+    }
+}
+/* The tempo by CC: the ST-224's effect BPM is CC n for 40..167 (BPM - 40) and CC n + 1 for 168..250 (BPM - 168). */
+int eng_prof_tempo(int p, int bpm, int *out, int max)
+{
+    int i, k = 0;
+    bpm = bpm < 40 ? 40 : bpm > 250 ? 250 : bpm;
+    for (i = 0; p >= 0 && p < PROF_N && i < PROF[p].ncc && k + 2 <= max; i++) {
+        const prof_cc_t *c = &PROF_CC[PROF[p].cc0 + i];
+        if (c->kind != PK_TEMPO)
+            continue;
+        out[k++] = bpm < 168 ? c->num : c->num + 1;
+        out[k++] = bpm < 168 ? bpm - 40 : bpm - 168;
+    }
+    return k;
 }
 
 /* ------------------------------------------------------------- MIDI export --- */

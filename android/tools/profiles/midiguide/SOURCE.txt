@@ -1,0 +1,5 @@
+These CSV files are copied unchanged from MIDI Guide (https://midi.guide, https://github.com/pencilresearch/midi),
+commit 215c64e8d3b33e0b248f62f75531b409a002ea2f (2026-11-07), by Pencil Research and its contributors, licensed under
+the Creative Commons Attribution-ShareAlike 4.0 International licence (LICENSE in this folder). GEN-1 turns them into
+instrument profiles with make_profiles.py; corrections for Grumo's units are in ../instruments.tsv and ../own/, not
+here, so the copies stay as published.

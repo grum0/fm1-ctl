@@ -18,5 +18,6 @@ cc -I../app -Iapp/src/main/cpp -o /tmp/gen_fields_check tools/gen_fields.c || ex
 python3 ../app/styles/make_grids.py --check || bad=1
 python3 tools/tanzbar/make_tanz.py --check || bad=1
 python3 tools/jv1010/make_jv.py --check || bad=1
+python3 tools/profiles/make_profiles.py --check || bad=1
 [ $bad = 0 ] && echo "native functions and field ids agree"
 exit $bad

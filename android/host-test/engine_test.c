@@ -2583,6 +2583,61 @@ static void test_export_056(void)
     printf("0.5.6: MIDI export ok\n");
 }
 
+/* 0.5.7: instrument profiles */
+static void test_profiles_057(void)
+{
+    static const struct { const char *key; int chan, dev; } APP[] = {
+        {"tanzbar", 4, DV_TANZBAR}, {"mbase", 8, DV_MBASE}, {"mb33", 12, DV_MB33}, {"hades", 9, DV_HADES},
+        {"monologue", 3, DV_MONOLOGUE}, {"jv1010", 13, DV_JV1010}, {"jv1010b", 7, DV_JV1010}, {"volca", 2, DV_VOLCAFM},
+        {"st224", 1, DV_ST224}};
+    int i, k, p, t[8], n;
+    fresh();
+    CHECK(eng_prof_count() == 9 && eng_prof_find("other") < 0 && eng_prof_find(0) < 0, "profiles: %d", eng_prof_count());
+    for (i = 0; i < 9; i++) {
+        p = eng_prof_find(APP[i].key);
+        CHECK(p >= 0 && eng_prof_info(p, PI_CHAN) == APP[i].chan, "profile %s", APP[i].key);
+        for (k = 0; k < eng_prof_info(p, PI_NCC); k++) {
+            int kind = eng_prof_cc(p, k, PC_KIND), lo = eng_prof_cc(p, k, PC_LO), hi = eng_prof_cc(p, k, PC_HI);
+            CHECK(eng_prof_str(p, PS_CC_NAME, k)[0] && lo >= 0 && lo <= hi && hi <= 127 && eng_prof_cc(p, k, PC_NUM) <= 127,
+                  "profile %s CC %d", APP[i].key, k);
+            CHECK(kind != PK_PC || eng_prof_str(p, PS_CC_OPTIONS, k)[0], "profile %s: a program change without names", APP[i].key);
+        }
+        /* the cutoff CC agrees with the generator's device table (the sweep and wobble's CC) */
+        if (APP[i].dev != DV_TANZBAR && APP[i].dev != DV_ST224 && APP[i].dev != DV_MBASE) {
+            eng_set(F_PART(GP_CHORD, PF_DEV), APP[i].dev, vnow);
+            k = eng_prof_info(p, PI_CUTOFF);
+            CHECK(k < 0 || gen_sweep_cc(0) == k, "%s: cutoff %d, the generator's %d", APP[i].key, k, gen_sweep_cc(0));
+        }
+    }
+    /* the drum maps: the Tanzbär's are the lanes' defaults, the ST-224's its pads */
+    p = eng_prof_find("tanzbar");
+    CHECK(eng_prof_info(p, PI_VOICES) == PV_DRUM && eng_prof_info(p, PI_NDRUM) == 11, "Tanzbär drums");
+    for (k = 0; k < 11; k++) {
+        int nt = eng_prof_cc(p, k, PC_DRUM_NOTE), l, hit = 0;
+        for (l = 0; l < L_SIM1; l++)
+            hit |= eng_get(F_LANE0 + l) == nt;
+        CHECK(hit, "Tanzbär note %d (%s) is no lane's", nt, eng_prof_str(p, PS_DRUM_NAME, k));
+    }
+    p = eng_prof_find("st224");
+    CHECK(eng_prof_info(p, PI_NDRUM) == 24, "ST-224 pads");
+    for (k = 0; k < 24; k++)
+        CHECK(eng_prof_cc(p, k, PC_DRUM_NOTE) == 36 + k, "ST-224 pad %d", k);
+    eng_set(F_PART(GP_DRUMS, PF_DEV), DV_ST224, vnow);
+    CHECK(eng_lane_note(L_CLAP) == 38 && !strcmp(eng_prof_str(p, PS_DRUM_NAME, 2), "Clap"), "ST-224 clap");
+    /* the ST-224's effect page: the effect by program change, its tempo by CC 14 / 15 */
+    for (k = n = 0; k < eng_prof_info(p, PI_NCC); k++)
+        n += eng_prof_cc(p, k, PC_KIND) == PK_PC && eng_prof_cc(p, k, PC_HI) == 21;
+    CHECK(n == 1, "ST-224 effect type");
+    CHECK(eng_prof_tempo(p, 120, t, 8) == 2 && t[0] == 14 && t[1] == 80, "ST-224 tempo 120: %d %d", t[0], t[1]);
+    CHECK(eng_prof_tempo(p, 200, t, 8) == 2 && t[0] == 15 && t[1] == 32, "ST-224 tempo 200");
+    CHECK(eng_prof_tempo(p, 300, t, 8) == 2 && t[0] == 15 && t[1] == 82, "ST-224 tempo 300");
+    CHECK(eng_prof_tempo(p, 10, t, 8) == 2 && t[0] == 14 && t[1] == 0, "ST-224 tempo 10");
+    CHECK(eng_prof_tempo(eng_prof_find("jv1010"), 120, t, 8) == 0, "JV-1010 has no tempo CC");
+    p = eng_prof_find("hades");
+    CHECK(!strncmp(eng_prof_str(p, PS_CC_NAME, 0), "Filter movement", 15), "Hades CC 1: %s", eng_prof_str(p, PS_CC_NAME, 0));
+    printf("0.5.7: instrument profiles ok\n");
+}
+
 int main(void)
 {
     test_ranges();
@@ -2619,6 +2674,7 @@ int main(void)
     test_marble_054();
     test_st224_055();
     test_export_056();
+    test_profiles_057();
     test_panic();
     printf(fails ? "FAILED (%d)\n" : "ok\n", fails);
     free(log_);

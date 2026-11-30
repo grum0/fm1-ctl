@@ -1,0 +1,7 @@
+manufacturer,device,section,parameter_name,parameter_description,cc_msb,cc_lsb,cc_min_value,cc_max_value,cc_default_value,nrpn_msb,nrpn_lsb,nrpn_min_value,nrpn_max_value,nrpn_default_value,orientation,notes,usage,kind,options
+Zoom,SampleTrak ST-224,Effect,Effect type,Program change 0-21 (bank A 0-10 and bank B 11-21),,,0,21,0,,,,,,0-based,From the ST-224 manual's MIDI implementation,,pc,Time stretch|Delay|Flanger|Chorus|Pitch shifter|Distortion|Low-pass|Extreme EQ|Lo-fi|Tremolo|Volume/bass|Scratch|Reverb|Step cry|Phaser|Dimension|Ring mod|High-pass|Resonance|Compressor|Auto pan|Exciter
+Zoom,SampleTrak ST-224,Effect,Effect on/off,,80,,0,127,0,,,,,,0-based,0 off; else on,,cc,
+Zoom,SampleTrak ST-224,Effect,Parameter 1,,12,,0,100,50,,,,,,0-based,,,cc,
+Zoom,SampleTrak ST-224,Effect,Parameter 2,,13,,0,100,50,,,,,,0-based,,,cc,
+Zoom,SampleTrak ST-224,Effect,Effect sync,,81,,0,127,0,,,,,,0-based,0 off; 127 on,,cc,
+Zoom,SampleTrak ST-224,Effect,Effect BPM follows the tempo,CC 14 = BPM 40-167 (value BPM-40); CC 15 = BPM 168-250 (value BPM-168),14,,0,1,0,,,,,,0-based,,,tempo,

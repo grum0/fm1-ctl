@@ -221,7 +221,9 @@ fun RigScreen(s: Store) {
                     "• Cut-A-Dor by Kid Bunka (GPL-3.0-only): the drum pattern generator behind the Boom Bap, Lo-Fi, " +
                     "Funk Break, Half Time, Hip-Hop and Fast Break modes.\n" +
                     "• Mutable Instruments, Grids by Emilie Gillet (GPL-3.0-or-later): the Grids drum maps, by way of " +
-                    "Hortator's C port; the Marble part follows Marbles' random generators (MIT licence, Emilie Gillet), written anew.",
+                    "Hortator's C port; the Marble part follows Marbles' random generators (MIT licence, Emilie Gillet), written anew.\n" +
+                    "• MIDI Guide (midi.guide, Pencil Research and contributors, CC BY-SA 4.0): the controller maps " +
+                    "of the Tanzbär Lite, MBase 11, Hades, Monologue, JV-1010 and Volca FM in the instrument profiles.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }

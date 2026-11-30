@@ -98,6 +98,21 @@ void eng_render(int playing, uint32_t pos, uint32_t n, int64_t t0, int64_t per_n
  * the generator are saved into `state` (eng_export_state_size() bytes) first and put back after, and nothing goes
  * to the sink, so nothing that sounds or the song position changes. The caller gives every buffer; no allocation.
  * Returns the file's length, or ENG_X_PLAYING, ENG_X_EVENTS (ev too small) or ENG_X_SPACE (out too small). */
+/* 0.5.7: instrument profiles (tools/profiles/ -> profile_data.h): per instrument key its name, default channel,
+ * voices, multitimbral parts, the cutoff CC, its CC map (names, sections, ranges; program changes with their
+ * names; a tempo the unit takes by CC) and its drum note map. The app builds the CC pages from these, and sends
+ * the values from the screen's side; the sound locks and the macro knob's filter can read them later. */
+enum { PV_DRUM, PV_MONO, PV_POLY };                       /* voices */
+enum { PK_CC, PK_PC, PK_TEMPO };                          /* a CC, a program change (options), the tempo by CC */
+enum { PI_CHAN, PI_VOICES, PI_PARTS, PI_CUTOFF, PI_NCC, PI_NDRUM };
+enum { PS_KEY, PS_NAME, PS_SOURCE, PS_CC_NAME, PS_CC_SECTION, PS_CC_OPTIONS, PS_DRUM_NAME };
+enum { PC_KIND, PC_NUM, PC_LO, PC_HI, PC_DEF, PC_DRUM_NOTE };
+int eng_prof_count(void);
+int eng_prof_find(const char *key);                       /* the profile of an instrument key, or -1 */
+int eng_prof_info(int p, int what);                       /* PI_*; -1 if none (no cutoff CC) */
+const char *eng_prof_str(int p, int what, int i);         /* PS_*: i is the CC's or drum's index; "" if none */
+int eng_prof_cc(int p, int i, int what);                  /* PC_*: for CC i, or PC_DRUM_NOTE for drum i; -1 if none */
+int eng_prof_tempo(int p, int bpm, int *out, int max);    /* (cc, value) pairs that set the unit to bpm; how many */
 typedef struct { uint32_t tick; uint8_t m[3], n; } eng_xev_t;
 enum { ENG_X_PLAYING = -1, ENG_X_EVENTS = -2, ENG_X_SPACE = -3 };
 unsigned eng_export_state_size(void);

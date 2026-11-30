@@ -546,6 +546,45 @@ JNIEXPORT void JNICALL J(nGridsReset)(JNIEnv *env, jobject self)
     pthread_mutex_unlock(&mu);
 }
 
+/* 0.5.7: instrument profiles (const data: no lock needed) */
+JNIEXPORT jint JNICALL J(nProfFind)(JNIEnv *env, jobject self, jstring key)
+{
+    const char *k = (*env)->GetStringUTFChars(env, key, NULL);
+    int p = k ? eng_prof_find(k) : -1;
+    (void)self;
+    if (k)
+        (*env)->ReleaseStringUTFChars(env, key, k);
+    return p;
+}
+JNIEXPORT jint JNICALL J(nProfInfo)(JNIEnv *env, jobject self, jint p, jint what)
+{
+    (void)env, (void)self;
+    return eng_prof_info(p, what);
+}
+JNIEXPORT jstring JNICALL J(nProfStr)(JNIEnv *env, jobject self, jint p, jint what, jint i)
+{
+    (void)self;
+    return (*env)->NewStringUTF(env, eng_prof_str(p, what, i));
+}
+JNIEXPORT jint JNICALL J(nProfCc)(JNIEnv *env, jobject self, jint p, jint i, jint what)
+{
+    (void)env, (void)self;
+    return eng_prof_cc(p, i, what);
+}
+JNIEXPORT jint JNICALL J(nProfTempo)(JNIEnv *env, jobject self, jint p, jint bpm, jintArray out)
+{
+    int v[8], n, k;
+    jint w[8];
+    (void)self;
+    n = eng_prof_tempo(p, bpm, v, 8);
+    for (k = 0; k < n; k++)
+        w[k] = v[k];
+    if (n > (*env)->GetArrayLength(env, out))
+        n = (*env)->GetArrayLength(env, out);
+    (*env)->SetIntArrayRegion(env, out, 0, n, w);
+    return n;
+}
+
 /* 0.5.6: MIDI export (screen side only; while stopped). The buffers are the app's, made here outside the lock; the
  * engine holds the lock while it renders, a few milliseconds in which the clock thread only has the arpeggiator
  * to play. Returns the file, or null while playing or if it doesn't fit (the caller says which). */

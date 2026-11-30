@@ -155,6 +155,22 @@ been tried). Version 0.2.0 adds:
   position, the next Start or Continue and anything else are as before. While playing the button is off: rendering
   while playing would hold the engine's lock (and so the clock thread) for the whole render.
 
+**0.5.7** (instrument profiles and their CC pages):
+
+- **Instrument profiles** in the portable core (`tools/profiles/`: `instruments.tsv` plus the CC maps it names,
+  `make_profiles.py` → `profile_data.h`): name, default channel, voices (drum / mono / poly), multitimbral parts,
+  the cutoff CC, the controllers (names, sections, ranges), program changes with their names, a tempo the unit
+  takes by CC, and the drum note map. From MIDI Guide where it covers the gear (Tanzbär Lite, MBase 11, Hades,
+  Monologue, JV-1010, Volca FM); the ST-224's from its manual; the MB-33 has none over MIDI. The Hades' CC 1 is
+  named for what it does on Grumo's unit (the filter, through the mod wheel's CV; depth on its trim knob).
+- **Control → Instrument controls**: pick an instrument and its page shows its controllers by section, with their
+  own ranges, its drum notes, and pitch bend (not for drum machines). The ST-224's page is its effect: the effect type
+  (program change, by name), on/off, its two parameters (0–100), sync, and "Effect BPM follows the tempo" (CC 14 / 15,
+  sent when the tempo or style changes). The Tanzbär keeps its own section. Without a profile, the common
+  controllers as before.
+- Values are saved by instrument key, sent when moved, and again on Start, when the output opens and after a panic
+  (the program first, then the controllers moved, then the tempo), always from the screen's side.
+
 **0.5.3** (full Grids controls, density per lane group, Ghosts):
 
 - **Density per lane group** (Drums): kick, snare / clap / rim, and percussion and hats, each on top of Density, in
@@ -381,4 +397,7 @@ effects. The rest of the generators (`app/gen.c`) and of the app is GPL-3.0-or-l
   (`app/grids_tables.h`); the Marble part follows Marbles' random generators
   (Bias, Shape, Steps, Déjà vu, the rhythm models; MIT licence, Emilie Gillet), written anew in `app/gen.c` from
   0.5.4.
-- No fonts or other data are bundled yet; their licences will be listed here when they are.
+- **MIDI Guide** (https://midi.guide, Pencil Research and contributors, CC BY-SA 4.0): the controller maps of the
+  Tanzbär Lite, MBase 11, Hades, Monologue, JV-1010 and Volca FM, copied unchanged in
+  `tools/profiles/midiguide/` (with the licence) and turned into the instrument profiles from 0.5.7.
+- No fonts are bundled yet; their licences will be listed here when they are.

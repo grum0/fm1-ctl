@@ -163,6 +163,7 @@ class Store(ctx: Context) {
             main.post {                                     // (on the main thread: it moves the screen's state)
                 sendTanzAll()
                 applyTanzSound()
+                sendProfiles()
             }
         }
     }
@@ -181,6 +182,7 @@ class Store(ctx: Context) {
         refreshAll()
         touch()
         if (id == F.STYLE || id == F.ROOT || id == F.MINOR || id == F.LOCKS || id == F.part(F.GP_DRUMS, F.PF_ON)) applyTanzSound()   // (locks off: the style's sound back)
+        if (id == F.TEMPO || id == F.STYLE) sendTempoAll()   // (0.5.7: a unit whose tempo follows the app's)
     }
 
     // ------------------------------------------------------------------ the Tanzbär's sound per style and key --
@@ -335,6 +337,7 @@ class Store(ctx: Context) {
         Native.nPanic()
         sendTanzAll()                                       // (the panic leaves the Tanzbär's controllers alone, but
         applyTanzSound()                                    // sends them again so nothing is left half set)
+        sendProfiles()                                      // (and the instruments' pages, which CC 121 may have reset)
     }
 
     // ------------------------------------------------------------------ playing --
@@ -384,7 +387,54 @@ class Store(ctx: Context) {
     /** The Tanzbär's controllers as last left, sent again when the MIDI output opens, so the unit matches the sliders. */
     fun sendTanzAll() = tanz.forEach { (cc, v) -> sendCc(0, cc, v) }
 
-    fun ccValue(inst: Int, cc: Int): Int = ccVals["${INSTRUMENTS[inst].key}:$cc"] ?: if (cc == 7) 100 else 64
+    /** 0.5.7: each instrument's profile (null: none, e.g. "Other"). */
+    val profiles: List<Profile?> by lazy { INSTRUMENTS.map { loadProfile(it.key) } }
+
+    private fun profCc(inst: Int, kind: Int, cc: Int = -1) =
+        profiles[inst]?.ccs?.firstOrNull { it.kind == kind && (cc < 0 || it.num == cc) }
+
+    fun ccValue(inst: Int, cc: Int): Int = ccVals["${INSTRUMENTS[inst].key}:$cc"]
+        ?: profCc(inst, F.PK_CC, cc)?.def?.takeIf { it >= 0 }
+        ?: if (cc == 7) 100 else 64
+
+    /** The program (e.g. the ST-224's effect type) last chosen on the instrument's page. */
+    fun pcValue(inst: Int): Int = ccVals["${INSTRUMENTS[inst].key}:pc"] ?: profCc(inst, F.PK_PC)?.def?.takeIf { it >= 0 } ?: 0
+
+    fun setPc(inst: Int, v: Int) {
+        ccVals["${INSTRUMENTS[inst].key}:pc"] = v
+        Native.nSend(0xC0 or (chan[inst] - 1), v.coerceIn(0, 127), 0)
+        touch()
+    }
+
+    /** The unit's own tempo follows the app's (the ST-224's effect BPM), when switched on on its page. */
+    fun tempoFollows(inst: Int) = ccVals["${INSTRUMENTS[inst].key}:tempo"] == 1
+
+    fun setTempoFollows(inst: Int, on: Boolean) {
+        ccVals["${INSTRUMENTS[inst].key}:tempo"] = if (on) 1 else 0
+        if (on) sendTempo(inst)
+        touch()
+    }
+
+    private fun sendTempo(inst: Int) {
+        val p = profiles[inst] ?: return
+        val out = IntArray(8)
+        val n = Native.nProfTempo(p.idx, vals[F.TEMPO], out)
+        for (k in 0 until n step 2) sendCc(inst, out[k], out[k + 1])
+    }
+
+    fun sendTempoAll() = INSTRUMENTS.indices.filter { tempoFollows(it) }.forEach { sendTempo(it) }
+
+    /** Everything set on the instruments' pages again (on Start, when the output opens, after a panic): the program
+     *  first, then the controllers moved, then the tempo. The Tanzbär's go with its own sound. Screen side only. */
+    fun sendProfiles() {
+        INSTRUMENTS.forEachIndexed { i, ins ->
+            if (ins.dev == F.DV_TANZBAR) return@forEachIndexed
+            val pre = ins.key + ":"
+            ccVals["${pre}pc"]?.let { Native.nSend(0xC0 or (chan[i] - 1), it.coerceIn(0, 127), 0) }
+            ccVals.filterKeys { it.startsWith(pre) }.forEach { (k, v) -> k.removePrefix(pre).toIntOrNull()?.let { sendCc(i, it, v) } }
+            if (tempoFollows(i)) sendTempo(i)
+        }
+    }
 
     fun setCc(inst: Int, cc: Int, v: Int) {
         ccVals["${INSTRUMENTS[inst].key}:$cc"] = v
@@ -415,7 +465,10 @@ class Store(ctx: Context) {
         Native.nStatus(st)
         val was = running
         running = st[0] == 1
-        if (running && !was) applyTanzSound()               // on Start (ours or the MPC's)
+        if (running && !was) {                              // on Start (ours or the MPC's)
+            applyTanzSound()
+            sendProfiles()
+        }
         bar = st[1]
         step = st[2]
         phraseBars = st[3]
