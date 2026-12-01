@@ -291,8 +291,6 @@ class Store(ctx: Context) {
     /** 0.6.0: momentary controls let go (Hold fill, Drop, the macro knob when not latched). */
     fun setHeld(id: Int, on: Boolean) = set(id, if (on) 1 else 0)
 
-    fun newSeed() = set(F.SEED, (0..65535).random())
-
     fun toggleBit(id: Int, bit: Int) = set(id, vals[id] xor (1 shl bit))
 
     /** A drum lane on the grid: playing → muted → soloed → playing. */
