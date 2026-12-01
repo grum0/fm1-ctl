@@ -56,9 +56,11 @@ static struct {
     uint32_t rnd;
     uint8_t pend_mask;                   /* 0.6.0: changes waiting for their bar line (PEND_ID), their values, the bar */
     int32_t pend_val[5];
-    uint32_t pend_bar;
+    uint32_t pend_at[5];                 /* (0.6.2 review: each its own bar line: Drop's let-go and a change
+                                          * at the next 4 bars no longer move each other) */
     uint8_t pend_many, pm_has[F_COUNT];  /* 0.6.1: a preset's settings waiting for their bar line */
     int32_t pm_val[F_COUNT];
+    uint32_t pm_bar;                     /* (0.6.2: its own bar line too) */
 } E;
 
 static void service(void);
@@ -1161,20 +1163,26 @@ static void locks_profile(void);
  * key or seed waits (and letting go of Drop always waits for the next bar); it is made in the last beat of the bar
  * before its bar line, the bar playing left as it was made, so the next bar is made with it. */
 static const int PEND_ID[5] = {F_STYLE, F_ROOT, F_MINOR, F_SEED, F_DROP};
+static int quant_due(uint32_t at)                /* (stopped: at once; playing: in the last beat before the line) */
+{
+    uint32_t bar = gen_song_bar();
+    return !E.running || bar >= at || (bar + 1u == at && gen_step() >= 12);
+}
 static void quant_apply(void)
 {
-    int k, keep;
-    uint32_t bar = gen_song_bar();
-    if (!E.pend_mask && !E.pend_many)
-        return;
-    if (E.running && !(bar >= E.pend_bar || (bar + 1u == E.pend_bar && gen_step() >= 12)))
+    int k, keep, b = E.pend_many && quant_due(E.pm_bar);
+    uint8_t a = 0;
+    for (k = 0; k < 5; k++)
+        if ((E.pend_mask >> k & 1u) && quant_due(E.pend_at[k]))
+            a |= (uint8_t)(1u << k);
+    if (!a && !b)
         return;
     keep = gen_current_good();
     for (k = 0; k < 5; k++)
-        if (E.pend_mask >> k & 1u)
+        if (a >> k & 1u)
             set_one(PEND_ID[k], E.pend_val[k], E.now);
-    E.pend_mask = 0;
-    if (E.pend_many) {
+    E.pend_mask &= (uint8_t)~a;
+    if (b) {
         for (k = 0; k < F_COUNT; k++)
             if (E.pm_has[k])
                 set_one(k, E.pm_val[k], E.now);
@@ -1198,13 +1206,15 @@ void eng_set(int id, int v, int64_t now)
             uint32_t bar = gen_song_bar();
             E.pend_mask |= (uint8_t)(1u << k);
             E.pend_val[k] = v;
-            E.pend_bar = k == 4 || E.c.quant == 1 ? bar + 1u : (bar / 4u + 1u) * 4u;
+            E.pend_at[k] = k == 4 || E.c.quant == 1 ? bar + 1u : (bar / 4u + 1u) * 4u;
             return;
         }
-    if (id >= 0 && id < F_COUNT)
+    if (id >= 0 && id < F_COUNT) {
         for (k = 0; k < 5; k++)
             if (id == PEND_ID[k])
                 E.pend_mask &= (uint8_t)~(1u << k);      /* (a change made now replaces one waiting) */
+        E.pm_has[id] = 0;                        /* (0.6.2 review: and a slot's waiting value for it) */
+    }
     set_one(id, v, now);
     locks_profile();                             /* (the style, its offsets or the drums' device may have changed) */
 }
@@ -1224,7 +1234,7 @@ void eng_set_many(const int *ids, const int *vals, int n, int64_t now)
             E.pm_val[ids[i]] = vals[i];
         }
     E.pend_many = 1;
-    E.pend_bar = E.c.quant == 2 ? (gen_song_bar() / 4u + 1u) * 4u : gen_song_bar() + 1u;
+    E.pm_bar = E.c.quant == 2 ? (gen_song_bar() / 4u + 1u) * 4u : gen_song_bar() + 1u;
 }
 const char *eng_field_name(int id) { return id >= 0 && id < F_COUNT ? FIELD_NAMES[id] : ""; }
 int eng_field_find(const char *name)
@@ -1253,11 +1263,31 @@ int64_t eng_quant_when(int64_t now)
 {
     uint32_t pos;
     int64_t base;
+    uint32_t end;
     if ((!E.pend_mask && !E.pend_many) || !E.running)
         return 0;
-    pos = gen_song_bar() * (uint32_t)GEN_BAR + (uint32_t)gen_step() * (uint32_t)GEN_STEP;
+    pos = gen_song_bar() * (uint32_t)GEN_BAR + gen_subpos();   /* (the next subtick to play) */
+    {                                            /* (the first of the waiting bar lines) */
+        int k;
+        uint32_t first = E.pend_many ? E.pm_bar : 0xFFFFFFFFu;
+        for (k = 0; k < 5; k++)
+            if ((E.pend_mask >> k & 1u) && E.pend_at[k] < first)
+                first = E.pend_at[k];
+        end = first * (uint32_t)GEN_BAR;
+    }
+    if (end < pos)
+        end = pos;
+    if (E.c.clock == CLK_EXT) {                  /* (0.6.2 review: the MPC's tempo, from its ticks; the next tick
+                                                  * plays the next multiple of 4, its delay after it arrives) */
+        int64_t per = E.ext_per ? E.ext_per : 2500000000LL / E.c.tempo;
+        uint32_t next = (pos + 3u) & ~3u;
+        if (end < next)
+            end = next;
+        base = (E.ext_last ? E.ext_last : now) + per + EXT_OUT_DELAY_NS;
+        return base + (int64_t)((end - next) / 4u) * per;
+    }
     base = E.clk_on && E.next_sub > now ? E.next_sub : now;
-    return base + (int64_t)(E.pend_bar * (uint32_t)GEN_BAR > pos ? E.pend_bar * (uint32_t)GEN_BAR - pos : 0u) * sub_ns();
+    return base + (int64_t)(end - pos) * sub_ns();
 }
 int eng_quant_tanz(int kick_key, int melodic, uint8_t *cc, uint8_t *val)
 {

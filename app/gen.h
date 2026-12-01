@@ -152,6 +152,7 @@ void gen_chord_key(int pc);              /* prog = keys: the chord on this pitch
 int gen_running(void);
 int gen_bar(void);                       /* the bar of the phrase playing, 0.. */
 uint32_t gen_song_bar(void);
+unsigned gen_subpos(void);               /* 0.6.2: the next subtick to play in the bar (0..383) */
 unsigned gen_epoch_now(void);           /* 0.6.0: the Mutate epoch of the bar playing (a part locked keeps it) */
 int gen_current_good(void);            /* 0.6.0: the bar playing is made with the settings as they are */
 void gen_keep_current(void);           /* 0.6.0: ...and stays as made after a change meant for the next bars */             /* the bar playing, counted from the song's start (0.5.3) */

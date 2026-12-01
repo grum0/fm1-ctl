@@ -209,6 +209,20 @@ been tried). Version 0.2.0 adds:
 - **Templates**: "Player for the MPC" (Follow MPC, changes at the next bar, 5 ms output delay) and "Back to the
   generator's defaults (song)". The autosave goes on as before. MIDI ports aren't kept in slots.
 
+**0.6.2** (a review of 0.5.0–0.6.1; nothing changes with the defaults):
+
+- **Marble, closer to Marbles**: Bias now counts in every Shape (the even draw is tilted by it, and at Shape 127
+  it picks the edge, as Marbles' far end does); the shapes join up (one note, a bell, even, the edges) and a bell
+  is folded back at the range's ends instead of piling notes on them. **Shuffle** now makes the loop jump to
+  another step and go on from there, as Marbles' Déjà vu does, instead of swapping single notes; with Memory it
+  replays the remembered notes.
+- **Grids with Chaos**: the snare and hats Marble's rhythm models listen to are now the ones that play.
+- **A locked part coupled to the kick** (the bass, the melodic kick) follows the kick that plays.
+- **The macro's velocity** reaches the ST-224's levels.
+- **Waiting changes**: each keeps its own bar line (letting go of Drop no longer pulls a change set for the next 4
+  bars forward), a change made since replaces a slot's waiting value, and the Tanzbär's timed sound lands on the
+  bar line while following the MPC (its tempo is read from its clock).
+
 **0.5.3** (full Grids controls, density per lane group, Ghosts):
 
 - **Density per lane group** (Drums): kick, snare / clap / rim, and percussion and hats, each on top of Density, in

@@ -1207,7 +1207,7 @@ static int grids_kick(int step, int dens) { return grids_voice(0, step, dens); }
 /* the kick this bar, step by step (0, or its velocity), for the parts that go with it (the bass's coupling, the
  * melodic kick): the kick the drum part's mode plays (Cut-A-Dor, Grids, Turing), else the style's lane, at this
  * density; whether the drum part is on or not */
-static int kick_src(int step, int dens)
+static int kick_src_(int step, int dens)
 {
     int cs = drum_cad(), m = g.c->part[GP_DRUMS].mode;
     if (cs >= 0)
@@ -1218,8 +1218,26 @@ static int kick_src(int step, int dens)
         return (turing_reg(0, grp_dens(L_KICK, dens)) >> step & 1u) ? ((step & 3) == 0 ? 105 : 80) : 0;
     return style_hit(L_KICK, step, grp_dens(L_KICK, dens));
 }
+/* (0.6.2 review: read as the drum part, so a locked part, or locked drums, hear the kick that plays) */
+static int kick_src(int step, int dens)
+{
+    int keep = cur_p, v;
+    cur_p = GP_DRUMS;
+    v = kick_src_(step, dens);
+    cur_p = keep;
+    return v;
+}
 /* The snare that plays on a sixteenth this bar, as kick_src (0.5.4: Marble's rhythm models listen to both) */
+static int snare_src_(int step, int dens);
 static int snare_src(int step, int dens)
+{
+    int keep = cur_p, v;
+    cur_p = GP_DRUMS;
+    v = snare_src_(step, dens);
+    cur_p = keep;
+    return v;
+}
+static int snare_src_(int step, int dens)
 {
     int cs = drum_cad(), m = g.c->part[GP_DRUMS].mode;
     if (cs >= 0)
@@ -1383,9 +1401,14 @@ static void build_drums(void)
         static const uint8_t GL[3] = {L_KICK, L_SNARE, L_CHH};
         int ch, ulen, n = grids_slots(&ulen);
         int own = g.c->g_swing ? gclamp(g.c->g_swing, 1, 25) * 2 * (int)GEN_STEP / 100 : -1;   /* its own swing */
+        rng_t pr = r;                                    /* (0.6.2 review: the three chaos offsets in a row, as */
+        uint32_t perts[3];                               /* grids_voice draws them, so the snare and hats the */
+        for (ch = 0; ch < 3; ch++)                       /* Marble listens to are the ones that play; r keeps */
+            perts[ch] = rnd(&pr, (uint32_t)g.c->chaos / 2u + 1u);   /* its draws, so the jitter is as before) */
         for (ch = 0; ch < 3; ch++) {
-            uint32_t pert = rnd(&r, (uint32_t)g.c->chaos / 2u + 1u);
+            uint32_t pert = perts[ch];
             int dens = grp_dens(GL[ch], pt->dens);       /* (the module's BD / SD / HH fill) */
+            (void)rnd(&r, (uint32_t)g.c->chaos / 2u + 1u);
             for (s = 0; s < n; s++) {
                 int open, v = grids_at(ch, s, pert, dens, &open), st16 = s * ulen / (int)GEN_STEP, frac = s * ulen % (int)GEN_STEP;
                 int hl, pos;
@@ -1995,31 +2018,66 @@ static void build_kick(void)
  *   ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
  *   OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 static int marble_fresh(uint32_t a) { return (int)(gh(pseed(GP_RAND, 2), a) % 127u) < g.c->part[GP_RAND].flair; }
-/* the random word behind absolute step a: the loop's own (by loop position), or a fresh draw; with Memory, the last
- * fresh draw made at this loop position, up to 16 bars back */
+/* The loop slot played at absolute step a. Shuffle (Marbles' upper Déjà vu, 0.6.2 review): on a step it picks,
+ * the playback jumps to a random slot of the loop and goes on from there, slot after slot, until the next jump; the
+ * last jump is looked for up to 256 sixteenths back (none: the slots in order), so it stays a pure function of the
+ * step. (0.5.4 replayed a random slot on single steps only.) */
+static uint32_t marble_slot(uint32_t a, uint32_t L)
+{
+    uint32_t k, s5, s6;
+    if (!g.c->m_shuffle)
+        return a % L;
+    s5 = pseed(GP_RAND, 5), s6 = pseed(GP_RAND, 6);
+    for (k = 0; k <= 256u && k <= a; k++)
+        if ((int)(gh(s5, a - k) % 127u) < g.c->m_shuffle)
+            return (gh(s6, a - k) % L + k) % L;
+    return a % L;
+}
+/* the random word behind absolute step a: a fresh draw (written into the loop at its own step's slot), else the
+ * slot played: its last fresh draw with Memory (up to 256 sixteenths back), or the loop's own word */
 static uint32_t marble_word(uint32_t a)
 {
-    uint32_t L = (uint32_t)gclamp(g.c->m_len, 1, 16), p = a % L, k, it = a / L;
+    uint32_t L = (uint32_t)gclamp(g.c->m_len, 1, 16), p, b, k;
     if (marble_fresh(a))
         return gh(pseed(GP_RAND, 3), a);
-    if (g.c->m_memory)
-        for (k = 1; k <= 256u / L && k <= it; k++)
-            if (marble_fresh(a - k * L))
-                return gh(pseed(GP_RAND, 3), a - k * L);
-    if (g.c->m_shuffle && (int)(gh(pseed(GP_RAND, 5), a) % 127u) < g.c->m_shuffle)
-        p = gh(pseed(GP_RAND, 6), it * 16u + p) % L;     /* the loop's notes, replayed out of order */
+    p = marble_slot(a, L);
+    if (g.c->m_memory && a >= 1u) {
+        b = a - 1u - (a - 1u + L - p) % L;               /* (the last step before a on slot p) */
+        for (k = 0; k < 256u / L && b <= a; k++, b -= L) {
+            if (marble_fresh(b))
+                return gh(pseed(GP_RAND, 3), b);
+            if (b < L)
+                break;
+        }
+    }
     return gh(pseed(GP_RAND, 4), p);
 }
-/* where in the spread the note falls (0..65535) from Bias and Shape; Shape 64 is the even draw from before */
+/* Where in the spread the note falls (0..65535) from Bias and Shape, after Marbles' BetaDistributionSample (0.6.2
+ * review: Bias now counts in every shape, as there, and the shapes join up): Shape 0 one note at Bias; up to 32 a
+ * bell around it, as wide as the range at 32; from 32 to 64 more and more of the draws even; from 64 to 127 more
+ * and more at the edges, all of them there at 127. Bias tilts the even and edge shapes: the upper half (the top
+ * edge) comes with Bias's odds, as Marbles' Bernoulli end does. A bell is folded back at the range's ends rather
+ * than piled on them. (Shape 64 with Bias 64 keeps the even draw from before; build_marble uses it directly.) */
+static int bias16(void)
+{
+    int b = g.c->m_bias;
+    return b <= 64 ? b * 512 : 32768 + (b - 64) * 32768 / 63;
+}
 static uint32_t marble_place(uint32_t h)
 {
-    int sh = g.c->m_shape, b = g.c->m_bias * 65535 / 127;
-    int u1 = (int)(h >> 8 & 0xFFFFu), u2 = (int)(gh(h, 0x51u) & 0xFFFFu), v;
-    if (sh < 64) {                                       /* a bell around Bias, narrower down to one note at 0 */
-        v = b + ((u1 + u2) / 2 - 32768) * sh / 64;
-    } else {                                             /* even at 64, then more and more to the edges */
-        int e = (sh - 64) * 512 / 63, x = u1 - 32768;     /* (e in 512ths) */
-        v = 32768 + x + (x > 0 ? (32767 - x) : -(32768 + x)) * e / 512;
+    int sh = g.c->m_shape, b = bias16();
+    int u1 = (int)(h >> 8 & 0xFFFFu), u2 = (int)(gh(h, 0x51u) & 0xFFFFu), u3 = (int)(gh(h, 0x52u) & 0xFFFFu), v;
+    if (sh < 32 || (sh < 64 && u3 >= (sh - 32) * 2048)) {
+        int w = sh < 32 ? sh : 32;
+        v = (b > 65535 ? 65535 : b) + ((u1 + u2) / 2 - 32768) * w / 32;
+        if (v < 0)
+            v = -v;
+        if (v > 65535)
+            v = 2 * 65535 - v;
+    } else {
+        int e = sh <= 64 ? 0 : (sh - 64) * 512 / 63, d = u1 >> 1;    /* (d: from the middle, 0..32767) */
+        d += (32767 - d) * e / 512;
+        v = u2 < b ? 32768 + d : 32767 - d;
     }
     return (uint32_t)gclamp(v, 0, 65535);
 }
@@ -2078,7 +2136,8 @@ static void build_marble(void)
         }
         silent = 0;
         played |= (uint16_t)(1u << s);
-        idx = g.c->m_shape == 64 ? (int)((h >> 8) % (uint32_t)sp) : (int)(marble_place(h) * (uint32_t)sp >> 16);
+        idx = g.c->m_shape == 64 && g.c->m_bias == 64 ? (int)((h >> 8) % (uint32_t)sp)
+                                                     : (int)(marble_place(h) * (uint32_t)sp >> 16);
         idx -= sp * 3 / 11;
         if (g.c->m_steps < 127) {                        /* fewer degrees: fewer steps, so the range stays */
             uint16_t t = marble_steps(m, c.root);
@@ -2967,14 +3026,17 @@ void gen_service(void)
             sound_locks();
             if (g.c->chops)
                 chops();
-            if (on_st224())
+            if (on_st224()) {
+                macro(p);                                /* (0.6.2 review: before the levels are worked out) */
                 st224();
+            }
         }
         if (p == GP_CHORD) {
             pump();
             sweep();
         }
-        macro(p);
+        if (p != GP_DRUMS || !on_st224())
+            macro(p);
         sort_ev(p);
     }
     cur_p = -1;
@@ -3076,6 +3138,7 @@ void gen_keep_current(void)
         gb[g.cur].sig = cfg_sig();
 }
 int gen_step(void) { return g.pos / (int)GEN_STEP; }
+unsigned gen_subpos(void) { return g.pos; }
 int gen_phrase_bars(void) { return g.c ? phrase_len() : 1; }
 int gen_part_heard(int p)
 {

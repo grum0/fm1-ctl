@@ -2926,6 +2926,252 @@ static void test_presets_061(void)
     printf("0.6.1: preset slots ok\n");
 }
 
+/* 0.6.2: the review round's checks */
+static int rv_steps(int st, int bars, int *note)        /* each sixteenth's note-on (-1: none) on status st */
+{
+    int i, n = 0;
+    for (i = 0; i < bars * 16; i++)
+        note[i] = -1;
+    for (i = 0; i < nlog; i++) {
+        int64_t pos = (log_[i].t - pf_t0) / pf_per, a = (pos + 12) / 24;
+        if (log_[i].n != 3 || log_[i].m[0] != st || !log_[i].m[2] || a < 0 || a >= bars * 16)
+            continue;
+        note[a] = log_[i].m[1];
+        n++;
+    }
+    return n;
+}
+static void rv_marble(int style, int bars, int dens, int flair, int len, int memory, int shuffle, int shape, int bias,
+                      int rhythm)
+{
+    pf_begin(style);
+    eng_set(F_PART(GP_RAND, PF_DENS), dens, vnow);
+    eng_set(F_PART(GP_RAND, PF_FLAIR), flair, vnow);
+    eng_set(F_M_LEN, len, vnow);
+    eng_set(F_M_MEMORY, memory, vnow);
+    eng_set(F_M_SHUFFLE, shuffle, vnow);
+    eng_set(F_M_SHAPE, shape, vnow);
+    eng_set(F_M_BIAS, bias, vnow);
+    eng_set(F_M_RHYTHM, rhythm, vnow);
+    pf_run((uint32_t)bars * 384u);
+}
+static void test_review_062(void)
+{
+    static int map[8], a0[2048], a1[2048], a2[2048];
+    int i, k, n, same, inmap, pairs, cont, both, eq0, eq1, lo, hi;
+    const int MB = 0x97;
+    /* Shuffle (Marbles' upper Déjà vu): the loop's own notes, jumping to another slot and going on from there */
+    rv_marble(GS_ACIDTECH, 16, 127, 0, 8, 0, 0, 64, 64, 0);
+    rv_steps(MB, 16, a0);
+    for (i = 0; i < 8; i++)
+        map[i] = a0[i];
+    for (i = 8, k = 0; i < 16 * 16; i++)
+        k += a0[i] != map[i % 8];
+    CHECK(k == 0, "Marble loop of 8 with Chance 0 not a loop: %d", k);
+    rv_marble(GS_ACIDTECH, 16, 127, 0, 8, 0, 30, 64, 64, 0);
+    n = rv_steps(MB, 16, a1);
+    for (i = same = inmap = 0; i < 16 * 16; i++) {
+        if (a1[i] < 0)
+            continue;
+        same += a1[i] == map[i % 8];
+        for (k = 0; k < 8 && map[k] != a1[i]; k++)
+            ;
+        inmap += k < 8;
+    }
+    for (i = pairs = cont = 0; i + 1 < 16 * 16; i++) {
+        if (a1[i] < 0 || a1[i + 1] < 0)
+            continue;
+        pairs++;
+        for (k = 0; k < 8; k++)
+            if (map[k] == a1[i] && map[(k + 1) % 8] == a1[i + 1]) {
+                cont++;
+                break;
+            }
+    }
+    CHECK(n > 100 && inmap == n, "Shuffle: %d of %d notes from the loop", inmap, n);
+    CHECK(same * 10 < n * 7, "Shuffle: %d of %d notes where the loop has them (no jumps that go on)", same, n);
+    CHECK(cont * 100 >= pairs * 70, "Shuffle: %d of %d steps go on from the slot before", cont, pairs);
+    /* Shape 127: every note at an edge; Bias picks the edge (Marbles' Bernoulli end) */
+    rv_marble(GS_ACIDTECH, 8, 127, 64, 16, 0, 0, 127, 0, 0);
+    rv_steps(MB, 8, a0);
+    rv_marble(GS_ACIDTECH, 8, 127, 64, 16, 0, 0, 127, 127, 0);
+    rv_steps(MB, 8, a1);
+    rv_marble(GS_ACIDTECH, 8, 127, 64, 16, 0, 0, 127, 64, 0);
+    rv_steps(MB, 8, a2);
+    for (i = both = eq0 = eq1 = k = 0; i < 8 * 16; i++) {
+        if (a0[i] < 0 && a1[i] < 0 && a2[i] < 0)
+            continue;
+        both++;
+        k += a0[i] < 0 || a1[i] < 0 || a2[i] < 0 || a1[i] <= a0[i] || (a2[i] != a0[i] && a2[i] != a1[i]);
+        eq0 += a2[i] == a0[i];
+        eq1 += a2[i] == a1[i];
+    }
+    CHECK(both > 60 && k == 0 && eq0 * 5 > both && eq1 * 5 > both, "Shape 127: %d steps, %d off an edge, %d low %d high",
+          both, k, eq0, eq1);
+    /* Bias at Shape 64 (the even draw) tilts it */
+    rv_marble(GS_ACIDTECH, 8, 127, 64, 16, 0, 0, 64, 10, 0);
+    rv_steps(MB, 8, a0);
+    rv_marble(GS_ACIDTECH, 8, 127, 64, 16, 0, 0, 64, 117, 0);
+    rv_steps(MB, 8, a1);
+    for (i = lo = hi = 0; i < 8 * 16; i++)
+        if (a0[i] >= 0 && a1[i] >= 0)
+            lo += a0[i], hi += a1[i], k++;
+    CHECK(hi > lo + 3 * k, "Bias at Shape 64: no tilt (%d vs %d over %d)", lo, hi, k);
+    /* Markov: never more than six silent sixteenths in a bar; the echo a beat after a kick or snare comes more often */
+    rv_marble(GS_DILLA, 32, 100, 40, 16, 0, 0, 64, 64, 2);
+    rv_steps(MB, 32, a0);
+    {
+        int kick = eng_get(F_LANE0 + L_KICK), snare = eng_get(F_LANE0 + L_SNARE), b, run, worst = 0;
+        int ks[512], en = 0, eh = 0, nn = 0, nh = 0;
+        for (i = 0; i < 512; i++)
+            ks[i] = 0;
+        for (i = 0; i < nlog; i++) {
+            int64_t pos = (log_[i].t - pf_t0) / pf_per, a = (pos + 12) / 24;
+            if (log_[i].n == 3 && log_[i].m[0] == 0x91 && log_[i].m[2] && (log_[i].m[1] == kick || log_[i].m[1] == snare) &&
+                a >= 0 && a < 512)
+                ks[a] = 1;
+        }
+        for (b = 0; b < 32; b++) {
+            for (i = run = 0; i < 16; i++) {
+                run = a0[b * 16 + i] < 0 ? run + 1 : 0;
+                worst = run > worst ? run : worst;
+                if (i >= 4 && !ks[b * 16 + i]) {
+                    if (ks[b * 16 + i - 4])
+                        en++, eh += a0[b * 16 + i] >= 0;
+                    else
+                        nn++, nh += a0[b * 16 + i] >= 0;
+                }
+            }
+        }
+        CHECK(worst <= 6, "Markov: %d silent sixteenths in a row", worst);
+        CHECK(en > 20 && nn > 20 && eh * nn > nh * en, "Markov echo: %d/%d after a kick or snare, %d/%d otherwise", eh, en, nh, nn);
+    }
+    /* Length 5 with Memory: a fresh note stays in its slot, so the note five sixteenths on matches more often */
+    for (k = 0; k < 2; k++) {
+        rv_marble(GS_ACIDTECH, 24, 127, 25, 5, k, 0, 64, 64, 0);
+        rv_steps(MB, 24, k ? a1 : a0);
+    }
+    for (i = eq0 = eq1 = lo = hi = 0; i + 5 < 24 * 16; i++) {
+        if (a0[i] >= 0 && a0[i + 5] >= 0)
+            lo++, eq0 += a0[i] == a0[i + 5];
+        if (a1[i] >= 0 && a1[i + 5] >= 0)
+            hi++, eq1 += a1[i] == a1[i + 5];
+    }
+    CHECK(lo > 100 && hi > 100 && eq1 * 100 / hi >= eq0 * 100 / lo + 5, "Length 5 with Memory: %d/%d vs %d/%d without",
+          eq1, hi, eq0, lo);
+    /* Grids with Chaos: the snare Marble listens to is the snare that plays (the chaos offsets drawn alike) */
+    for (k = 0; k < 4; k++) {
+        int s16, bad = 0, played;
+        uint32_t chs = 40u + 25u * (uint32_t)k;
+        pf_begin(GS_DILLA);
+        eng_set(F_PART(GP_DRUMS, PF_MODE), DM_GRIDS, vnow);
+        eng_set(F_CHAOS, (int)chs, vnow);
+        eng_set(F_G_RES, 0, vnow);
+        eng_set(F_FILL_EVERY, 1, vnow);
+        pf_run(3 * 384 + 100);
+        for (s16 = 0; s16 < 16; s16++) {
+            const gev_t *e = &wb->ev[GEV_OFF[GP_DRUMS]];
+            played = 0;
+            for (i = 0; i < wb->n[GP_DRUMS]; i++)
+                played |= e[i].kind == EV_NOTE && e[i].a == lnote(L_SNARE) && e[i].ch == lane_ch(L_SNARE) &&
+                          lane_step_of(L_SNARE, e[i].pos) == s16;
+            bad += !played != !snare_src(s16, E.g.part[GP_DRUMS].dens);
+        }
+        CHECK(bad == 0, "Grids chaos %u: the snare Marble hears differs on %d steps", chs, bad);
+    }
+    /* a locked bass coupled to the kick follows the kick that plays when Mutate moves the drums on */
+    pf_begin(GS_MEMPHIS);
+    eng_set(F_PART(GP_DRUMS, PF_MODE), DM_GRIDS, vnow);   /* (Grids with Chaos: a kick that moves with Mutate) */
+    eng_set(F_CHAOS, 120, vnow);
+    eng_set(F_MUTATE, 8, vnow);
+    eng_set(F_PHRASE, 0, vnow);
+    eng_set(F_PLOCK, 1 << GP_BASS, vnow);
+    pf_run(20 * 384);
+    rv_steps(0x94, 20, a0);
+    {
+        int kick = eng_get(F_LANE0 + L_KICK), off = 0, bn = 0;
+        for (i = 0; i < 20 * 16; i++)
+            a1[i] = 0;
+        for (i = 0; i < nlog; i++) {
+            int64_t pos = (log_[i].t - pf_t0) / pf_per, a = (pos + 12) / 24;
+            if (log_[i].n == 3 && log_[i].m[0] == 0x91 && log_[i].m[2] && log_[i].m[1] == kick && a >= 0 && a < 320)
+                a1[a] = 1;
+        }
+        for (i = 0; i < 20 * 16; i++)
+            if (a0[i] >= 0)
+                bn++, off += !a1[i];
+        CHECK(bn > 40 && off == 0, "locked bass: %d of %d notes off the kick", off, bn);
+    }
+    /* the macro's velocity reaches the ST-224's levels */
+    {
+        int with = 0, without = 0, nw = 0, nwo = 0;
+        for (k = 0; k < 2; k++) {
+            pf_begin(GS_DILLA);
+            eng_set(F_PART(GP_DRUMS, PF_DEV), DV_ST224, vnow);
+            eng_set(F_MACRO, k ? 50 : 0, vnow);
+            pf_run(2 * 384);
+            for (i = 0; i < nlog; i++)
+                if (log_[i].n == 3 && log_[i].m[0] == 0xA1) {
+                    if (k)
+                        with += log_[i].m[2], nw++;
+                    else
+                        without += log_[i].m[2], nwo++;
+                }
+        }
+        CHECK(nw && nwo && with * nwo > without * nw, "macro velocity and the ST-224: average level %d vs %d",
+              nw ? with / nw : 0, nwo ? without / nwo : 0);   /* (averages: louder levels change less often) */
+    }
+    /* waiting changes keep their own bar lines; a change made now drops a slot's waiting value */
+    pf_begin(GS_DILLA);
+    eng_set(F_QUANT, 2, vnow);
+    eng_set(F_DROP, 1, vnow);
+    pf_run(384 + 50);
+    eng_set(F_STYLE, GS_FRENCH, vnow);               /* waits for bar 4 */
+    eng_set(F_DROP, 0, vnow);                        /* waits for bar 2 */
+    pf_run(384);
+    CHECK(eng_get(F_DROP) == 0 && eng_get(F_STYLE) == GS_DILLA, "Drop's let-go moved the style change");
+    pf_run(2 * 384);
+    CHECK(eng_get(F_STYLE) == GS_FRENCH, "the style change didn't come at bar 4");
+    pf_begin(GS_DILLA);
+    pf_run(384 + 50);
+    {
+        int ids[2] = {F_STYLE, F_SWING}, vals[2] = {GS_FRENCH, 9};
+        eng_set_many(ids, vals, 2, vnow);
+    }
+    eng_set(F_STYLE, GS_BOOMBAP, vnow);              /* (Changes happen now: made at once) */
+    pf_run(384);
+    CHECK(eng_get(F_STYLE) == GS_BOOMBAP && eng_get(F_SWING) == 9, "a slot's waiting style overrode a change made since");
+    /* the bar line's time while following the MPC: from its ticks */
+    {
+        int64_t at = vnow, est = 0, real = 0, tick = 2500000000LL / 100;
+        int t;
+        fresh();
+        eng_set(F_CLOCK, CLK_EXT, vnow);
+        eng_set(F_QUANT, 1, vnow);
+        for (i = 0; i < GEN_NPARTS; i++)
+            eng_set(F_PART(i, PF_ON), i == GP_DRUMS, vnow);
+        eng_midi_clock(0xFA, at);
+        nlog = 0;
+        for (t = 0; t < 24 * 4 * 3; t++) {
+            at += tick;
+            eng_midi_clock(0xF8, at);
+            eng_pump(at);
+            if (t == 24 * 4 + 30) {
+                eng_set(F_STYLE, GS_FRENCH, at);
+                est = eng_quant_when(at);
+            }
+        }
+        for (i = 0; i < nlog && !real; i++)
+            if (log_[i].n == 3 && (log_[i].m[0] & 0xF0) == 0x90 && log_[i].m[2] && log_[i].t >= est - 30 * MS)
+                real = log_[i].t;
+        CHECK(est > 0 && llabs(est - (at - tick * (24 * 4 * 3 - 1 - 24 * 4 * 2) + E.c.out_delay * MS)) < 2 * MS,
+              "bar line under the MPC's clock: estimated %lld, the bar starts %lld", (long long)est,
+              (long long)(at - tick * (24 * 4 * 3 - 1 - 24 * 4 * 2) + E.c.out_delay * MS));
+        (void)real;
+    }
+    printf("0.6.2: review checks ok\n");
+}
+
 int main(void)
 {
     test_ranges();
@@ -2966,6 +3212,7 @@ int main(void)
     test_grid_058();
     test_perf_060();
     test_presets_061();
+    test_review_062();
     test_panic();
     printf(fails ? "FAILED (%d)\n" : "ok\n", fails);
     free(log_);
