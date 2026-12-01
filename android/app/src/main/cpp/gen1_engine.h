@@ -134,6 +134,12 @@ int eng_prof_tempo(int p, int bpm, int *out, int max);    /* (cc, value) pairs t
 int64_t eng_quant_when(int64_t now);
 int eng_quant_tanz(int kick_key, int melodic, uint8_t *cc, uint8_t *val);
 void eng_send_at(uint8_t st, uint8_t d1, uint8_t d2, int64_t when);   /* a message from the screen, timed */
+/* 0.6.1, preset slots: many settings at once. Stopped, now; playing, together at the next bar line (the next 4
+ * bars with Changes happen at "next 4 bars"), made like a quantised change. Unknown ids are skipped. */
+void eng_set_many(const int *ids, const int *vals, int n, int64_t now);
+int eng_default(int id);                         /* a setting's default (what eng_defaults would give it) */
+const char *eng_field_name(int id);              /* a setting's stable name ("STYLE", "PART0+13"), or "" */
+int eng_field_find(const char *name);            /* its id, or -1 (a name from a newer build) */
 typedef struct { uint32_t tick; uint8_t m[3], n; } eng_xev_t;
 enum { ENG_X_PLAYING = -1, ENG_X_EVENTS = -2, ENG_X_SPACE = -3 };
 unsigned eng_export_state_size(void);

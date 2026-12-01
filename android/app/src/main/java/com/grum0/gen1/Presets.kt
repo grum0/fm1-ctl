@@ -1,0 +1,116 @@
+package com.grum0.gen1
+
+// SPDX-License-Identifier: GPL-3.0-only
+// 0.6.1: preset slots. Named setups kept as JSON files in the app's own storage (files/presets/NAME.json), settings
+// by name (F.NAMES, from gen_fields), so a slot saved by an older build still loads: what it lacks takes its
+// default. Three kinds: "rig" (channels, instruments, clock mode, notes, the routing settings), "song" (every other
+// setting) and "all". Loading goes to the core in one call (Native.nSetMany): while playing it is made at the next
+// bar line (the next 4 bars with Changes happen on "next 4 bars"). The autosave goes on as before.
+
+import org.json.JSONObject
+import java.io.File
+
+const val PRESET_MAX = 16
+val PRESET_KINDS = listOf("all", "rig", "song")
+
+/** The settings a "rig" slot holds; a "song" slot holds the rest (never the momentary controls). */
+fun rigIds(): Set<Int> = buildSet {
+    addAll(listOf(F.CLOCK, F.KEYS_CHAN, F.SEQ_CH, F.SIM_CHAN, F.OUT_DELAY, F.CHOP_CHAN))
+    for (l in 0 until F.NLANES) add(F.LANE0 + l)
+    for (p in 0 until F.NPARTS) { add(F.part(p, F.PF_CHAN)); add(F.part(p, F.PF_DEV)) }
+    for (t in 0 until F.NTRACKS) add(F.trk(t, F.TF_NOTE))
+}
+val MOMENTARY = setOf(F.HOLD_FILL, F.DROP, F.MACRO)
+
+data class Preset(val name: String, val kind: String, val builtIn: Boolean = false)
+
+/** Built-in templates: a few settings only, the rest left as they are. */
+val TEMPLATES = mapOf(
+    "Player for the MPC" to mapOf(F.CLOCK to F.CLK_EXT, F.QUANT to 1, F.OUT_DELAY to 5),
+    "Back to the generator's defaults (song)" to emptyMap(),
+)
+
+class Presets(private val s: Store, dir: File) {
+    private val dir = File(dir, "presets").apply { mkdirs() }
+    private fun file(name: String) = File(dir, name.replace(Regex("[^A-Za-z0-9 _()+.-]"), "_").trim() + ".json")
+
+    fun list(): List<Preset> = (dir.listFiles { f -> f.name.endsWith(".json") } ?: emptyArray())
+        .mapNotNull { f -> runCatching { JSONObject(f.readText()).let { Preset(it.getString("name"), it.optString("kind", "all")) } }.getOrNull() }
+        .sortedBy { it.name.lowercase() }
+
+    fun exists(name: String) = file(name).exists()
+
+    /** Saves the setup as it is now (refused past PRESET_MAX slots, unless it replaces one). */
+    fun save(name: String, kind: String): String {
+        if (name.isBlank()) return "Give it a name."
+        if (!exists(name) && list().size >= PRESET_MAX) return "All $PRESET_MAX slots are used: delete one first."
+        val rig = rigIds()
+        val st = JSONObject()
+        for (id in 0 until F.COUNT) {
+            if (id in MOMENTARY) continue
+            if (kind == "rig" && id !in rig || kind == "song" && id in rig) continue
+            st.put(F.NAMES[id], s.vals[id])
+        }
+        val o = JSONObject().put("name", name.trim()).put("kind", kind).put("app", s.version).put("settings", st)
+        if (kind != "song") {
+            o.put("chan", JSONObject().apply { INSTRUMENTS.forEachIndexed { i, ins -> put(ins.key, s.chan[i]) } })
+            o.put("target", JSONObject().apply { for (p in 0 until F.NPARTS) put("$p", INSTRUMENTS[s.target[p]].key) })
+            o.put("keys", INSTRUMENTS[s.keysTarget].key).put("seq", INSTRUMENTS[s.seqTarget].key)
+        }
+        return runCatching { file(name).writeText(o.toString(2)); "Saved \"${name.trim()}\"." }.getOrElse { "Couldn't save: ${it.message}" }
+    }
+
+    /** Loads a slot: the rig part now (channels and instruments), the settings together through the core. */
+    fun load(name: String): String {
+        val o = runCatching { JSONObject(file(name).readText()) }.getOrElse { return "Couldn't read it: ${it.message}" }
+        val kind = o.optString("kind", "all")
+        val st = o.optJSONObject("settings") ?: JSONObject()
+        val rig = rigIds()
+        if (kind != "song") {
+            o.optJSONObject("chan")?.let { c -> INSTRUMENTS.forEachIndexed { i, ins -> if (c.has(ins.key)) s.chan[i] = c.getInt(ins.key).coerceIn(1, 16) } }
+            o.optJSONObject("target")?.let { t ->
+                for (p in 0 until F.NPARTS) INSTRUMENTS.indexOfFirst { it.key == t.optString("$p") }.takeIf { it >= 0 }?.let { s.target[p] = it }
+            }
+            INSTRUMENTS.indexOfFirst { it.key == o.optString("keys") }.takeIf { it >= 0 }?.let { s.keysTarget = it }
+            INSTRUMENTS.indexOfFirst { it.key == o.optString("seq") }.takeIf { it >= 0 }?.let { s.seqTarget = it }
+            s.applyRig()
+        }
+        val routed = (0 until F.NPARTS).flatMap { listOf(F.part(it, F.PF_CHAN), F.part(it, F.PF_DEV)) }.toSet()
+        val ids = ArrayList<Int>()
+        val vs = ArrayList<Int>()
+        for (id in 0 until F.COUNT) {
+            if (id in MOMENTARY) continue
+            if (kind == "rig" && id !in rig || kind == "song" && id in rig) continue
+            if (kind != "song" && id in routed) continue               // (the parts' channels and devices: applyRig)
+            ids.add(id)
+            vs.add(if (st.has(F.NAMES[id])) st.getInt(F.NAMES[id]) else Native.nDefault(id))   // (newer than the slot: default)
+        }
+        return finish(ids, vs, name)
+    }
+
+    /** A built-in template: its few settings, or every song setting to its default. */
+    fun loadTemplate(name: String): String {
+        val t = TEMPLATES[name] ?: return "No such template."
+        val rig = rigIds()
+        val pairs = if (t.isEmpty()) (0 until F.COUNT).filter { it !in rig && it !in MOMENTARY }.map { it to Native.nDefault(it) } else t.toList()
+        return finish(pairs.map { it.first }, pairs.map { it.second }, name)
+    }
+
+    private fun finish(ids: List<Int>, vs: List<Int>, name: String): String {
+        Native.nSetMany(ids.toIntArray(), vs.toIntArray())
+        s.afterPreset()
+        return if (s.quantWaiting) "\"$name\" comes in at the bar line." else "Loaded \"$name\"."
+    }
+
+    fun rename(old: String, new: String): String {
+        if (new.isBlank()) return "Give it a name."
+        if (exists(new)) return "\"$new\" exists already."
+        val o = runCatching { JSONObject(file(old).readText()) }.getOrElse { return "Couldn't read it." }
+        o.put("name", new.trim())
+        file(new).writeText(o.toString(2))
+        file(old).delete()
+        return "Renamed."
+    }
+
+    fun delete(name: String): String = if (file(name).delete()) "Deleted \"$name\"." else "Couldn't delete it."
+}

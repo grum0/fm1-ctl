@@ -13,6 +13,7 @@ typedef struct {
     uint16_t cc0, ncc, dr0, ndr;
 } prof_t;
 #include "profile_data.h"                       /* (generated: tools/profiles/make_profiles.py) */
+#include "field_names.h"                        /* (generated: tools/gen_fields.sh) */
 
 static const uint8_t RATE_TICKS[NRATE] = {24, 12, 8, 6, 4, 3};
 #define SEQ_TICKS 6u                     /* a sixteenth */
@@ -56,9 +57,12 @@ static struct {
     uint8_t pend_mask;                   /* 0.6.0: changes waiting for their bar line (PEND_ID), their values, the bar */
     int32_t pend_val[5];
     uint32_t pend_bar;
+    uint8_t pend_many, pm_has[F_COUNT];  /* 0.6.1: a preset's settings waiting for their bar line */
+    int32_t pm_val[F_COUNT];
 } E;
 
 static void service(void);
+static void cv_pads(void);
 /* ------------------------------------------------------------------ output --- */
 static void put(const uint8_t *m, int n)         /* the engine's own messages never go out of order */
 {
@@ -1161,7 +1165,7 @@ static void quant_apply(void)
 {
     int k, keep;
     uint32_t bar = gen_song_bar();
-    if (!E.pend_mask)
+    if (!E.pend_mask && !E.pend_many)
         return;
     if (E.running && !(bar >= E.pend_bar || (bar + 1u == E.pend_bar && gen_step() >= 12)))
         return;
@@ -1170,6 +1174,13 @@ static void quant_apply(void)
         if (E.pend_mask >> k & 1u)
             set_one(PEND_ID[k], E.pend_val[k], E.now);
     E.pend_mask = 0;
+    if (E.pend_many) {
+        for (k = 0; k < F_COUNT; k++)
+            if (E.pm_has[k])
+                set_one(k, E.pm_val[k], E.now);
+        memset(E.pm_has, 0, sizeof E.pm_has);
+        E.pend_many = 0;
+    }
     locks_profile();
     if (keep && E.running)
         gen_keep_current();
@@ -1197,11 +1208,52 @@ void eng_set(int id, int v, int64_t now)
     set_one(id, v, now);
     locks_profile();                             /* (the style, its offsets or the drums' device may have changed) */
 }
+void eng_set_many(const int *ids, const int *vals, int n, int64_t now)
+{
+    int i;
+    if (!E.running) {
+        for (i = 0; i < n; i++)
+            if (ids[i] >= 0 && ids[i] < F_COUNT)
+                set_one(ids[i], vals[i], now);
+        locks_profile();
+        return;
+    }
+    for (i = 0; i < n; i++)
+        if (ids[i] >= 0 && ids[i] < F_COUNT) {
+            E.pm_has[ids[i]] = 1;
+            E.pm_val[ids[i]] = vals[i];
+        }
+    E.pend_many = 1;
+    E.pend_bar = E.c.quant == 2 ? (gen_song_bar() / 4u + 1u) * 4u : gen_song_bar() + 1u;
+}
+const char *eng_field_name(int id) { return id >= 0 && id < F_COUNT ? FIELD_NAMES[id] : ""; }
+int eng_field_find(const char *name)
+{
+    int id;
+    for (id = 0; name && id < F_COUNT; id++)
+        if (!strcmp(FIELD_NAMES[id], name))
+            return id;
+    return -1;
+}
+int eng_default(int id)
+{
+    static gen_cfg_t g;                          /* (the settings as they are, kept while the defaults are read) */
+    static ecfg_t c;
+    int v;
+    memcpy(&g, &E.g, sizeof g);
+    memcpy(&c, &E.c, sizeof c);
+    ecfg_defaults();
+    gen_defaults(&E.g), cv_pads();
+    v = eng_get(id);
+    memcpy(&E.g, &g, sizeof g);
+    memcpy(&E.c, &c, sizeof c);
+    return v;
+}
 int64_t eng_quant_when(int64_t now)
 {
     uint32_t pos;
     int64_t base;
-    if (!E.pend_mask || !E.running)
+    if ((!E.pend_mask && !E.pend_many) || !E.running)
         return 0;
     pos = gen_song_bar() * (uint32_t)GEN_BAR + (uint32_t)gen_step() * (uint32_t)GEN_STEP;
     base = E.clk_on && E.next_sub > now ? E.next_sub : now;

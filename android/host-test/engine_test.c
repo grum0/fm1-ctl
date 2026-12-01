@@ -2856,6 +2856,76 @@ static void test_perf_060(void)
     printf("0.6.0: performance controls ok\n");
 }
 
+/* 0.6.1: preset slots (settings by name, many at once, defaults for what an older slot lacks) */
+static void test_presets_061(void)
+{
+    static int ids[F_COUNT], vals[F_COUNT], want[F_COUNT], def[F_COUNT];
+    static char saved[F_COUNT][32];
+    int id, j, bad = 0, n;
+    uint32_t r = 12345u;
+    fresh();
+    eng_defaults(vnow);
+    for (id = 0; id < F_COUNT; id++) {
+        def[id] = eng_get(id);
+        CHECK(eng_field_name(id)[0] && eng_field_find(eng_field_name(id)) == id, "field name %d: %s", id, eng_field_name(id));
+        CHECK(eng_default(id) == def[id], "default of %s: %d, after eng_defaults %d", eng_field_name(id), eng_default(id), def[id]);
+    }
+    CHECK(eng_field_find("NO_SUCH") < 0 && !strcmp(eng_field_name(F_STYLE), "STYLE"), "field names");
+    /* every setting to a value in its range, saved by name */
+    for (id = 0; id < F_COUNT; id++) {
+        int lo, hi;
+        eng_range(id, &lo, &hi);
+        r = r * 1103515245u + 12345u;
+        eng_set(id, lo + (int)((r >> 8) % (uint32_t)(hi - lo + 1)), vnow);
+    }
+    for (id = 0; id < F_COUNT; id++) {
+        want[id] = eng_get(id);
+        snprintf(saved[id], sizeof saved[id], "%s", eng_field_name(id));
+    }
+    /* loaded by name, all at once, after the defaults: exactly what was saved */
+    eng_defaults(vnow);
+    for (j = 0; j < F_COUNT; j++) {
+        ids[j] = eng_field_find(saved[j]);
+        vals[j] = want[j];
+    }
+    eng_set_many(ids, vals, F_COUNT, vnow);
+    for (id = 0; id < F_COUNT; id++)
+        bad += eng_get(id) != want[id];
+    CHECK(bad == 0, "preset round trip: %d settings differ", bad);
+    /* an older slot (made before 0.5.8: nothing from the step locks on): the newer settings get their defaults */
+    for (j = n = 0; j < F_COUNT; j++)
+        if (ids[j] < F_LOCK_ON0) {
+            ids[n] = ids[j];
+            vals[n++] = want[j];
+        }
+    for (id = F_LOCK_ON0; id < F_COUNT; id++) {
+        ids[n] = id;
+        vals[n++] = eng_default(id);
+    }
+    eng_set_many(ids, vals, n, vnow);
+    for (id = bad = 0; id < F_COUNT; id++)
+        bad += eng_get(id) != (id < F_LOCK_ON0 ? want[id] : def[id]);
+    CHECK(bad == 0, "older slot: %d settings differ", bad);
+    /* while playing: the whole slot at the next bar line, the bar playing as it was */
+    pf_begin(GS_DILLA);
+    pf_run(384 + 100);
+    ids[0] = F_STYLE, vals[0] = GS_FRENCH;
+    ids[1] = F_ROOT, vals[1] = 5;
+    eng_set_many(ids, vals, 2, vnow);
+    CHECK(eng_get(F_STYLE) == GS_DILLA && eng_quant_when(vnow) > 0, "slot while playing: made at once");
+    pf_run(384);
+    CHECK(eng_get(F_STYLE) == GS_FRENCH && eng_get(F_ROOT) == 5 && eng_quant_when(vnow) == 0, "slot while playing: not made");
+    {
+        static uint8_t a[4000], b[4000];
+        int na = pf_notes(0x91, 1, a, 4000), nb;
+        pf_begin(GS_DILLA);
+        pf_run(2 * 384);
+        nb = pf_notes(0x91, 1, b, 4000);
+        CHECK(na == nb && !memcmp(a, b, (size_t)na), "slot while playing: the bar playing changed");
+    }
+    printf("0.6.1: preset slots ok\n");
+}
+
 int main(void)
 {
     test_ranges();
@@ -2895,6 +2965,7 @@ int main(void)
     test_profiles_057();
     test_grid_058();
     test_perf_060();
+    test_presets_061();
     test_panic();
     printf(fails ? "FAILED (%d)\n" : "ok\n", fails);
     free(log_);

@@ -15,6 +15,7 @@ for n in $(sed -n 's/.*JNICALL J(\([A-Za-z0-9_]*\)).*/\1/p' "$c"); do
 done
 cc -I../app -Iapp/src/main/cpp -o /tmp/gen_fields_check tools/gen_fields.c || exit 1
 /tmp/gen_fields_check | cmp -s - app/src/main/java/com/grum0/gen1/Fields.kt || { echo "Fields.kt is out of date: run tools/gen_fields.sh"; bad=1; }
+/tmp/gen_fields_check names | cmp -s - app/src/main/cpp/field_names.h || { echo "field_names.h is out of date: run tools/gen_fields.sh"; bad=1; }
 python3 ../app/styles/make_grids.py --check || bad=1
 python3 tools/tanzbar/make_tanz.py --check || bad=1
 python3 tools/jv1010/make_jv.py --check || bad=1

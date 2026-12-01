@@ -272,6 +272,20 @@ class Store(ctx: Context) {
         touch()
     }
 
+    /** 0.6.1: the preset slots (files in the app's own storage). */
+    val presets by lazy { Presets(this, app.filesDir) }
+    var presetNote by mutableStateOf("")
+
+    /** After a slot is loaded: shown at once if made, else when its bar line comes (see poll). */
+    fun afterPreset() {
+        refreshAll()
+        touch()
+        if (Native.nQuantWhen() > 0) quantWaiting = true else {
+            applyTanzSound()
+            sendTempoAll()
+        }
+    }
+
     /** 0.6.0: a style or key change waits for its bar line; the screen shows it once made (see poll). */
     var quantWaiting by mutableStateOf(false)
 
@@ -526,6 +540,8 @@ class Store(ctx: Context) {
         if (quantWaiting && Native.nQuantWhen() == 0L) {     // (0.6.0: the waiting change was made: show it)
             quantWaiting = false
             refreshAll()
+            touch()
+            applyTanzSound()                                 // (0.6.1: after a slot; for a style change it was timed)
         }
         if (running && !was) {                              // on Start (ours or the MPC's)
             applyTanzSound()

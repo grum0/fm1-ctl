@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.getValue
@@ -116,6 +118,8 @@ fun RigScreen(s: Store) {
             StepRow(s, "MBase kick: transpose", F.MB_XPOSE, { if (it > 0) "+$it" else "$it" })
             StepRow(s, "MBase kick: tune CC 101 at start", F.MB_TUNE, { if (it == 0) "off" else "$it" })
         }
+
+        Section("Preset slots") { PresetSlots(s) }
 
         Section("Export MIDI") { ExportMidi(s) }
 
@@ -267,4 +271,59 @@ private fun ExportMidi(s: Store) {
         }
     }, enabled = !s.running) { Text("Export .mid…") }
     if (s.exportNote.isNotEmpty()) Text(s.exportNote, style = MaterialTheme.typography.bodySmall)
+}
+
+/** 0.6.1: named setups. Save the setup as a slot (all, rig or song), load one (at the next bar line while playing),
+ *  rename or delete it; two built-in templates. Up to PRESET_MAX slots; the autosave goes on as before. */
+@Composable
+private fun PresetSlots(s: Store) {
+    var name by remember { mutableStateOf("") }
+    var kind by remember { mutableStateOf("all") }
+    var renaming by remember { mutableStateOf<String?>(null) }
+    var newName by remember { mutableStateOf("") }
+    var list by remember { mutableStateOf(s.presets.list()) }
+    fun done(msg: String) {
+        s.presetNote = msg
+        list = s.presets.list()
+    }
+    Text(
+        "A slot keeps the whole setup (all), only the rig (channels, instruments, clock mode, notes) or only the song " +
+            "(every other setting). Loading while playing comes in at the next bar line.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
+    ChipGrid(PRESET_KINDS, { PRESET_KINDS[it] == kind }, 3) { kind = PRESET_KINDS[it] }
+    Button(onClick = {
+        done(s.presets.save(name, kind))
+        name = ""
+    }, enabled = name.isNotBlank()) { Text(if (s.presets.exists(name)) "Save over \"$name\"" else "Save as") }
+    for (p in list) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("${p.name}  (${p.kind})", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            SmallButton("Load") { done(s.presets.load(p.name)) }
+            SmallButton("Rename") {
+                renaming = p.name
+                newName = p.name
+            }
+            SmallButton("Delete") { done(s.presets.delete(p.name)) }
+        }
+        if (renaming == p.name) {
+            OutlinedTextField(newName, { newName = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("New name") }, singleLine = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SmallButton("OK") {
+                    done(s.presets.rename(p.name, newName))
+                    renaming = null
+                }
+                SmallButton("Cancel") { renaming = null }
+            }
+        }
+    }
+    Text("Templates", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
+    for (t in TEMPLATES.keys) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(t, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            SmallButton("Load") { done(s.presets.loadTemplate(t)) }
+        }
+    }
+    if (s.presetNote.isNotEmpty()) Text(s.presetNote, style = MaterialTheme.typography.bodySmall)
 }

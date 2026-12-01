@@ -198,6 +198,17 @@ been tried). Version 0.2.0 adds:
   its device, moved from its rest value once a bar); springs back to 0 when let go.
 - Hold fill, Drop and the macro knob are never saved on.
 
+**0.6.1** (preset slots; Rig → Preset slots):
+
+- **Named setups**: Save as (or save over), Load, Rename, Delete; up to 16 slots, kept as JSON files in the app's own
+  storage. A slot holds **all**, the **rig** (instruments' channels, which instrument each part plays, the keyboard's
+  and sequencer's, clock mode, output delay, lane and track notes) or the **song** (every other setting).
+- Settings are stored **by name**, so a slot made by an older build still loads: settings added since take their
+  defaults. Loading goes to the engine in one call; while playing it comes in at the next bar line (the next 4 bars
+  with Changes happen on "next 4 bars"); the instruments' channels change at once.
+- **Templates**: "Player for the MPC" (Follow MPC, changes at the next bar, 5 ms output delay) and "Back to the
+  generator's defaults (song)". The autosave goes on as before. MIDI ports aren't kept in slots.
+
 **0.5.3** (full Grids controls, density per lane group, Ghosts):
 
 - **Density per lane group** (Drums): kick, snare / clap / rim, and percussion and hats, each on top of Density, in

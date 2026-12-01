@@ -689,6 +689,36 @@ JNIEXPORT jint JNICALL J(nTanzSound)(JNIEnv *env, jobject self, jint kick_key, j
         (*env)->SetIntArrayRegion(env, out, 0, 2 * n, r);
     return n;
 }
+/* 0.6.1: a preset slot's settings, all at once (at the next bar line while playing); a setting's default */
+JNIEXPORT void JNICALL J(nSetMany)(JNIEnv *env, jobject self, jintArray ids, jintArray vals)
+{
+    jint n = (*env)->GetArrayLength(env, ids);
+    jint *a, *b;
+    (void)self;
+    if (n != (*env)->GetArrayLength(env, vals) || n <= 0)
+        return;
+    a = (*env)->GetIntArrayElements(env, ids, NULL);
+    b = (*env)->GetIntArrayElements(env, vals, NULL);
+    if (a && b) {
+        pthread_mutex_lock(&mu);
+        eng_set_many((const int *)a, (const int *)b, n, now_ns());
+        pthread_mutex_unlock(&mu);
+    }
+    if (a)
+        (*env)->ReleaseIntArrayElements(env, ids, a, JNI_ABORT);
+    if (b)
+        (*env)->ReleaseIntArrayElements(env, vals, b, JNI_ABORT);
+}
+JNIEXPORT jint JNICALL J(nDefault)(JNIEnv *env, jobject self, jint id)
+{
+    int v;
+    (void)env, (void)self;
+    pthread_mutex_lock(&mu);
+    v = eng_default(id);
+    pthread_mutex_unlock(&mu);
+    return v;
+}
+
 /* 0.6.0: a quantised change waiting: when its bar starts (ns, 0: none), the Tanzbär sound it brings, a timed send */
 JNIEXPORT jlong JNICALL J(nQuantWhen)(JNIEnv *env, jobject self)
 {
