@@ -168,13 +168,20 @@ private fun PatternGrid(s: Store) {
         while (true) withFrameNanos { head = Native.nPlayStep() }
     }
     val lanes = (0 until F.NLANES).filter { it < F.L_SIM1 || s.vals[F.DSET] != 0 }
-    Text("Tap a step: locked on (white), knocked out (red), back. In every drum mode; Mutate and new seeds keep them.", style = MaterialTheme.typography.bodySmall)
+    Text("Tap a step: locked on (white), knocked out (red), back. In every drum mode; Mutate and new seeds keep them. Tap a lane's name: muted (M), soloed (S), back.", style = MaterialTheme.typography.bodySmall)
     for (l in lanes) {
         val bits = s.lanes[l]
         val on = s.vals[F.LOCK_ON0 + l]
         val off = s.vals[F.LOCK_OFF0 + l]
         Row(Modifier.fillMaxWidth().padding(vertical = 1.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(s.laneNames[l], Modifier.width(64.dp), style = MaterialTheme.typography.bodySmall)
+            val muted = s.vals[F.LANE_MUTE] shr l and 1 == 1
+            val solo = s.vals[F.LANE_SOLO] shr l and 1 == 1
+            Text(
+                (if (muted) "M " else if (solo) "S " else "") + s.laneNames[l],
+                Modifier.width(64.dp).clickable { s.cycleLaneMute(l) },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (muted) Color(0xFF6A6A72) else if (solo) Accent else Color.Unspecified,
+            )
             for (i in 0 until 16) {
                 val hit = bits shr i and 1 == 1
                 val lockOn = on shr i and 1 == 1

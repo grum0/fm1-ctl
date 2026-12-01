@@ -124,6 +124,16 @@ typedef struct {
     /* 0.5.8: the pattern grid's step locks, per drum lane (bit n: step n): on always plays, off never (off wins) */
     uint16_t lock_on[GEN_NLANES];
     uint16_t lock_off[GEN_NLANES];
+    /* 0.6.0: performance controls (defaults: nothing changes) */
+    uint16_t lane_mute, lane_solo;       /* drum lanes muted / soloed (bit per lane), where the drum events go out */
+    uint8_t part_mute, part_solo;        /* parts muted / soloed (bit per part): their notes are not sent */
+    uint8_t hold_fill;                   /* 1 while Hold fill is held: every bar is a fill bar */
+    uint8_t drop;                        /* 1 while Drop is held: no kick, bass or melodic kick; closed hats doubled */
+    uint8_t plock;                       /* parts locked (bit per part): Mutate and new seeds leave their patterns */
+    uint16_t plock_seed[GEN_NPARTS];     /* the seed each locked part keeps */
+    uint16_t plock_ep[GEN_NPARTS];       /* and its Mutate epoch */
+    uint8_t macro_tgt;                   /* the macro knob's target: 0 velocity, 1 gate, 2 filter */
+    int8_t macro;                        /* -64..63; 0: nothing */
 } gen_cfg_t;
 
 typedef void (*gen_out_t)(uint32_t status, uint32_t d1, uint32_t d2);
@@ -141,7 +151,10 @@ void gen_part_off(int p);                /* the part's notes off (before its cha
 void gen_chord_key(int pc);              /* prog = keys: the chord on this pitch class */
 int gen_running(void);
 int gen_bar(void);                       /* the bar of the phrase playing, 0.. */
-uint32_t gen_song_bar(void);             /* the bar playing, counted from the song's start (0.5.3) */
+uint32_t gen_song_bar(void);
+unsigned gen_epoch_now(void);           /* 0.6.0: the Mutate epoch of the bar playing (a part locked keeps it) */
+int gen_current_good(void);            /* 0.6.0: the bar playing is made with the settings as they are */
+void gen_keep_current(void);           /* 0.6.0: ...and stays as made after a change meant for the next bars */             /* the bar playing, counted from the song's start (0.5.3) */
 int gen_step(void);                      /* the sixteenth playing, 0..15 */
 int gen_phrase_bars(void);
 void gen_chord_text(char *b);            /* "Cm9" */

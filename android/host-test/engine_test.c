@@ -2690,6 +2690,172 @@ static void test_grid_058(void)
     printf("0.5.8: step locks ok\n");
 }
 
+/* 0.6.0: performance controls */
+static uint32_t pf_pos;
+static int64_t pf_t0, pf_per;
+static void pf_begin(int style)
+{
+    core_setup(style);
+    pf_pos = 0;
+    pf_per = 625000000LL / 120;
+    pf_t0 = vnow;
+    nlog = 0;
+}
+static void pf_run(uint32_t n)
+{
+    eng_render(1, pf_pos, n, pf_t0 + (int64_t)pf_pos * pf_per, pf_per);
+    pf_pos += n;
+}
+/* note-ons of status st (0: any channel) in bar b, as one string of (note, velocity) for comparing */
+static int pf_notes(int st, int bar, uint8_t *out, int max)
+{
+    int i, k = 0;
+    for (i = 0; i < nlog && k + 2 <= max; i++) {
+        int64_t pos = (log_[i].t - pf_t0) / pf_per;
+        if (log_[i].n != 3 || (log_[i].m[0] & 0xF0) != 0x90 || !log_[i].m[2] || pos / 384 != bar)
+            continue;
+        if (st && log_[i].m[0] != st)
+            continue;
+        out[k++] = log_[i].m[1];
+        out[k++] = log_[i].m[2];
+    }
+    return k;
+}
+static int pf_count(int st, int note, int bar)
+{
+    uint8_t b[2000];
+    int n = pf_notes(st, bar, b, 2000), i, c = 0;
+    for (i = 0; i < n; i += 2)
+        c += note < 0 || b[i] == note;
+    return c;
+}
+static void test_perf_060(void)
+{
+    static uint8_t a[4000], b[4000];
+    int na, nb, bar, kick = eng_get(F_LANE0 + L_KICK), snare = eng_get(F_LANE0 + L_SNARE), i, n;
+    const int DR = 0x91, CH = 0x92, BS = 0x94, MK = 0x96;
+    /* lane mute: no snare; the bass (coupled to the kick) as without it */
+    pf_begin(GS_DILLA);
+    pf_run(4 * 384);
+    nb = pf_notes(BS, 2, b, 4000);
+    kick = eng_get(F_LANE0 + L_KICK);
+    pf_begin(GS_DILLA);
+    eng_set(F_LANE_MUTE, 1 << L_SNARE, vnow);
+    pf_run(4 * 384);
+    na = pf_notes(BS, 2, a, 4000);
+    CHECK(pf_count(DR, snare, 2) == 0 && pf_count(DR, kick, 2) > 0 && na == nb && !memcmp(a, b, (size_t)na), "lane mute");
+    /* lane solo: the kick only */
+    pf_begin(GS_DILLA);
+    eng_set(F_LANE_SOLO, 1 << L_KICK, vnow);
+    pf_run(2 * 384);
+    CHECK(pf_count(DR, -1, 1) == pf_count(DR, kick, 1) && pf_count(DR, kick, 1) > 0, "lane solo");
+    /* part mute and solo: the chords quiet, the rest as before */
+    pf_begin(GS_DILLA);
+    pf_run(2 * 384);
+    nb = pf_notes(DR, 1, b, 4000);
+    pf_begin(GS_DILLA);
+    eng_set(F_PART_MUTE, 1 << GP_CHORD, vnow);
+    pf_run(2 * 384);
+    na = pf_notes(DR, 1, a, 4000);
+    CHECK(pf_count(CH, -1, 1) == 0 && na == nb && !memcmp(a, b, (size_t)na), "part mute");
+    pf_begin(GS_DILLA);
+    eng_set(F_PART_SOLO, 1 << GP_BASS, vnow);
+    pf_run(2 * 384);
+    CHECK(pf_count(0, -1, 1) == pf_count(BS, -1, 1) && pf_count(BS, -1, 1) > 0, "part solo");
+    /* Hold fill: the bar is a fill bar */
+    pf_begin(GS_DILLA);
+    eng_set(F_FILL_EVERY, 1, vnow);
+    pf_run(384);
+    nb = pf_notes(DR, 0, b, 4000);
+    pf_begin(GS_DILLA);
+    eng_set(F_FILL_EVERY, 1, vnow);
+    eng_set(F_HOLD_FILL, 1, vnow);
+    pf_run(384);
+    na = pf_notes(DR, 0, a, 4000);
+    CHECK(na != nb || memcmp(a, b, (size_t)na), "Hold fill changed nothing");
+    /* Drop: no kick, bass or melodic kick, hats doubled; let go in bar 2, back at bar 3 */
+    pf_begin(GS_DILLA);
+    eng_set(F_DROP, 1, vnow);
+    pf_run(2 * 384 + 100);
+    eng_set(F_DROP, 0, vnow);
+    CHECK(eng_get(F_DROP) == 1 && eng_quant_when(vnow) > 0, "Drop let go: waits for the bar line");
+    pf_run(2 * 384 - 100);
+    for (bar = 0; bar < 3; bar++)
+        CHECK(pf_count(DR, kick, bar) == 0 && pf_count(BS, -1, bar) == 0 && pf_count(MK, -1, bar) == 0 &&
+              pf_count(DR, eng_get(F_LANE0 + L_CHH), bar) >= 24, "Drop bar %d: %d kicks, %d hats", bar,
+              pf_count(DR, kick, bar), pf_count(DR, eng_get(F_LANE0 + L_CHH), bar));
+    CHECK(eng_get(F_DROP) == 0 && pf_count(DR, kick, 3) > 0 && pf_count(BS, -1, 3) > 0, "Drop let go: back in bar 4");
+    /* lock a part: the bass keeps seed 1000's pattern when the seed changes; the drums follow the new seed */
+    pf_begin(GS_DILLA);
+    eng_set(F_SEED, 1000, vnow);
+    pf_run(2 * 384);
+    nb = pf_notes(BS, 1, b, 4000);
+    pf_begin(GS_DILLA);
+    eng_set(F_SEED, 1000, vnow);
+    eng_set(F_PLOCK, 1 << GP_BASS, vnow);
+    eng_set(F_SEED, 2000, vnow);
+    pf_run(2 * 384);
+    na = pf_notes(BS, 1, a, 4000);
+    CHECK(eng_get(F_PLOCK_SEED0 + GP_BASS) == 1000 && na == nb && !memcmp(a, b, (size_t)na), "lock a part: the bass changed");
+    n = pf_notes(DR, 1, a, 4000);
+    pf_begin(GS_DILLA);
+    eng_set(F_SEED, 1000, vnow);
+    pf_run(2 * 384);
+    na = pf_notes(DR, 1, b, 4000);
+    CHECK(n != na || memcmp(a, b, (size_t)n), "lock a part: the drums kept the old seed");
+    /* quantised: the style changes at the next bar line, not before; the bar after is the new style's own */
+    pf_begin(GS_DILLA);
+    eng_set(F_QUANT, 1, vnow);
+    pf_run(384 + 50);
+    eng_set(F_STYLE, GS_FRENCH, vnow);
+    CHECK(eng_get(F_STYLE) == GS_DILLA && eng_quant_when(vnow) > vnow, "quantised: waiting");
+    {
+        uint8_t cc[64], val[64];
+        CHECK(eng_quant_tanz(0, 0, cc, val) > 0 && eng_get(F_STYLE) == GS_DILLA, "quantised: the coming Tanzbär sound");
+    }
+    pf_run(3 * 384 - 50);
+    CHECK(eng_get(F_STYLE) == GS_FRENCH && eng_quant_when(vnow) == 0, "quantised: made");
+    na = pf_notes(DR, 1, a, 4000);
+    i = pf_notes(DR, 2, b, 4000);
+    pf_begin(GS_DILLA);
+    pf_run(2 * 384);
+    nb = pf_notes(DR, 1, b + 2000, 2000);
+    CHECK(na == nb && !memcmp(a, b + 2000, (size_t)na), "quantised: bar 2 changed before its end");
+    pf_begin(GS_FRENCH);
+    pf_run(3 * 384);
+    nb = pf_notes(DR, 2, a, 4000);
+    CHECK(i == nb && !memcmp(a, b, (size_t)nb), "quantised: bar 3 is not the new style's");
+    /* the next 4 bars */
+    pf_begin(GS_DILLA);
+    eng_set(F_QUANT, 2, vnow);
+    pf_run(384 + 50);
+    eng_set(F_STYLE, GS_FRENCH, vnow);
+    pf_run(2 * 384);
+    CHECK(eng_get(F_STYLE) == GS_DILLA, "next 4 bars: too soon");
+    pf_run(384);
+    CHECK(eng_get(F_STYLE) == GS_FRENCH, "next 4 bars: not made");
+    /* the macro knob: velocity up, gate down, the filter at the bar's start */
+    pf_begin(GS_DILLA);
+    pf_run(384);
+    nb = pf_notes(0, 0, b, 4000);
+    pf_begin(GS_DILLA);
+    eng_set(F_MACRO, 40, vnow);
+    pf_run(384);
+    na = pf_notes(0, 0, a, 4000);
+    for (i = 1, n = 0; i < na && na == nb; i += 2)
+        n += a[i] < b[i];
+    CHECK(na == nb && n == 0 && memcmp(a, b, (size_t)na), "macro velocity");
+    pf_begin(GS_DILLA);
+    eng_set(F_PART(GP_CHORD, PF_DEV), DV_JV1010, vnow);
+    eng_set(F_MACRO_TGT, 2, vnow);
+    eng_set(F_MACRO, 20, vnow);
+    pf_run(2 * 384);
+    for (i = n = 0; i < nlog; i++)
+        n += log_[i].n == 3 && log_[i].m[0] == 0xB2 && log_[i].m[1] == gen_sweep_cc(0) && (log_[i].t - pf_t0) / pf_per % 384 == 0;
+    CHECK(n >= 2, "macro filter: %d cutoff CCs at the bar starts", n);
+    printf("0.6.0: performance controls ok\n");
+}
+
 int main(void)
 {
     test_ranges();
@@ -2728,6 +2894,7 @@ int main(void)
     test_export_056();
     test_profiles_057();
     test_grid_058();
+    test_perf_060();
     test_panic();
     printf(fails ? "FAILED (%d)\n" : "ok\n", fails);
     free(log_);

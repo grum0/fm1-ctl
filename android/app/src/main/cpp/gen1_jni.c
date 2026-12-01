@@ -689,6 +689,42 @@ JNIEXPORT jint JNICALL J(nTanzSound)(JNIEnv *env, jobject self, jint kick_key, j
         (*env)->SetIntArrayRegion(env, out, 0, 2 * n, r);
     return n;
 }
+/* 0.6.0: a quantised change waiting: when its bar starts (ns, 0: none), the Tanzbär sound it brings, a timed send */
+JNIEXPORT jlong JNICALL J(nQuantWhen)(JNIEnv *env, jobject self)
+{
+    int64_t t;
+    (void)env, (void)self;
+    pthread_mutex_lock(&mu);
+    t = eng_quant_when(now_ns());
+    pthread_mutex_unlock(&mu);
+    return t;
+}
+JNIEXPORT jint JNICALL J(nQuantTanz)(JNIEnv *env, jobject self, jint kick_key, jint melodic, jintArray out)
+{
+    uint8_t cc[ENG_TANZ_MAX], v[ENG_TANZ_MAX];
+    jint r[2 * ENG_TANZ_MAX];
+    int i, n;
+    (void)self;
+    if ((*env)->GetArrayLength(env, out) < 2 * ENG_TANZ_MAX)
+        return 0;
+    pthread_mutex_lock(&mu);
+    n = eng_quant_tanz(kick_key, melodic, cc, v);
+    pthread_mutex_unlock(&mu);
+    for (i = 0; i < n; i++) {
+        r[2 * i] = cc[i];
+        r[2 * i + 1] = v[i];
+    }
+    if (n)
+        (*env)->SetIntArrayRegion(env, out, 0, 2 * n, r);
+    return n;
+}
+JNIEXPORT void JNICALL J(nSendAt)(JNIEnv *env, jobject self, jint st, jint d1, jint d2, jlong when)
+{
+    (void)env, (void)self;
+    pthread_mutex_lock(&mu);
+    eng_send_at((uint8_t)st, (uint8_t)d1, (uint8_t)d2, when);
+    pthread_mutex_unlock(&mu);
+}
 JNIEXPORT jint JNICALL J(nStyleTempo)(JNIEnv *env, jobject self, jint on)
 {
     int v;

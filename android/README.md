@@ -182,6 +182,22 @@ been tried). Version 0.2.0 adds:
   height sets Chaos.
 - Not built yet: conditions on locked steps (A:B, PRE, !PRE by long-press) and multitouch faders.
 
+**0.6.0** (performance controls; Play → Perform, and the grid's lane names):
+
+- **Mute, solo and lock per part.** Muted parts are still made, just not sent, so they come back in place. A
+  locked part keeps the seed and Mutate epoch it had when locked: new seeds and Mutate leave its pattern, while
+  style and key changes still apply.
+- **Lane mute and solo** on the drums: tap a lane's name on the pattern grid (muted, soloed, back). The bass and
+  melodic kick keep following the generated kick.
+- **Hold fill** (every bar a fill bar while held) and **Drop** (while held: no kick, bass or melodic kick, closed
+  hats in every 16th with 32nds between; let go, everything is back at the next bar line).
+- **Changes happen**: now, at the next bar, or at the next 4 bars, for style, key and seed (New seed button). The
+  change is made in the last beat before its bar line, the bar playing staying as it was; the Tanzbär's sound for
+  it is sent from the screen side, timed 10 ms before that bar.
+- **The macro knob**: velocity (accents pushed), gate (staccato to legato) or filter (each part's cutoff CC, from
+  its device, moved from its rest value once a bar); springs back to 0 when let go.
+- Hold fill, Drop and the macro knob are never saved on.
+
 **0.5.3** (full Grids controls, density per lane group, Ghosts):
 
 - **Density per lane group** (Drums): kick, snare / clap / rim, and percussion and hats, each on top of Density, in

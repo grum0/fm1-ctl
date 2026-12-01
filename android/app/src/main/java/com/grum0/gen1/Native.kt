@@ -27,6 +27,9 @@ object Native {
     external fun nStyleTempo(on: Int): Int                            // the tempo after a style change
     external fun nGridsReset()                                        // 0.5.3: Grids' pattern from the top at the next bar
     external fun nLaneNote(lane: Int): Int                            // 0.5.5: the note a drum lane sends (the ST-224's pad)
+    external fun nQuantWhen(): Long                                   // 0.6.0: when a waiting change's bar starts (ns; 0 none)
+    external fun nQuantTanz(kickKey: Int, melodic: Int, out: IntArray): Int   // the Tanzbär sound it brings
+    external fun nSendAt(st: Int, d1: Int, d2: Int, whenNs: Long)     // a message from the screen, timed
     external fun nPlayStep(): Int                                     // 0.5.8: the sixteenth playing (-1 stopped), per frame
     external fun nProfFind(key: String): Int                          // 0.5.7: an instrument's profile, or -1
     external fun nProfInfo(p: Int, what: Int): Int                    // F.PI_*

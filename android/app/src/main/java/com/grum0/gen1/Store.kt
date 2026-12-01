@@ -181,7 +181,11 @@ class Store(ctx: Context) {
         if (id == F.STYLE && styleTempo) Native.nSet(F.TEMPO, Native.nStyleTempo(1))   // (the rule is the engine's)
         refreshAll()
         touch()
-        if (id == F.STYLE || id == F.ROOT || id == F.MINOR || id == F.LOCKS || id == F.part(F.GP_DRUMS, F.PF_ON)) applyTanzSound()   // (locks off: the style's sound back)
+        val waits = (id == F.STYLE || id == F.ROOT || id == F.MINOR || id == F.SEED) && Native.nQuantWhen() > 0
+        if (waits) {                                        // 0.6.0: a change waiting for its bar line
+            quantWaiting = true
+            applyTanzSoundAtBar()
+        } else if (id == F.STYLE || id == F.ROOT || id == F.MINOR || id == F.LOCKS || id == F.part(F.GP_DRUMS, F.PF_ON)) applyTanzSound()   // (locks off: the style's sound back)
         if (id == F.TEMPO || id == F.STYLE) sendTempoAll()   // (0.5.7: a unit whose tempo follows the app's)
     }
 
@@ -266,6 +270,42 @@ class Store(ctx: Context) {
             sendCc(ti, out[2 * k], out[2 * k + 1])
         }
         touch()
+    }
+
+    /** 0.6.0: a style or key change waits for its bar line; the screen shows it once made (see poll). */
+    var quantWaiting by mutableStateOf(false)
+
+    /** The Tanzbär sound of the waiting style or key, sent timed 10 ms before its bar starts (the screen's side). */
+    private fun applyTanzSoundAtBar() {
+        val ti = tanzIndex()
+        val at = Native.nQuantWhen()
+        if (!tanzStyle || !drumsOnTanz() || ti < 0 || at <= 0) return
+        val out = IntArray(2 * TANZ_MAX)
+        val n = Native.nQuantTanz(if (kickKey) 1 else 0, if (tanzMelodic()) 1 else 0, out)
+        for (k in 0 until n) {
+            tanz[out[2 * k]] = out[2 * k + 1]
+            Native.nSendAt(0xB0 or (chan[ti] - 1), out[2 * k], out[2 * k + 1], at - 10_000_000L)
+        }
+    }
+
+    /** 0.6.0: momentary controls let go (Hold fill, Drop, the macro knob when not latched). */
+    fun setHeld(id: Int, on: Boolean) = set(id, if (on) 1 else 0)
+
+    fun newSeed() = set(F.SEED, (0..65535).random())
+
+    fun toggleBit(id: Int, bit: Int) = set(id, vals[id] xor (1 shl bit))
+
+    /** A drum lane on the grid: playing → muted → soloed → playing. */
+    fun cycleLaneMute(l: Int) {
+        val b = 1 shl l
+        when {
+            vals[F.LANE_MUTE] and b != 0 -> {
+                set(F.LANE_MUTE, vals[F.LANE_MUTE] and b.inv())
+                set(F.LANE_SOLO, vals[F.LANE_SOLO] or b)
+            }
+            vals[F.LANE_SOLO] and b != 0 -> set(F.LANE_SOLO, vals[F.LANE_SOLO] and b.inv())
+            else -> set(F.LANE_MUTE, vals[F.LANE_MUTE] or b)
+        }
     }
 
     fun touch() {
@@ -485,6 +525,10 @@ class Store(ctx: Context) {
         Native.nStatus(st)
         val was = running
         running = st[0] == 1
+        if (quantWaiting && Native.nQuantWhen() == 0L) {     // (0.6.0: the waiting change was made: show it)
+            quantWaiting = false
+            refreshAll()
+        }
         if (running && !was) {                              // on Start (ours or the MPC's)
             applyTanzSound()
             sendProfiles()
@@ -545,6 +589,7 @@ class Store(ctx: Context) {
             val a = ints(s)
             // settings added since go at the end (F.HAT_DENS on): a shorter list from an older build is still good
             if (a.size in F.HAT_DENS..F.COUNT) a.forEachIndexed { id, v -> Native.nSet(id, v) }
+            for (id in intArrayOf(F.HOLD_FILL, F.DROP, F.MACRO)) Native.nSet(id, 0)   // (0.6.0: momentary: never saved on)
         }
         val rigV = prefs.getInt("rig_version", 1)
         val byKey = pairs(prefs.getString("chan_by_key", null))

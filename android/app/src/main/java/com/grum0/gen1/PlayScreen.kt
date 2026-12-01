@@ -1,6 +1,14 @@
 package com.grum0.gen1
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material3.Slider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,6 +76,8 @@ fun PlayScreen(s: Store) {
             ) { p -> s.set(F.part(p, F.PF_ON), 1 - s.vals[F.part(p, F.PF_ON)]) }
         }
 
+        Section("Perform") { Perform(s) }
+
         Section("Groove") {
             SliderRow(s, "Swing", F.SWING, { if (it == 0) "Style" else "${49 + it}%" })
             SliderRow(s, "Feel", F.FEEL, { if (it == 8) "8 (as written)" else "$it" })
@@ -121,4 +131,70 @@ fun PlayScreen(s: Store) {
             Text("${s.styleNames[st]} sits at ${s.styleLo[st]} to ${s.styleHi[st]} BPM", style = MaterialTheme.typography.bodySmall)
         }
     }
+}
+
+private val QUANT = listOf("Now", "Next bar", "Next 4 bars")
+private val MACRO_TGT = listOf("Velocity", "Gate", "Filter")
+
+/** 0.6.0: performance controls. Mute, solo and lock per part; Hold fill and Drop while held; when style, key and
+ *  seed changes happen; a new seed; the macro knob (springs back to 0 when let go). All in the core: these only set
+ *  its settings. */
+@Composable
+private fun Perform(s: Store) {
+    Pick("Changes happen", QUANT.getOrElse(s.vals[F.QUANT]) { "?" }, QUANT) { s.set(F.QUANT, it) }
+    if (s.quantWaiting) Text("A change is waiting for its bar line.", style = MaterialTheme.typography.bodySmall, color = Accent)
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        HoldButton("Hold fill", Modifier.weight(1f)) { s.setHeld(F.HOLD_FILL, it) }
+        HoldButton("Drop", Modifier.weight(1f)) { s.setHeld(F.DROP, it) }
+        SmallButton("New seed", Modifier.weight(1f)) { s.newSeed() }
+    }
+    Text("Mute · Solo · Lock (a locked part keeps its pattern through Mutate and new seeds)", style = MaterialTheme.typography.bodySmall)
+    for (p in 0 until F.NPARTS) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(s.partNames[p], Modifier.weight(1.4f), style = MaterialTheme.typography.bodySmall)
+            for ((label, id) in listOf("M" to F.PART_MUTE, "S" to F.PART_SOLO, "Lock" to F.PLOCK)) {
+                FilterChip(
+                    selected = s.vals[id] shr p and 1 == 1,
+                    onClick = { s.toggleBit(id, p) },
+                    label = { Text(label, maxLines = 1) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+    Text("Macro", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium)
+    ChipGrid(MACRO_TGT, { it == s.vals[F.MACRO_TGT] }, 3) { s.set(F.MACRO_TGT, it) }
+    var m by remember { mutableFloatStateOf(0f) }
+    Slider(
+        value = m,
+        onValueChange = {
+            m = it
+            if (it.toInt() != s.vals[F.MACRO]) s.set(F.MACRO, it.toInt())
+        },
+        onValueChangeFinished = {
+            m = 0f
+            s.set(F.MACRO, 0)
+        },
+        valueRange = -64f..63f,
+    )
+}
+
+/** A button that is on while held (Hold fill, Drop). */
+@Composable
+private fun HoldButton(label: String, modifier: Modifier, onHeld: (Boolean) -> Unit) {
+    var down by remember { mutableFloatStateOf(0f) }
+    Box(
+        modifier.height(40.dp)
+            .background(if (down > 0f) Accent else Color(0xFF26262D), RoundedCornerShape(6.dp))
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    down = 1f
+                    onHeld(true)
+                    tryAwaitRelease()
+                    down = 0f
+                    onHeld(false)
+                })
+            },
+        contentAlignment = Alignment.Center,
+    ) { Text(label, style = MaterialTheme.typography.bodyMedium) }
 }

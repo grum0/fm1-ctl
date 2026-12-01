@@ -64,6 +64,19 @@ enum {
     F_LOCK_ON0,                          /* 0.5.8: the pattern grid's locks, per drum lane (GEN_NLANES each), 0..65535: */
     F_LOCK_OFF0 = F_LOCK_ON0 + GEN_NLANES,   /* steps always played (on) and never (off; off wins) */
     F_LOCK_LAST = F_LOCK_OFF0 + GEN_NLANES - 1,
+    F_LANE_MUTE,                         /* 0.6.0, performance: drum lanes muted (bit per lane, 0..32767) */
+    F_LANE_SOLO,                         /*        drum lanes soloed */
+    F_PART_MUTE,                         /*        parts muted (bit per part, 0..127) */
+    F_PART_SOLO,                         /*        parts soloed */
+    F_HOLD_FILL,                         /*        1 while Hold fill is held */
+    F_DROP,                              /*        1 while Drop is held (let go: off at the next bar) */
+    F_PLOCK,                             /*        parts locked (bit per part): their seed and epoch kept */
+    F_MACRO_TGT,                         /*        the macro knob's target: 0 velocity, 1 gate, 2 filter */
+    F_MACRO,                             /*        the macro knob, -64..63 */
+    F_QUANT,                             /*        changes of style, key and seed happen: 0 now, 1 next bar, 2 next 4 */
+    F_PLOCK_SEED0,                       /*        a locked part's seed (GEN_NPARTS, 0..65535) */
+    F_PLOCK_EP0 = F_PLOCK_SEED0 + GEN_NPARTS,   /* and its Mutate epoch (0..65535) */
+    F_PLOCK_LAST = F_PLOCK_EP0 + GEN_NPARTS - 1,
     F_COUNT
 };
 enum { PF_ON, PF_CHAN, PF_DEV, PF_VAR, PF_DENS, PF_FLAIR, PF_MODE, PF_OCT };
@@ -116,6 +129,11 @@ int eng_prof_info(int p, int what);                       /* PI_*; -1 if none (n
 const char *eng_prof_str(int p, int what, int i);         /* PS_*: i is the CC's or drum's index; "" if none */
 int eng_prof_cc(int p, int i, int what);                  /* PC_*: for CC i, or PC_DRUM_NOTE for drum i; -1 if none */
 int eng_prof_tempo(int p, int bpm, int *out, int max);    /* (cc, value) pairs that set the unit to bpm; how many */
+/* 0.6.0: a change waiting for its bar line (Changes happen: next bar / next 4 bars): when that bar starts (ns, an
+ * estimate from the tempo; 0: nothing waiting), and the Tanzbär sound it will bring, to send just before it */
+int64_t eng_quant_when(int64_t now);
+int eng_quant_tanz(int kick_key, int melodic, uint8_t *cc, uint8_t *val);
+void eng_send_at(uint8_t st, uint8_t d1, uint8_t d2, int64_t when);   /* a message from the screen, timed */
 typedef struct { uint32_t tick; uint8_t m[3], n; } eng_xev_t;
 enum { ENG_X_PLAYING = -1, ENG_X_EVENTS = -2, ENG_X_SPACE = -3 };
 unsigned eng_export_state_size(void);

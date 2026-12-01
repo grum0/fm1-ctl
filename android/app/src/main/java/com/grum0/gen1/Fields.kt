@@ -76,7 +76,19 @@ object F {
     const val CHOP_MIX = 180
     const val LOCK_ON0 = 181
     const val LOCK_OFF0 = 196
-    const val COUNT = 211
+    const val LANE_MUTE = 211
+    const val LANE_SOLO = 212
+    const val PART_MUTE = 213
+    const val PART_SOLO = 214
+    const val HOLD_FILL = 215
+    const val DROP = 216
+    const val PLOCK = 217
+    const val MACRO_TGT = 218
+    const val MACRO = 219
+    const val QUANT = 220
+    const val PLOCK_SEED0 = 221
+    const val PLOCK_EP0 = 228
+    const val COUNT = 235
 
     const val PF_ON = 0
     const val PF_CHAN = 1

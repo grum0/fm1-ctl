@@ -31,6 +31,7 @@ typedef struct {
     uint8_t seq_ch, out_delay;
     trk_t trk[NTRACKS];
     int8_t tanz_ofs[TANZ_NOFS];          /* 0.4.1: the player's offsets on the style's Tanzbär sound */
+    uint8_t quant;                       /* 0.6.0: changes happen now, at the next bar, at the next 4 bars */
 } ecfg_t;
 
 static struct {
@@ -52,8 +53,12 @@ static struct {
     int arp_pos;
     uint8_t arp_note, arp_left;
     uint32_t rnd;
+    uint8_t pend_mask;                   /* 0.6.0: changes waiting for their bar line (PEND_ID), their values, the bar */
+    int32_t pend_val[5];
+    uint32_t pend_bar;
 } E;
 
+static void service(void);
 /* ------------------------------------------------------------------ output --- */
 static void put(const uint8_t *m, int n)         /* the engine's own messages never go out of order */
 {
@@ -136,8 +141,15 @@ void eng_range(int id, int *lo, int *hi)
         case F_CHOP_CHAN: h = 15; break;
         case F_CHOP_LEN: h = 4; break;
         case F_CHOP_MIX: break;
+        case F_LANE_MUTE: case F_LANE_SOLO: h = 32767; break;
+        case F_PART_MUTE: case F_PART_SOLO: case F_PLOCK: h = 127; break;
+        case F_HOLD_FILL: case F_DROP: h = 1; break;
+        case F_MACRO_TGT: case F_QUANT: h = 2; break;
+        case F_MACRO: l = -64, h = 63; break;
         default:
             if (id >= F_LOCK_ON0 && id < F_LOCK_LAST + 1)
+                h = 65535;
+            else if (id >= F_PLOCK_SEED0 && id < F_PLOCK_LAST + 1)
                 h = 65535;
             else if (id >= F_G_ROT0 && id < F_G_ROT0 + 3)
                 h = 31;
@@ -239,7 +251,21 @@ int eng_get(int id)
         case F_CHOP_CHAN: return E.g.chop_chan;
         case F_CHOP_LEN: return E.g.chop_len;
         case F_CHOP_MIX: return E.g.chop_mix;
+        case F_LANE_MUTE: return E.g.lane_mute;
+        case F_LANE_SOLO: return E.g.lane_solo;
+        case F_PART_MUTE: return E.g.part_mute;
+        case F_PART_SOLO: return E.g.part_solo;
+        case F_HOLD_FILL: return E.g.hold_fill;
+        case F_DROP: return E.g.drop;
+        case F_PLOCK: return E.g.plock;
+        case F_MACRO_TGT: return E.g.macro_tgt;
+        case F_MACRO: return E.g.macro;
+        case F_QUANT: return E.c.quant;
         default:
+            if (id >= F_PLOCK_SEED0 && id < F_PLOCK_EP0)
+                return E.g.plock_seed[id - F_PLOCK_SEED0];
+            if (id >= F_PLOCK_EP0 && id < F_PLOCK_LAST + 1)
+                return E.g.plock_ep[id - F_PLOCK_EP0];
             if (id >= F_LOCK_ON0 && id < F_LOCK_OFF0)
                 return E.g.lock_on[id - F_LOCK_ON0];
             if (id >= F_LOCK_OFF0 && id < F_LOCK_LAST + 1)
@@ -531,7 +557,7 @@ static void song_locate(uint32_t pos)
     gen_locate(s16);
     if (!E.running)
         seq_start(0);
-    gen_service();                               /* the bar it lands in, ready before it plays */
+    service();                                   /* the bar it lands in, ready before it plays */
 }
 
 /* One subtick at time t: the one code path for the internal clock and the host-driven render. pos is the song
@@ -562,10 +588,10 @@ void eng_render(int playing, uint32_t pos, uint32_t n, int64_t t0, int64_t per_n
     uint32_t i;
     E.now = t0;
     E.t_cur = t0;
-    gen_service();
+    service();
     for (i = 0; i < n; i++) {
         if (i && (pos + i) % 24u == 0u)
-            gen_service();                       /* (a block may hold more than a bar: the next one made in time) */
+            service();                           /* (a block may hold more than a bar: the next one made in time) */
         subtick_at(playing, pos + i, t0 + (int64_t)i * per_ns);
     }
 }
@@ -827,7 +853,7 @@ int eng_export(int bars, int from_top, void *state, eng_xev_t *ev, int ev_cap, u
 int64_t eng_pump(int64_t now)
 {
     E.now = now;
-    gen_service();                               /* the main loop's part: the bars the subticks play */
+    service();                                   /* the main loop's part: the bars the subticks play */
     if (E.c.clock == CLK_EXT) {
         E.clk_on = 0;
         /* no tick for 300 ms (cable out, the MPC gone) with no Stop: note lengths are counted in ticks, so end them here */
@@ -903,7 +929,7 @@ void eng_midi_clock(uint8_t b, int64_t at)
         seq_start(1);
     } else if (b == 0xFB) {
         seq_start(0);
-        gen_service();                           /* the bar it continues in, ready before the next tick */
+        service();                               /* the bar it continues in, ready before the next tick */
     } else if (b == 0xFC) {
         seq_stop();
         arp_off();                               /* its note-off would wait for ticks the MPC may not send */
@@ -962,6 +988,7 @@ void eng_send_now(uint8_t st, uint8_t d1, uint8_t d2, int64_t now)
     if (E.sink)
         E.sink(E.ud, now, m, (st & 0xF0u) == 0xC0u || (st & 0xF0u) == 0xD0u ? 2 : 3);
 }
+void eng_send_at(uint8_t st, uint8_t d1, uint8_t d2, int64_t when) { eng_send_now(st, d1, d2, when); }
 
 void eng_part_off(int p, int64_t now)
 {
@@ -1126,10 +1153,75 @@ static void bell_profile(void)
 }
 static void set_one(int id, int v, int64_t now);
 static void locks_profile(void);
+/* 0.6.0: quantised changes. While playing with Changes happen at the next bar or the next 4, a change of style,
+ * key or seed waits (and letting go of Drop always waits for the next bar); it is made in the last beat of the bar
+ * before its bar line, the bar playing left as it was made, so the next bar is made with it. */
+static const int PEND_ID[5] = {F_STYLE, F_ROOT, F_MINOR, F_SEED, F_DROP};
+static void quant_apply(void)
+{
+    int k, keep;
+    uint32_t bar = gen_song_bar();
+    if (!E.pend_mask)
+        return;
+    if (E.running && !(bar >= E.pend_bar || (bar + 1u == E.pend_bar && gen_step() >= 12)))
+        return;
+    keep = gen_current_good();
+    for (k = 0; k < 5; k++)
+        if (E.pend_mask >> k & 1u)
+            set_one(PEND_ID[k], E.pend_val[k], E.now);
+    E.pend_mask = 0;
+    locks_profile();
+    if (keep && E.running)
+        gen_keep_current();
+}
+static void service(void)
+{
+    quant_apply();
+    gen_service();
+}
 void eng_set(int id, int v, int64_t now)
 {
+    int k;
+    for (k = 0; k < 5 && E.running; k++)
+        if (id == PEND_ID[k] && (k == 4 ? !v && E.g.drop : E.c.quant != 0)) {
+            uint32_t bar = gen_song_bar();
+            E.pend_mask |= (uint8_t)(1u << k);
+            E.pend_val[k] = v;
+            E.pend_bar = k == 4 || E.c.quant == 1 ? bar + 1u : (bar / 4u + 1u) * 4u;
+            return;
+        }
+    if (id >= 0 && id < F_COUNT)
+        for (k = 0; k < 5; k++)
+            if (id == PEND_ID[k])
+                E.pend_mask &= (uint8_t)~(1u << k);      /* (a change made now replaces one waiting) */
     set_one(id, v, now);
     locks_profile();                             /* (the style, its offsets or the drums' device may have changed) */
+}
+int64_t eng_quant_when(int64_t now)
+{
+    uint32_t pos;
+    int64_t base;
+    if (!E.pend_mask || !E.running)
+        return 0;
+    pos = gen_song_bar() * (uint32_t)GEN_BAR + (uint32_t)gen_step() * (uint32_t)GEN_STEP;
+    base = E.clk_on && E.next_sub > now ? E.next_sub : now;
+    return base + (int64_t)(E.pend_bar * (uint32_t)GEN_BAR > pos ? E.pend_bar * (uint32_t)GEN_BAR - pos : 0u) * sub_ns();
+}
+int eng_quant_tanz(int kick_key, int melodic, uint8_t *cc, uint8_t *val)
+{
+    uint8_t st = E.g.style, rt = E.g.root, mi = E.g.minor;
+    int n;
+    if (!(E.pend_mask & 7u))
+        return 0;
+    if (E.pend_mask & 1u)
+        E.g.style = (uint8_t)E.pend_val[0];
+    if (E.pend_mask & 2u)
+        E.g.root = (uint8_t)E.pend_val[1];
+    if (E.pend_mask & 4u)
+        E.g.minor = (uint8_t)E.pend_val[2];
+    n = eng_tanz_sound(kick_key, melodic, cc, val);
+    E.g.style = st, E.g.root = rt, E.g.minor = mi;
+    return n;
 }
 static void set_one(int id, int v, int64_t now)
 {
@@ -1181,7 +1273,31 @@ static void set_one(int id, int v, int64_t now)
         case F_CHOP_CHAN: E.g.chop_chan = (uint8_t)v; break;
         case F_CHOP_LEN: E.g.chop_len = (uint8_t)v; break;
         case F_CHOP_MIX: E.g.chop_mix = (uint8_t)v; break;
+        case F_LANE_MUTE: E.g.lane_mute = (uint16_t)v; break;
+        case F_LANE_SOLO: E.g.lane_solo = (uint16_t)v; break;
+        case F_PART_MUTE: E.g.part_mute = (uint8_t)v; break;
+        case F_PART_SOLO: E.g.part_solo = (uint8_t)v; break;
+        case F_HOLD_FILL: E.g.hold_fill = (uint8_t)v; break;
+        case F_DROP: E.g.drop = (uint8_t)v; break;
+        case F_PLOCK: {                                  /* a part locked now keeps today's seed and epoch */
+            int p;
+            for (p = 0; p < GEN_NPARTS; p++)
+                if ((v >> p & 1) && !(E.g.plock >> p & 1u)) {
+                    E.g.plock_seed[p] = E.g.seed;
+                    E.g.plock_ep[p] = (uint16_t)gen_epoch_now();
+                }
+            E.g.plock = (uint8_t)v;
+            break;
+        }
+        case F_MACRO_TGT: E.g.macro_tgt = (uint8_t)v; break;
+        case F_MACRO: E.g.macro = (int8_t)v; break;
+        case F_QUANT: E.c.quant = (uint8_t)v; break;
         default:
+            if (id >= F_PLOCK_SEED0 && id < F_PLOCK_EP0)
+                E.g.plock_seed[id - F_PLOCK_SEED0] = (uint16_t)v;
+            else if (id >= F_PLOCK_EP0 && id < F_PLOCK_LAST + 1)
+                E.g.plock_ep[id - F_PLOCK_EP0] = (uint16_t)v;
+            else
             if (id >= F_LOCK_ON0 && id < F_LOCK_OFF0)
                 E.g.lock_on[id - F_LOCK_ON0] = (uint16_t)v;
             else if (id >= F_LOCK_OFF0 && id < F_LOCK_LAST + 1)

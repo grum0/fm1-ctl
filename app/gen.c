@@ -766,6 +766,7 @@ typedef struct {
 static gbuf_t gb[2];
 static gbuf_t *wb;                       /* the buffer being written */
 static uint32_t bb;                      /* the bar being written */
+static int cur_p = -1;                   /* (0.6.0) the part being written, for a locked part's epoch */
 static gon_t gon[GEN_NPARTS][GEN_MAXON_ST];
 static struct {
     gen_cfg_t *c;
@@ -803,13 +804,19 @@ static int chance(rng_t *r, int pct) { return (int)rnd(r, 100) < pct; }
 static const style_t *sty(void) { return &STYLE[g.c->style % GEN_NSTYLES]; }
 static const gdev_t *devp(int p) { return &DEV[g.c->part[p].dev % GEN_NDEV]; }
 static int phrase_len(void) { return PHRASE_BARS[g.c->phrase & 3]; }
-static uint32_t epoch(void)              /* 0 while the phrase repeats exactly */
+static uint32_t epoch_of(uint32_t bar)
 {
-    return g.c->mutate ? bb / (uint32_t)phrase_len() / (uint32_t)(9 - gclamp(g.c->mutate, 1, 8)) : 0u;
+    return g.c->mutate ? bar / (uint32_t)phrase_len() / (uint32_t)(9 - gclamp(g.c->mutate, 1, 8)) : 0u;
+}
+static int locked(int p) { return p >= 0 && p < GEN_NPARTS && (g.c->plock >> p & 1u); }
+static uint32_t epoch(void)              /* 0 while the phrase repeats exactly; a locked part keeps its own (0.6.0) */
+{
+    return locked(cur_p) ? g.c->plock_ep[cur_p] : epoch_of(bb);
 }
 static uint32_t pseed(int p, uint32_t salt)   /* the part's seed: the song, the style, its variation */
 {
-    return gh(gh(g.c->seed * 65537u + g.c->style, (uint32_t)p * 131u + g.c->part[p].var), salt);
+    uint32_t sd = locked(p) ? g.c->plock_seed[p] : g.c->seed;
+    return gh(gh(sd * 65537u + g.c->style, (uint32_t)p * 131u + g.c->part[p].var), salt);
 }
 static int wdec(char c, int *ghost)
 {
@@ -1061,6 +1068,8 @@ static int fill_bar(uint32_t bar)
 {
     int pl = phrase_len(), fe = g.c->fill_every;
     uint32_t n;
+    if (g.c->hold_fill)                                  /* (0.6.0: Hold fill) */
+        return 1;
     if (fe == 1)
         return 0;
     if (fe == 0)
@@ -2434,6 +2443,69 @@ static void step_locks(void)
     }
 }
 
+/* ------------------------------------- performance controls (0.6.0) --- */
+static int part_cut_cc(int p, int *rest);
+/* Lane mute / solo and Drop on the drums, after the locks: the lanes' hits leave the bar (the lane bits stay, so the
+ * grid still shows them; the bass coupling and the melodic kick keep following the generated kick). Drop also fills
+ * the closed hat into every sixteenth with a 32nd between the off ones. */
+static void lane_quiet(void)
+{
+    gev_t *e = &wb->ev[GEV_OFF[GP_DRUMS]];
+    uint16_t q = g.c->lane_mute | (g.c->lane_solo ? (uint16_t)~g.c->lane_solo : 0u) | (g.c->drop ? 1u << L_KICK : 0u);
+    int i, k, l, n = wb->n[GP_DRUMS];
+    rng_t r = {1u};
+    if (q)
+        for (i = k = 0; i < n; i++) {
+            int out = 0;
+            for (l = 0; l < GEN_NLANES && !out; l++)
+                out = (q >> l & 1u) && e[i].kind == EV_NOTE && e[i].a == lnote(l) && e[i].ch == lane_ch(l);
+            if (!out)
+                e[k++] = e[i];
+        }
+    else
+        k = n;
+    wb->n[GP_DRUMS] = (uint16_t)k;
+    if (g.c->drop && !(q >> L_CHH & 1u)) {
+        uint16_t had = wb->lanes[L_CHH];
+        for (i = 0; i < 16; i++) {
+            int p = dpos(L_CHH, i, 0, 0, &r);
+            if (!(had >> i & 1u))
+                drum_put(L_CHH, p, i & 1 ? 62 : 84);
+            if (i & 1)
+                drum_put(L_CHH, p + (int)GEN_STEP / 2, 55);
+        }
+    }
+}
+/* The macro knob, on every part's bar as it is made: velocity (accents pushed further), gate (staccato to legato),
+ * or the filter: the device's cutoff at its rest value moved by the knob, once at the bar's start. */
+static void macro(int p)
+{
+    gev_t *e = &wb->ev[GEV_OFF[p]];
+    int i, n = wb->n[p], m = g.c->macro, rest;
+    if (!m)
+        return;
+    if (g.c->macro_tgt == 2) {
+        if (devp(p)->cc) {
+            int cc = part_cut_cc(p, &rest);
+            gput_ev(p, 0, EV_CC, cc, gclamp(rest + 2 * m, 0, 127), 1, g.c->part[p].chan);
+        }
+        return;
+    }
+    for (i = 0; i < n; i++) {
+        if (e[i].kind != EV_NOTE)
+            continue;
+        if (g.c->macro_tgt == 0)
+            e[i].b = (uint8_t)gclamp(e[i].b + m * e[i].b / 64, 1, 127);
+        else
+            e[i].dur = (uint16_t)gclamp(e[i].dur * (64 + m) / 64, 1, 4 * (int)GEN_BAR);
+    }
+}
+static int part_quiet(int p)
+{
+    return (g.c->part_mute >> p & 1u) || (g.c->part_solo && !(g.c->part_solo >> p & 1u)) ||
+           (g.c->drop && (p == GP_BASS || p == GP_KICK));
+}
+
 /* ------------------------------------------------- the ST-224 (0.5.5) --- */
 /* Its pads play only while the note is held (gate mode), so a hit is held until that pad's next hit, at most the
  * pad's own length (a kick's tail, a crash's ring); the open hat stops at the next closed hat (at the bar line at
@@ -2864,6 +2936,7 @@ void gen_service(void)
     for (p = 0; p < GEN_NPARTS; p++) {
         if (!g.c->part[p].on)
             continue;
+        cur_p = p;
         switch (p) {
         case GP_DRUMS: build_drums(); break;
         case GP_CHORD: build_chords(); break;
@@ -2884,8 +2957,10 @@ void gen_service(void)
         }
         if (p == GP_BASS)
             wobble();
-        if (p == GP_DRUMS)
+        if (p == GP_DRUMS) {
             step_locks();
+            lane_quiet();
+        }
         if (p == GP_DRUMS && g.c->bell && g.c->bell_cc && !on_st224())   /* (a tune CC means nothing to the ST-224) */
             bell_line();
         if (p == GP_DRUMS) {
@@ -2899,8 +2974,10 @@ void gen_service(void)
             pump();
             sweep();
         }
+        macro(p);
         sort_ev(p);
     }
+    cur_p = -1;
     if (drift) {
         g.c->part[GP_DRUMS].mode = DM_STYLE;
         g.c->gx = gx0, g.c->gy = gy0;
@@ -2934,9 +3011,10 @@ void gen_subtick(void)
                 gsend(0x80u, gon[p][i].ch, gon[p][i].note, 0);
         while (c->ok && g.i[p] < c->n[p] && c->ev[GEV_OFF[p] + g.i[p]].pos <= g.pos) {
             const gev_t *e = &c->ev[GEV_OFF[p] + g.i[p]++];
-            if (e->kind == EV_NOTE)
-                note_on(p, e);
-            else
+            if (e->kind == EV_NOTE) {
+                if (!part_quiet(p))                      /* (0.6.0: mute / solo / Drop: the notes stay in the bar) */
+                    note_on(p, e);
+            } else
                 gsend(e->kind == EV_CC ? 0xB0u : e->kind == EV_PRESS ? 0xA0u : 0xE0u, e->ch, e->a, e->b);
         }
     }
@@ -2990,6 +3068,13 @@ void gen_chord_key(int pc) { g.man_pc = (int8_t)(((pc % 12) + 12) % 12); }
 int gen_running(void) { return g.run; }
 int gen_bar(void) { return g.c ? (int)(g.bar % (uint32_t)phrase_len()) : 0; }
 uint32_t gen_song_bar(void) { return g.bar; }
+unsigned gen_epoch_now(void) { return g.c ? (unsigned)epoch_of(g.bar) : 0u; }
+int gen_current_good(void) { return g.c && cur_good(cfg_sig()); }
+void gen_keep_current(void)
+{
+    if (g.run && gb[g.cur].ok && gb[g.cur].bar == g.bar)
+        gb[g.cur].sig = cfg_sig();
+}
 int gen_step(void) { return g.pos / (int)GEN_STEP; }
 int gen_phrase_bars(void) { return g.c ? phrase_len() : 1; }
 int gen_part_heard(int p)
