@@ -1,0 +1,40 @@
+# GEN-1 as an MPC plugin
+
+Work-order item 10 (`claude/gen1-priorities.md` in the Project). A VST2 instrument for MPC OS 3.10.1+ that plays
+GEN-1's parts out of its own MIDI ports, so MPC tracks can send them to outboard gear. **Private test builds:
+not for sharing** (the licence question for a GPL plugin inside the MPC app is open; see
+`claude/gen1-mpc-midi-out.md`, "Licence check").
+
+## Status
+
+| Step | What | State |
+| --- | --- | --- |
+| 10.1 | Test plugin "GEN-1 Port Test": own ALSA ports, a fixed four-part pattern from the MPC's transport | built (0.1.0); waits for Grumo's Live II test |
+| 10.2 | Timing: timestamped queue vs direct output, output delay | next |
+| 10.3 | CV through the `Private` port: read-only check, then a slow ramp | next |
+| 10.4 | GEN-1 on the skeleton (`eng_render` from the MPC transport) | after 10.1 passes |
+
+## Files
+
+- `xport.c`, `xport.h`: the host's transport, block by block, as spans of song position to play (sent at the
+  block's start, high-water mark, loop wraps split, jumps re-anchored). Portable C, no allocation; 10.4 reuses it.
+- `testpat.c`, `testpat.h`: the 10.1 test pattern and its held notes, on a note clock that runs on across wraps.
+- `plugin.c`: the VST2 shell (hand-written ABI declarations, no Steinberg header), parameters, ALSA ports, blip.
+- `test/`: host tests (`sh mpc/test/run.sh`, gcc or `CC=clang`; needs `libasound2-dev`).
+- `build.sh`: the Live II build and the plugin folder, run by CI in `arm32v7/gcc:12-bookworm`
+  (`.github/workflows/mpc.yml`); the artifact `gen1-mpc-plugin-<version>` is ready to copy to a stick.
+- `porttest-readme.txt`: install and test steps, shipped in the artifact.
+
+## Real-time rules
+
+`processReplacing` never allocates, locks, logs or does file I/O. ALSA is opened non-blocking, so a full buffer
+drops an event (counted in the Status parameter) instead of blocking the MPC's audio thread. Parameters are
+atomics, read once per block. The MPC calls `open` twice and nudges parameter 0 at each prepare: both harmless.
+
+## Credits and licences
+
+GPL-3.0-only, like the app. The ALSA-port route, the VST2 layout and the timing rules come from
+[Open MPC](https://github.com/open-mpc/mpc-vst-plugins) (`poc/midiport.c`, `docs/MIDI_TIMING.md`), MIT,
+Copyright (c) 2026 sd88me; the full MIT notice ships in the artifact's read-me. The host contract and folder format
+are from Akai's [MPC Plugin Builder SDK](https://github.com/inmusic-software/mpc-plugin-builder-sdk) (MIT); no SDK
+code is used. Links alsa-lib (LGPL-2.1-or-later), the MPC's own copy.

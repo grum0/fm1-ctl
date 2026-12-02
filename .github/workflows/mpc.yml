@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# GEN-1 MPC plugin (work-order item 10): host tests with gcc and clang (warnings as errors, sanitizers), then the
+# 32-bit ARM build for the MPC Live II in an armhf Debian container under QEMU, which also reruns the tests on ARM.
+# The artifact "gen1-mpc-plugin" holds the "VST2 Plugins" folder ready to copy to a stick, and the read-me.
+# Private test builds: never published as a release.
+name: MPC plugin
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [android]
+    paths:
+      - 'mpc/**'
+      - '.github/workflows/mpc.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mpc-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: ALSA headers
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libasound2-dev
+
+      - name: Host tests (gcc)
+        run: CC=gcc sh mpc/test/run.sh
+
+      - name: Host tests (clang)
+        run: CC=clang sh mpc/test/run.sh
+
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+
+      - name: Build for the Live II (armhf, glibc 2.36) and test on ARM
+        run: docker run --rm --platform linux/arm/v7 -v "$PWD:/w" -w /w arm32v7/gcc:12-bookworm sh mpc/build.sh
+
+      - name: Version
+        id: v
+        run: echo "version=$(cat mpc/VERSION)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gen1-mpc-plugin-${{ steps.v.outputs.version }}
+          path: mpc/out/
+          if-no-files-found: error
+
+  # Each plugin version gets a git tag, mpc-v<version>, once it has built; never moved. Same token rule as
+  # android.yml's tag job.
+  tag:
+    needs: build
+    if: github.ref == 'refs/heads/android'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag the version
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.TAG_TOKEN || github.token }}
+        run: |
+          set -eu
+          t="mpc-v$(cat mpc/VERSION)"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$t" > /dev/null 2>&1; then
+            echo "$t already exists"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$t" -f sha="$GITHUB_SHA" > /dev/null
+            echo "tagged $t at $GITHUB_SHA"
+          fi
+          echo "$t -> $(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$t" --jq .object.sha)" | tee -a "$GITHUB_STEP_SUMMARY"
