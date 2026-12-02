@@ -3172,6 +3172,103 @@ static void test_review_062(void)
     printf("0.6.2: review checks ok\n");
 }
 
+/* 0.6.3: conditions on locked steps, and the macro latch */
+static void cond_set(int lane, int step, int code)
+{
+    int id = F_COND0 + lane * 4 + step / 4, sh = (step % 4) * 6;
+    eng_set(id, (eng_get(id) & ~(63 << sh)) | code << sh, vnow);
+}
+static int cond_code(int a, int b)
+{
+    int c;
+    for (c = GEN_COND_AB; c <= GEN_COND_MAX; c++) {
+        int x, y;
+        if (gen_cond_ab(c, &x, &y) && x == a && y == b)
+            return c;
+    }
+    return -1;
+}
+static int cond_hit(int note, int bar, int step)       /* a note-on of the drums near that step of that bar */
+{
+    int i;
+    for (i = 0; i < nlog; i++) {
+        int64_t pos = (log_[i].t - pf_t0) / pf_per - bar * 384;
+        if (log_[i].n == 3 && log_[i].m[0] == 0x91 && log_[i].m[2] && log_[i].m[1] == note && pos >= step * 24 - 6 &&
+            pos < step * 24 + 18)
+            return 1;
+    }
+    return 0;
+}
+static void test_cond_063(void)
+{
+    int kick, snare, bar, m, x, y, n, c;
+    /* the A:B codes: 1:2 first, 8:8 last, each pair once */
+    for (c = GEN_COND_AB, n = 0; c <= GEN_COND_MAX; c++)
+        n += gen_cond_ab(c, &x, &y) && x >= 1 && x <= y && y >= 2 && y <= 8;
+    CHECK(n == 35 && cond_code(1, 2) == GEN_COND_AB && cond_code(8, 8) == GEN_COND_MAX && !gen_cond_ab(GEN_COND_PRE, &x, &y),
+          "A:B codes: %d", n);
+    for (m = 0; m < 2; m++) {
+        pf_begin(GS_DILLA);
+        kick = eng_get(F_LANE0 + L_KICK), snare = eng_get(F_LANE0 + L_SNARE);
+        eng_set(F_MUTATE, m ? 8 : 0, vnow);
+        eng_set(F_LOCK_ON0 + L_KICK, 1 << 3 | 1 << 7 | 1 << 11, vnow);
+        cond_set(L_KICK, 3, cond_code(1, 2));        /* even bars */
+        cond_set(L_KICK, 7, GEN_COND_PRE);            /* as step 4 */
+        cond_set(L_KICK, 11, GEN_COND_NPRE);          /* not as step 8: odd bars */
+        eng_set(F_LOCK_ON0 + L_SNARE, 1 << 1 | 1 << 13, vnow);
+        cond_set(L_SNARE, 13, cond_code(2, 3));       /* bars 1, 4, 7 ... (the second of every three) */
+        cond_set(L_SNARE, 1, GEN_COND_PRE);           /* as the bar before's step 14 */
+        pf_run(9 * 384);
+        for (bar = 0; bar < 9; bar++) {
+            int even = bar % 2 == 0, s13 = bar % 3 == 1, prev13 = bar > 0 && (bar - 1) % 3 == 1;
+            CHECK(cond_hit(kick, bar, 3) == even && cond_hit(kick, bar, 7) == even && cond_hit(kick, bar, 11) == !even,
+                  "A:B, PRE, !PRE (Mutate %d) bar %d: %d %d %d", m, bar, cond_hit(kick, bar, 3), cond_hit(kick, bar, 7),
+                  cond_hit(kick, bar, 11));
+            CHECK(cond_hit(snare, bar, 13) == s13, "2:3 bar %d", bar);
+            CHECK(bar == 0 || cond_hit(snare, bar, 1) == prev13, "PRE across the bar line, bar %d", bar);
+        }
+    }
+    /* the same from a locate as straight through */
+    {
+        static uint8_t a[4000], b[4000];
+        int na, nb;
+        pf_begin(GS_DILLA);
+        eng_set(F_LOCK_ON0 + L_KICK, 1 << 3 | 1 << 7, vnow);
+        cond_set(L_KICK, 3, cond_code(3, 4));
+        cond_set(L_KICK, 7, GEN_COND_NPRE);
+        pf_run(8 * 384);
+        na = pf_notes(0x91, 6, a, 4000);
+        pf_begin(GS_DILLA);
+        eng_set(F_LOCK_ON0 + L_KICK, 1 << 3 | 1 << 7, vnow);
+        cond_set(L_KICK, 3, cond_code(3, 4));
+        cond_set(L_KICK, 7, GEN_COND_NPRE);
+        pf_pos = 5 * 384;
+        pf_run(3 * 384);
+        nb = pf_notes(0x91, 6, b, 4000);
+        CHECK(na == nb && !memcmp(a, b, (size_t)na), "conditions after a locate");
+    }
+    /* a condition only counts on a step locked on */
+    pf_begin(GS_DILLA);
+    cond_set(L_KICK, 0, cond_code(2, 2));
+    pf_run(384);
+    CHECK(cond_hit(eng_get(F_LANE0 + L_KICK), 0, 0), "a condition on a free step changed it");
+    /* the macro latch: stays where let go; unlatched, back to 0 at the next bar (at once when stopped) */
+    pf_begin(GS_DILLA);
+    eng_set(F_MACRO_LATCH, 1, vnow);
+    eng_set(F_MACRO, 40, vnow);
+    pf_run(384 + 100);
+    eng_set(F_MACRO_LATCH, 0, vnow);
+    CHECK(eng_get(F_MACRO) == 40 && eng_quant_when(vnow) > 0, "unlatched: back to 0 too soon");
+    pf_run(384);
+    CHECK(eng_get(F_MACRO) == 0 && eng_quant_when(vnow) == 0, "unlatched: not back to 0 at the bar");
+    fresh();
+    eng_set(F_MACRO_LATCH, 1, vnow);
+    eng_set(F_MACRO, -30, vnow);
+    eng_set(F_MACRO_LATCH, 0, vnow);
+    CHECK(eng_get(F_MACRO) == 0, "unlatched while stopped");
+    printf("0.6.3: conditions and the macro latch ok\n");
+}
+
 int main(void)
 {
     test_ranges();
@@ -3213,6 +3310,7 @@ int main(void)
     test_perf_060();
     test_presets_061();
     test_review_062();
+    test_cond_063();
     test_panic();
     printf(fails ? "FAILED (%d)\n" : "ok\n", fails);
     free(log_);

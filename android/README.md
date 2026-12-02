@@ -223,6 +223,17 @@ been tried). Version 0.2.0 adds:
   bars forward), a change made since replaces a slot's waiting value, and the Tanzbär's timed sound lands on the
   bar line while following the MPC (its tempo is read from its clock).
 
+**0.6.3** (the last of the performance items):
+
+- **Conditions on locked steps** (after Elektron's): long-press a step locked on (white) in the pattern grid and
+  pick **A:B** (plays on the A-th of every B bars, from the song start; 1:2 to 8:8), **PRE** (plays if the lane's
+  conditional step before it played) or **!PRE** (if it didn't), or None. The PRE chain carries across the bar
+  line. When a condition fails, the step is knocked out for that bar. The cell shows its condition.
+- **The macro knob's latch** (Play → Perform): latched, the knob stays where you let go; unlatched, it goes back to
+  0 at the next bar line (at once when stopped).
+- **Multitouch faders**: nothing to build; each finger moves the slider under it (Compose routes every pointer to
+  its own slider), so two can be moved together. To check on the phone.
+
 **0.5.3** (full Grids controls, density per lane group, Ghosts):
 
 - **Density per lane group** (Drums): kick, snare / clap / rim, and percussion and hats, each on top of Density, in

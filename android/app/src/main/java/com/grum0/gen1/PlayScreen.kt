@@ -164,16 +164,19 @@ private fun Perform(s: Store) {
     }
     Text("Macro", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium)
     ChipGrid(MACRO_TGT, { it == s.vals[F.MACRO_TGT] }, 3) { s.set(F.MACRO_TGT, it) }
+    SwitchRow("Latch (stays where let go; off: back to 0 at the next bar)", s.vals[F.MACRO_LATCH] == 1) { s.set(F.MACRO_LATCH, if (it) 1 else 0) }
     var m by remember { mutableFloatStateOf(0f) }
+    var held by remember { mutableFloatStateOf(0f) }
     Slider(
-        value = m,
+        value = if (held > 0f) m else s.vals[F.MACRO].toFloat(),   // (latched or waiting for the bar: the core's value)
         onValueChange = {
+            held = 1f
             m = it
             if (it.toInt() != s.vals[F.MACRO]) s.set(F.MACRO, it.toInt())
         },
         onValueChangeFinished = {
-            m = 0f
-            s.set(F.MACRO, 0)
+            held = 0f
+            if (s.vals[F.MACRO_LATCH] == 0) s.set(F.MACRO, 0)
         },
         valueRange = -64f..63f,
     )

@@ -33,6 +33,7 @@ typedef struct {
     trk_t trk[NTRACKS];
     int8_t tanz_ofs[TANZ_NOFS];          /* 0.4.1: the player's offsets on the style's Tanzbär sound */
     uint8_t quant;                       /* 0.6.0: changes happen now, at the next bar, at the next 4 bars */
+    uint8_t macro_latch;                 /* 0.6.3: the macro knob stays where let go */
 } ecfg_t;
 
 static struct {
@@ -55,8 +56,8 @@ static struct {
     uint8_t arp_note, arp_left;
     uint32_t rnd;
     uint8_t pend_mask;                   /* 0.6.0: changes waiting for their bar line (PEND_ID), their values, the bar */
-    int32_t pend_val[5];
-    uint32_t pend_at[5];                 /* (0.6.2 review: each its own bar line: Drop's let-go and a change
+    int32_t pend_val[6];
+    uint32_t pend_at[6];                 /* (0.6.2 review: each its own bar line: Drop's let-go and a change
                                           * at the next 4 bars no longer move each other) */
     uint8_t pend_many, pm_has[F_COUNT];  /* 0.6.1: a preset's settings waiting for their bar line */
     int32_t pm_val[F_COUNT];
@@ -151,12 +152,15 @@ void eng_range(int id, int *lo, int *hi)
         case F_PART_MUTE: case F_PART_SOLO: case F_PLOCK: h = 127; break;
         case F_HOLD_FILL: case F_DROP: h = 1; break;
         case F_MACRO_TGT: case F_QUANT: h = 2; break;
+        case F_MACRO_LATCH: h = 1; break;
         case F_MACRO: l = -64, h = 63; break;
         default:
             if (id >= F_LOCK_ON0 && id < F_LOCK_LAST + 1)
                 h = 65535;
             else if (id >= F_PLOCK_SEED0 && id < F_PLOCK_LAST + 1)
                 h = 65535;
+            else if (id >= F_COND0 && id < F_COND_LAST + 1)
+                h = 16777215;
             else if (id >= F_G_ROT0 && id < F_G_ROT0 + 3)
                 h = 31;
             else
@@ -266,8 +270,11 @@ int eng_get(int id)
         case F_PLOCK: return E.g.plock;
         case F_MACRO_TGT: return E.g.macro_tgt;
         case F_MACRO: return E.g.macro;
+        case F_MACRO_LATCH: return E.c.macro_latch;
         case F_QUANT: return E.c.quant;
         default:
+            if (id >= F_COND0 && id < F_COND_LAST + 1)
+                return (int)E.g.cond[(id - F_COND0) / 4][(id - F_COND0) % 4];
             if (id >= F_PLOCK_SEED0 && id < F_PLOCK_EP0)
                 return E.g.plock_seed[id - F_PLOCK_SEED0];
             if (id >= F_PLOCK_EP0 && id < F_PLOCK_LAST + 1)
@@ -1162,7 +1169,7 @@ static void locks_profile(void);
 /* 0.6.0: quantised changes. While playing with Changes happen at the next bar or the next 4, a change of style,
  * key or seed waits (and letting go of Drop always waits for the next bar); it is made in the last beat of the bar
  * before its bar line, the bar playing left as it was made, so the next bar is made with it. */
-static const int PEND_ID[5] = {F_STYLE, F_ROOT, F_MINOR, F_SEED, F_DROP};
+static const int PEND_ID[6] = {F_STYLE, F_ROOT, F_MINOR, F_SEED, F_DROP, F_MACRO};   /* (F_MACRO: back to 0 after the latch) */
 static int quant_due(uint32_t at)                /* (stopped: at once; playing: in the last beat before the line) */
 {
     uint32_t bar = gen_song_bar();
@@ -1172,13 +1179,13 @@ static void quant_apply(void)
 {
     int k, keep, b = E.pend_many && quant_due(E.pm_bar);
     uint8_t a = 0;
-    for (k = 0; k < 5; k++)
+    for (k = 0; k < 6; k++)
         if ((E.pend_mask >> k & 1u) && quant_due(E.pend_at[k]))
             a |= (uint8_t)(1u << k);
     if (!a && !b)
         return;
     keep = gen_current_good();
-    for (k = 0; k < 5; k++)
+    for (k = 0; k < 6; k++)
         if (a >> k & 1u)
             set_one(PEND_ID[k], E.pend_val[k], E.now);
     E.pend_mask &= (uint8_t)~a;
@@ -1201,6 +1208,11 @@ static void service(void)
 void eng_set(int id, int v, int64_t now)
 {
     int k;
+    if (id == F_MACRO_LATCH && !v && E.running && E.g.macro) {   /* (0.6.3: unlatched: back to 0 at the next bar) */
+        E.pend_mask |= 1u << 5;
+        E.pend_val[5] = 0;
+        E.pend_at[5] = gen_song_bar() + 1u;
+    }
     for (k = 0; k < 5 && E.running; k++)
         if (id == PEND_ID[k] && (k == 4 ? !v && E.g.drop : E.c.quant != 0)) {
             uint32_t bar = gen_song_bar();
@@ -1210,7 +1222,7 @@ void eng_set(int id, int v, int64_t now)
             return;
         }
     if (id >= 0 && id < F_COUNT) {
-        for (k = 0; k < 5; k++)
+        for (k = 0; k < 6; k++)
             if (id == PEND_ID[k])
                 E.pend_mask &= (uint8_t)~(1u << k);      /* (a change made now replaces one waiting) */
         E.pm_has[id] = 0;                        /* (0.6.2 review: and a slot's waiting value for it) */
@@ -1270,7 +1282,7 @@ int64_t eng_quant_when(int64_t now)
     {                                            /* (the first of the waiting bar lines) */
         int k;
         uint32_t first = E.pend_many ? E.pm_bar : 0xFFFFFFFFu;
-        for (k = 0; k < 5; k++)
+        for (k = 0; k < 6; k++)
             if ((E.pend_mask >> k & 1u) && E.pend_at[k] < first)
                 first = E.pend_at[k];
         end = first * (uint32_t)GEN_BAR;
@@ -1373,9 +1385,16 @@ static void set_one(int id, int v, int64_t now)
         }
         case F_MACRO_TGT: E.g.macro_tgt = (uint8_t)v; break;
         case F_MACRO: E.g.macro = (int8_t)v; break;
+        case F_MACRO_LATCH:
+            E.c.macro_latch = (uint8_t)v;
+            if (!v && !E.running)
+                E.g.macro = 0;                   /* (stopped: back to 0 at once) */
+            break;
         case F_QUANT: E.c.quant = (uint8_t)v; break;
         default:
-            if (id >= F_PLOCK_SEED0 && id < F_PLOCK_EP0)
+            if (id >= F_COND0 && id < F_COND_LAST + 1)
+                E.g.cond[(id - F_COND0) / 4][(id - F_COND0) % 4] = (uint32_t)v & 0xFFFFFFu;
+            else if (id >= F_PLOCK_SEED0 && id < F_PLOCK_EP0)
                 E.g.plock_seed[id - F_PLOCK_SEED0] = (uint16_t)v;
             else if (id >= F_PLOCK_EP0 && id < F_PLOCK_LAST + 1)
                 E.g.plock_ep[id - F_PLOCK_EP0] = (uint16_t)v;

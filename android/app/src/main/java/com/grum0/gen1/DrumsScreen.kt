@@ -4,7 +4,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -167,8 +169,9 @@ private fun PatternGrid(s: Store) {
     LaunchedEffect(Unit) {
         while (true) withFrameNanos { head = Native.nPlayStep() }
     }
+    var condEdit by remember { mutableIntStateOf(-1) }
     val lanes = (0 until F.NLANES).filter { it < F.L_SIM1 || s.vals[F.DSET] != 0 }
-    Text("Tap a step: locked on (white), knocked out (red), back. In every drum mode; Mutate and new seeds keep them. Tap a lane's name: muted (M), soloed (S), back.", style = MaterialTheme.typography.bodySmall)
+    Text("Tap a step: locked on (white), knocked out (red), back; long-press a locked step for a condition. In every drum mode; Mutate and new seeds keep them. Tap a lane's name: muted (M), soloed (S), back.", style = MaterialTheme.typography.bodySmall)
     for (l in lanes) {
         val bits = s.lanes[l]
         val on = s.vals[F.LOCK_ON0 + l]
@@ -198,13 +201,38 @@ private fun PatternGrid(s: Store) {
                     Modifier.weight(1f).height(22.dp).padding(1.dp)
                         .background(c, RoundedCornerShape(3.dp))
                         .border(1.5.dp, frame, RoundedCornerShape(3.dp))
-                        .clickable { s.cycleLock(l, i) },
-                )
+                        .pointerInput(l, i) {
+                            detectTapGestures(
+                                onTap = { s.cycleLock(l, i) },
+                                onLongPress = { if (s.vals[F.LOCK_ON0 + l] shr i and 1 == 1) condEdit = l * 16 + i },   // (0.6.3: a locked step's condition; read now, not when drawn)
+                            )
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val cd = s.condOf(l, i)
+                    if (lockOn && cd != 0) Text(COND_LABELS[cd], fontSize = 7.sp, color = Color.White, maxLines = 1)
+                }
             }
         }
     }
+    if (condEdit >= 0) {                                    // 0.6.3: long-press on a locked step
+        val l = condEdit / 16
+        val i = condEdit % 16
+        Pick("Condition: ${s.laneNames[l]}, step ${i + 1}", COND_LABELS[s.condOf(l, i)], COND_LABELS) {
+            s.setCond(l, i, it)
+            condEdit = -1
+        }
+        Text(
+            "A:B plays on the A-th of every B bars; PRE if the lane's conditional step before it played, !PRE if it " +
+                "didn't. When the condition fails, the step is knocked out for that bar.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
     SmallButton("Clear all locks") { s.clearLocks() }
 }
+
+/** 0.6.3: the conditions' names, in the core's order (gen.h GEN_COND_*: none, PRE, !PRE, then 1:2 2:2 1:3 … 8:8). */
+val COND_LABELS: List<String> = listOf("None", "PRE", "!PRE") + (2..8).flatMap { b -> (1..b).map { a -> "$a:$b" } }
 
 /** 0.5.8: Grids' map as an XY pad: one finger moves Map X (across) and Y (up); a second finger sets Chaos by its
  *  height. Values go through the usual settings, only when they change. */

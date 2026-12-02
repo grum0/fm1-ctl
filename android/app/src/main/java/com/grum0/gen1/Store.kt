@@ -448,13 +448,24 @@ class Store(ctx: Context) {
             on and b != 0 -> {
                 set(F.LOCK_ON0 + lane, on and b.inv())
                 set(F.LOCK_OFF0 + lane, off or b)
+                if (condOf(lane, step) != 0) setCond(lane, step, 0)   // (0.6.3: a condition only on a step locked on)
             }
             off and b != 0 -> set(F.LOCK_OFF0 + lane, off and b.inv())
             else -> set(F.LOCK_ON0 + lane, on or b)
         }
     }
 
+    /** 0.6.3: a locked step's condition (0 none, F.COND_PRE, F.COND_NPRE, F.COND_AB.. F.COND_MAX: A:B). */
+    fun condOf(lane: Int, step: Int) = vals[F.COND0 + lane * 4 + step / 4] shr (step % 4 * 6) and 63
+
+    fun setCond(lane: Int, step: Int, code: Int) {
+        val id = F.COND0 + lane * 4 + step / 4
+        val sh = step % 4 * 6
+        set(id, (vals[id] and (63 shl sh).inv()) or (code.coerceIn(0, F.COND_MAX) shl sh))
+    }
+
     fun clearLocks() = (0 until F.NLANES).forEach {
+        for (q in 0 until 4) if (vals[F.COND0 + it * 4 + q] != 0) set(F.COND0 + it * 4 + q, 0)
         if (vals[F.LOCK_ON0 + it] != 0) set(F.LOCK_ON0 + it, 0)
         if (vals[F.LOCK_OFF0 + it] != 0) set(F.LOCK_OFF0 + it, 0)
     }

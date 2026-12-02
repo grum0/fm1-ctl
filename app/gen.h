@@ -134,7 +134,14 @@ typedef struct {
     uint16_t plock_ep[GEN_NPARTS];       /* and its Mutate epoch */
     uint8_t macro_tgt;                   /* the macro knob's target: 0 velocity, 1 gate, 2 filter */
     int8_t macro;                        /* -64..63; 0: nothing */
+    /* 0.6.3: conditions on locked-on steps, per lane 4 x 4 steps of 6 bits (step s: cond[l][s / 4] >> (s % 4 * 6)) */
+    uint32_t cond[GEN_NLANES][4];
 } gen_cfg_t;
+/* a step's condition: 0 none, PRE (plays if the lane's conditional step before it played), !PRE (if it didn't), or
+ * A:B (plays on the A-th of every B bars, counted from the song start; B 2..8): GEN_COND_AB + the pairs in order
+ * 1:2 2:2 1:3 2:3 3:3 ... 8:8 */
+enum { GEN_COND_NONE, GEN_COND_PRE, GEN_COND_NPRE, GEN_COND_AB, GEN_COND_MAX = GEN_COND_AB + 34 };
+int gen_cond_ab(int code, int *a, int *b);   /* the A and B of an A:B code (1), or 0 */
 
 typedef void (*gen_out_t)(uint32_t status, uint32_t d1, uint32_t d2);
 

@@ -77,6 +77,9 @@ enum {
     F_PLOCK_SEED0,                       /*        a locked part's seed (GEN_NPARTS, 0..65535) */
     F_PLOCK_EP0 = F_PLOCK_SEED0 + GEN_NPARTS,   /* and its Mutate epoch (0..65535) */
     F_PLOCK_LAST = F_PLOCK_EP0 + GEN_NPARTS - 1,
+    F_MACRO_LATCH,                       /* 0.6.3: the macro knob stays where let go (off: back to 0 at the next bar) */
+    F_COND0,                             /*        conditions on locked steps: per drum lane 4 settings of 4 steps, */
+    F_COND_LAST = F_COND0 + GEN_NLANES * 4 - 1,   /* 6 bits each (GEN_COND_*: 0 none, PRE, !PRE, A:B), 0..16777215 */
     F_COUNT
 };
 enum { PF_ON, PF_CHAN, PF_DEV, PF_VAR, PF_DENS, PF_FLAIR, PF_MODE, PF_OCT };

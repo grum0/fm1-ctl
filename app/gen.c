@@ -2475,6 +2475,45 @@ static int lane_step_of(int l, int pos)
     }
     return best;
 }
+/* Conditions on locked-on steps (0.6.3, after Elektron's): A:B plays on the A-th of every B bars from the song
+ * start; PRE plays if the lane's conditional step before it played this time, !PRE if it didn't, looked for back
+ * through the bar and earlier bars (at most 256 sixteenths; none, or only PRE / !PRE all the way: taken as played).
+ * A locked step whose condition fails is knocked out for that bar. Locks are the same in every bar, so this stays a
+ * pure function of seed, bar and locks. */
+int gen_cond_ab(int code, int *a, int *b)
+{
+    int k = code - GEN_COND_AB, n;
+    for (n = 2; n <= 8 && k >= 0; k -= n, n++)
+        if (k < n) {
+            *a = k + 1, *b = n;
+            return 1;
+        }
+    return 0;
+}
+static int cond_of(int l, int s)
+{
+    int c = (int)(g.c->cond[l][s >> 2] >> ((s & 3) * 6) & 63u);
+    return c <= GEN_COND_MAX && (g.c->lock_on[l] >> s & 1u) && !(g.c->lock_off[l] >> s & 1u) ? c : 0;
+}
+static int cond_true(int l, uint32_t bar, int s)
+{
+    int neg = 0, n = 0, c = cond_of(l, s), a, b;
+    while (c && n < 256) {
+        if (gen_cond_ab(c, &a, &b))
+            return ((int)(bar % (uint32_t)b) == a - 1) ^ neg;
+        neg ^= c == GEN_COND_NPRE;
+        do {                                             /* (the lane's conditional step before this one) */
+            if (s > 0)
+                s--;
+            else if (bar > 0)
+                bar--, s = 15;
+            else
+                return 1 ^ neg;
+            c = cond_of(l, s);
+        } while (!c && ++n < 256);
+    }
+    return 1 ^ neg;
+}
 static void step_locks(void)
 {
     gev_t *e = &wb->ev[GEV_OFF[GP_DRUMS]];
@@ -2485,6 +2524,11 @@ static void step_locks(void)
         if (!(on | off) || !lane_sent(l))
             continue;
         on &= (uint16_t)~off;
+        for (i = 0; i < 16; i++)                         /* (0.6.3: a failed condition knocks the step out) */
+            if (cond_of(l, i) && !cond_true(l, bb, i)) {
+                on &= (uint16_t)~(1u << i);
+                off |= (uint16_t)(1u << i);
+            }
         n = wb->n[GP_DRUMS];
         for (i = k = 0; i < n; i++) {
             int mine = e[i].kind == EV_NOTE && e[i].a == lnote(l) && e[i].ch == lane_ch(l);
