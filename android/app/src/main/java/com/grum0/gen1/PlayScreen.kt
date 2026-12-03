@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
@@ -60,7 +61,11 @@ fun PlayScreen(s: Store) {
                 LedButton("Major", s.vals[F.MINOR] == 0, Modifier.weight(1f)) { s.set(F.MINOR, 0) }
             }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text("Seed", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Row(Modifier.weight(1f), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("Seed", style = MaterialTheme.typography.bodyMedium)
+                    // 0.7.3: the GRUMO sticker, stuck a little crooked beside the seed (Grumo: visible on opening the app)
+                    if (!LocalPlain.current) GrumoSticker(Modifier.padding(start = 14.dp).rotate(-9f))
+                }
                 Stepper("${s.vals[F.SEED]}", { s.set(F.SEED, s.vals[F.SEED] - 1) }, { s.set(F.SEED, s.vals[F.SEED] + 1) })
                 SmallButton("New") { s.newSeed() }
             }

@@ -252,7 +252,10 @@ been tried). Version 0.2.0 adds:
   sideways first for fine steps; **double-tap for the default**. While you turn one, its value shows above it.
   The knob's teeth turn with it; the light stays put.
 - **Faders** for every other slider: tap or drag anywhere on it, double-tap for the default.
-- **The GRUMO sticker**, a little crooked, under the Chords' Density knob (Parts).
+- **The GRUMO sticker**, a little crooked, under the Chords' Density knob (Parts; from 0.7.3 beside the seed on Play).
+
+**0.7.3**: the GRUMO sticker moved to the Play page, beside the seed (under the Chords' Density knob the knob
+hid it on a phone in portrait).
 
 **0.7.2** (the new look on every page):
 

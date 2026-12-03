@@ -33,10 +33,9 @@ fun PartCard(s: Store, p: Int) {
         Pick("Mode", modes.getOrElse(s.vals[F.part(p, F.PF_MODE)]) { "?" }, modes) { s.set(F.part(p, F.PF_MODE), it) }
         if (p == F.GP_BASS) Pick("With the kick", COUPLES.getOrElse(s.vals[F.COUPLE]) { "?" }, COUPLES) { s.set(F.COUPLE, it) }
         if (p == F.GP_CHORD) Pick("Voicing", VOICINGS.getOrElse(s.vals[F.VOICE]) { "?" }, VOICINGS) { s.set(F.VOICE, it) }
-        // 0.7.1: the GRUMO sticker sits under the Chords' Density knob, as on mock-up V4
         KnobRow(
             s,
-            KnobSpec("Density", F.part(p, F.PF_DENS), sticker = p == F.GP_CHORD),
+            KnobSpec("Density", F.part(p, F.PF_DENS)),
             KnobSpec(if (p == F.GP_RAND) "Chance" else "Flair", F.part(p, F.PF_FLAIR)),
         )
         if (p == F.GP_RAND) {
