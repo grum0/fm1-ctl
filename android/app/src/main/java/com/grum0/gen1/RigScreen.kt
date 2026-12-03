@@ -52,7 +52,7 @@ fun RigScreen(s: Store) {
                     )
                 }
             }
-            Text(hub.sendStatus, style = MaterialTheme.typography.bodySmall, color = Mint)
+            Text(hub.sendStatus, style = MaterialTheme.typography.bodySmall, color = valueColor())
 
             val recvDevs = hub.devices.filter { it.outputPortCount > 0 }
             val recvInfo = recvDevs.firstOrNull { hub.nameOf(it) == hub.recvName }
@@ -70,7 +70,7 @@ fun RigScreen(s: Store) {
                     )
                 }
             }
-            Text(hub.recvStatus, style = MaterialTheme.typography.bodySmall, color = Mint)
+            Text(hub.recvStatus, style = MaterialTheme.typography.bodySmall, color = valueColor())
             SmallButton("Scan again") {
                 hub.refresh()
                 hub.autoConnect()
@@ -135,6 +135,14 @@ fun RigScreen(s: Store) {
             Text(
                 "Leaves out of the style picker the styles built on sampled breaks or a live kit, which the Tanzbär " +
                     "Lite's kit can't play convincingly. The style playing stays as it is.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            SwitchRow("Plain look (no hardware panels, knobs or LEDs)", s.plainLook) {
+                s.plainLook = it
+                s.touch()
+            }
+            Text(
+                "The same controls as flat cards, chips and sliders: for a dim room, a small screen or a slow phone.",
                 style = MaterialTheme.typography.bodySmall,
             )
             SwitchRow("Show JV-1010 part suggestions", s.jvHints) {
@@ -264,7 +272,7 @@ private fun ExportMidi(s: Store) {
     ChipGrid(listOf("4", "8", "16"), { listOf(4, 8, 16)[it] == s.exportBars }, 3) { s.exportBars = listOf(4, 8, 16)[it] }
     Text("From", style = MaterialTheme.typography.bodyMedium)
     ChipGrid(listOf("Bar 1", "The bar the song is at"), { (it == 0) == s.exportFromTop }, 2) { s.exportFromTop = it == 0 }
-    Button(onClick = {
+    CapButton("Export .mid…", enabled = !s.running) {
         val bytes = s.exportMidi()
         if (bytes == null) {
             s.exportNote = if (s.running) "Stop first: the export renders while stopped." else "The bars didn't fit; try fewer."
@@ -272,7 +280,7 @@ private fun ExportMidi(s: Store) {
             pending = bytes
             save.launch(s.exportFileName())
         }
-    }, enabled = !s.running) { Text("Export .mid…") }
+    }
     if (s.exportNote.isNotEmpty()) Text(s.exportNote, style = MaterialTheme.typography.bodySmall)
 }
 
@@ -296,10 +304,10 @@ private fun PresetSlots(s: Store) {
     )
     OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
     ChipGrid(PRESET_KINDS, { PRESET_KINDS[it] == kind }, 3) { kind = PRESET_KINDS[it] }
-    Button(onClick = {
+    CapButton(if (s.presets.exists(name)) "Save over \"$name\"" else "Save as", enabled = name.isNotBlank()) {
         done(s.presets.save(name, kind))
         name = ""
-    }, enabled = name.isNotBlank()) { Text(if (s.presets.exists(name)) "Save over \"$name\"" else "Save as") }
+    }
     for (p in list) {
         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("${p.name}  (${p.kind})", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)

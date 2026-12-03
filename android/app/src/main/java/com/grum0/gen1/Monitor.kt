@@ -130,7 +130,7 @@ fun MidiMonitor(s: Store) {
         SmallButton("Clear", Modifier.padding(start = 6.dp)) { lines.clear() }
     }
     SwitchRow("Hide clock ticks", hideClock) { hideClock = it }
-    if (clockText.isNotEmpty()) Text(clockText, style = MaterialTheme.typography.bodySmall, color = Mint)
+    if (clockText.isNotEmpty()) Text(clockText, style = MaterialTheme.typography.bodySmall, color = valueColor())
     if (lost > 0) Text("$lost messages came too fast to show", style = MaterialTheme.typography.bodySmall)
     Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
         // newest first; times in seconds from the first message shown (out: when it sounds, in: when it arrived)

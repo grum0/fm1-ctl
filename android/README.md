@@ -254,6 +254,20 @@ been tried). Version 0.2.0 adds:
 - **Faders** for every other slider: tap or drag anywhere on it, double-tap for the default.
 - **The GRUMO sticker**, a little crooked, under the Chords' Density knob (Parts).
 
+**0.7.2** (the new look on every page):
+
+- **Rig → Plain look**: the same controls as flat cards, chips and sliders, without the hardware finish (for a
+  dim room, a small screen or a slow phone).
+- **Pattern grid** as V4's step pads: silicone pads that light from the middle in the drums' orange (white-hot
+  under the playhead), a running white light above the grid, a white frame on a locked step, dark red with a red
+  frame on a knocked-out one, a muted lane dimmed (its name red; a soloed lane's yellow). The Grids XY pad and the
+  lane strips match.
+- **The macro** (Play → Perform) is a knob now, springing back to 0 when let go unless latched.
+- The style picker, the touch keyboard (keys light in the panel's colour), Rig's buttons and the remaining
+  headings in the new look.
+- **Touch sizes**: every LED button and cap is 48 dp to touch, faders 44 dp tall. **Contrast**: every text colour
+  on its background is 5.7:1 or better (body text 12.7:1).
+
 **0.5.3** (full Grids controls, density per lane group, Ghosts):
 
 - **Density per lane group** (Drums): kick, snare / clap / rim, and percussion and hats, each on top of Density, in

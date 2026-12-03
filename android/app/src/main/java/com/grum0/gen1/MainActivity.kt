@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
         ) {
             askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        setContent { Gen1Theme { Gen1Root(store) } }
+        setContent { Gen1Theme { CompositionLocalProvider(LocalPlain provides store.plainLook) { Gen1Root(store) } } }
     }
 
     override fun onStart() {

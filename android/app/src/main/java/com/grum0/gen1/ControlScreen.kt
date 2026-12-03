@@ -67,7 +67,7 @@ fun ControlScreen(s: Store) {
                 style = MaterialTheme.typography.bodySmall,
             )
             for (voice in TANZ) {
-                Text(voice.name, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall, color = Mint)
+                Text(voice.name, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall, color = valueColor())
                 for ((label, cc) in voice.knobs) {
                     val ofs = s.tanzOffset(cc)
                     ValueSlider(
@@ -92,7 +92,7 @@ fun ControlScreen(s: Store) {
             )
             Pick("Play", instNames[s.seqTarget], instNames) { s.chooseSeqTarget(it) }
             for (t in 0 until F.NTRACKS) {
-                Text("Track ${t + 1}", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall, color = Mint)
+                Text("Track ${t + 1}", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall, color = valueColor())
                 SwitchRow("Playing", s.vals[F.trk(t, F.TF_MUTE)] == 0) { s.set(F.trk(t, F.TF_MUTE), if (it) 0 else 1) }
                 StepRow(s, "Steps", F.trk(t, F.TF_STEPS))
                 StepRow(s, "Hits", F.trk(t, F.TF_HITS))
@@ -124,7 +124,7 @@ private fun InstrumentPage(s: Store, instNames: List<String>) {
         for ((label, cc) in COMMON_CC) ValueSlider("$label  (CC $cc)", s.ccValue(t, cc), { s.setCc(t, cc, it) })
     } else {
         for ((sec, items) in prof.ccs.groupBy { it.section }) {
-            if (sec.isNotEmpty()) Text(sec, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall, color = Mint)
+            if (sec.isNotEmpty()) Text(sec, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall, color = valueColor())
             for (c in items) when (c.kind) {
                 F.PK_PC -> Pick(c.name, c.options.getOrElse(s.pcValue(t)) { "${s.pcValue(t)}" }, c.options) { s.setPc(t, it) }
                 F.PK_TEMPO -> SwitchRow("${c.name} (${s.vals[F.TEMPO]} BPM)", s.tempoFollows(t)) { s.setTempoFollows(t, it) }

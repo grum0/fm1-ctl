@@ -148,7 +148,7 @@ fun StepRow(
 @Composable
 fun Stepper(text: String, onMinus: () -> Unit, onPlus: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        CapButton("−", Modifier.width(46.dp), minHeight = 36.dp, onClick = onMinus)
+        CapButton("−", Modifier.width(48.dp), onClick = onMinus)
         Text(
             text,
             Modifier.width(64.dp),
@@ -156,7 +156,7 @@ fun Stepper(text: String, onMinus: () -> Unit, onPlus: () -> Unit) {
             style = MaterialTheme.typography.bodyMedium,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
-        CapButton("+", Modifier.width(46.dp), minHeight = 36.dp, onClick = onPlus)
+        CapButton("+", Modifier.width(48.dp), onClick = onPlus)
     }
 }
 

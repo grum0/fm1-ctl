@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -145,11 +146,13 @@ fun Knob(
     text: String,
     modifier: Modifier = Modifier,
     sticker: Boolean = false,
+    onRelease: (() -> Unit)? = null,
     onChange: (Int) -> Unit,
 ) {
     val accent = LocalAccent.current
     val current by rememberUpdatedState(value)
     val change by rememberUpdatedState(onChange)
+    val release by rememberUpdatedState(onRelease)
     var touched by remember { mutableStateOf(false) }
     var acc by remember { mutableFloatStateOf(0f) }
     var sideways by remember { mutableFloatStateOf(0f) }
@@ -167,8 +170,14 @@ fun Knob(
                             acc = current.toFloat()
                             sideways = 0f
                         },
-                        onDragEnd = { touched = false },
-                        onDragCancel = { touched = false },
+                        onDragEnd = {
+                            touched = false
+                            release?.invoke()
+                        },
+                        onDragCancel = {
+                            touched = false
+                            release?.invoke()
+                        },
                     ) { ch, d ->
                         ch.consume()
                         sideways += d.x
@@ -204,6 +213,10 @@ class KnobSpec(val label: String, val id: Int, val fmt: (Int) -> String = { it.t
 /** Knobs side by side, `perRow` to a line, each on a setting of the engine. */
 @Composable
 fun KnobRow(s: Store, vararg knobs: KnobSpec, perRow: Int = 3) {
+    if (LocalPlain.current) {                       // the plain look: one slider row each, as before 0.7.1
+        for (k in knobs) SliderRow(s, k.label, k.id, k.fmt)
+        return
+    }
     knobs.toList().chunked(perRow).forEach { row ->
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
             row.forEach { k ->
@@ -229,6 +242,16 @@ fun KnobRow(s: Store, vararg knobs: KnobSpec, perRow: Int = 3) {
 fun Fader(value: Int, lo: Int, hi: Int, default: Int?, modifier: Modifier = Modifier, onChange: (Int) -> Unit) {
     val accent = LocalAccent.current
     val change by rememberUpdatedState(onChange)
+    if (LocalPlain.current) {
+        Slider(
+            value = value.toFloat().coerceIn(lo.toFloat(), hi.toFloat()),
+            onValueChange = { val v = it.roundToInt(); if (v != value) change(v) },
+            valueRange = lo.toFloat()..hi.toFloat(),
+            colors = accentSlider(),
+            modifier = modifier.fillMaxWidth(),
+        )
+        return
+    }
     val span = (hi - lo).coerceAtLeast(1)
     val capW = with(LocalDensity.current) { 16.dp.toPx() }
     fun at(x: Float, w: Float): Int {
@@ -238,7 +261,7 @@ fun Fader(value: Int, lo: Int, hi: Int, default: Int?, modifier: Modifier = Modi
     Box(
         modifier
             .fillMaxWidth()
-            .height(36.dp)
+            .height(44.dp)
             .pointerInput(lo, hi) {
                 detectHorizontalDragGestures(onDragStart = { change(at(it.x, size.width.toFloat())) }) { ch, _ ->
                     ch.consume()
@@ -291,4 +314,28 @@ fun Fader(value: Int, lo: Int, hi: Int, default: Int?, modifier: Modifier = Modi
                 drawRoundRect(Color(0xFF040405), Offset(x - capW / 2, top), Size(capW, ch), CornerRadius(3.dp.toPx()), style = Stroke(1.dp.toPx()))
             },
     )
+}
+
+/** 0.7.2: the macro (Play → Perform) as a knob, −64…63 with 0 in the middle: springs back to 0 when let go unless
+ *  latched (the core's latch decides; this only sets 0 on release when unlatched). */
+@Composable
+fun MacroKnob(s: Store, modifier: Modifier = Modifier) {
+    val v = s.vals[F.MACRO]
+    if (LocalPlain.current) {
+        Slider(
+            value = v.toFloat(),
+            onValueChange = { if (it.roundToInt() != s.vals[F.MACRO]) s.set(F.MACRO, it.roundToInt()) },
+            onValueChangeFinished = { if (s.vals[F.MACRO_LATCH] == 0) s.set(F.MACRO, 0) },
+            valueRange = -64f..63f,
+            colors = accentSlider(),
+            modifier = modifier.fillMaxWidth(),
+        )
+        return
+    }
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+        Knob(
+            "Macro", v, -64, 63, 0, if (v == 0) "0" else if (v > 0) "+$v" else "$v",
+            onRelease = { if (s.vals[F.MACRO_LATCH] == 0) s.set(F.MACRO, 0) },
+        ) { s.set(F.MACRO, it) }
+    }
 }

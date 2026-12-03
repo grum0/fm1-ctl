@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /** The style, chosen in two steps: its family (HIP, FNK, ...), then the style, each with the tempos it sits at and
  *  the artists or scene it comes from. With "Hide styles that don't suit the Tanzbär" on, those are left out (the
@@ -35,20 +36,16 @@ fun StylePicker(s: Store) {
     val cur = s.vals[F.STYLE].coerceIn(0, s.styleNames.size - 1)
     var open by remember { mutableStateOf(false) }
     var cat by remember { mutableIntStateOf(s.styleCat[cur]) }
-    OutlinedButton(
-        onClick = {
-            cat = s.styleCat[cur]
-            open = true
-        },
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text("${s.catCodes[s.styleCat[cur]]} · ${s.styleNames[cur]} · ${s.styleLo[cur]}–${s.styleHi[cur]} BPM", maxLines = 1)
+    CapButton("${s.catCodes[s.styleCat[cur]]} · ${s.styleNames[cur]} · ${s.styleLo[cur]}–${s.styleHi[cur]} BPM  ▾", Modifier.fillMaxWidth()) {
+        cat = s.styleCat[cur]
+        open = true
     }
     if (!open) return
     AlertDialog(
         onDismissRequest = { open = false },
-        confirmButton = { TextButton(onClick = { open = false }) { Text("Close") } },
-        title = { Text("Style") },
+        confirmButton = { CapButton("Close") { open = false } },
+        title = { Text("STYLE", style = StripLabel, color = DevTop) },
+        containerColor = Color(0xFF1D1F22),
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 // a family with no style left to show is left out too
@@ -60,7 +57,7 @@ fun StylePicker(s: Store) {
                     s.catNames[cat],
                     Modifier.padding(top = 10.dp, bottom = 4.dp),
                     style = MaterialTheme.typography.titleSmall,
-                    color = Accent,
+                    color = DevTop,
                 )
                 val shown = s.styleNames.indices.filter { s.styleCat[it] == cat && (it == cur || !s.hideNonTanz || s.styleTanz[it]) }
                 for (i in shown) {
@@ -70,7 +67,7 @@ fun StylePicker(s: Store) {
                             Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 2.dp)
-                                .background(if (here) Color(0xFF2A2A31) else Color.Transparent, RoundedCornerShape(8.dp))
+                                .background(if (here) Color(0xFF2B2D31) else Color.Transparent, RoundedCornerShape(8.dp))
                                 .clickable {
                                     s.set(F.STYLE, i)
                                     open = false
@@ -85,7 +82,7 @@ fun StylePicker(s: Store) {
                                     fontWeight = if (here) FontWeight.Bold else FontWeight.Normal,
                                 )
                                 if (s.styleRef[i].isNotEmpty()) {
-                                    Text(s.styleRef[i], style = MaterialTheme.typography.bodySmall, color = Color(0xFF9A9AA6))
+                                    Text(s.styleRef[i], style = MaterialTheme.typography.bodySmall, color = LabelGrey)
                                 }
                             }
                             val jv = JvData.CHORDS.getOrElse(i) { 0 }
@@ -94,10 +91,10 @@ fun StylePicker(s: Store) {
                                     "JV $jv",
                                     Modifier.padding(end = 8.dp),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF9A9AA6),
+                                    color = LabelGrey,
                                 )
                             }
-                            Text("${s.styleLo[i]}–${s.styleHi[i]}", style = MaterialTheme.typography.bodyMedium, color = Mint)
+                            Text("${s.styleLo[i]}–${s.styleHi[i]}", style = LcdText, fontSize = 14.sp)
                         }
                     }
                 }

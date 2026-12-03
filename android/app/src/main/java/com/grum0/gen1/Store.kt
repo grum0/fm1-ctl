@@ -89,6 +89,7 @@ class Store(ctx: Context) {
     val styleRef: List<String>                  // the artists or scene it comes from
     var hideNonTanz by mutableStateOf(false)    // the style picker leaves out the styles that don't suit the Tanzbär
     var jvHints by mutableStateOf(true)         // show the JV-1010 part suggestions (Play, style picker; 0.3.7)
+    var plainLook by mutableStateOf(false)      // 0.7.2: the plain look instead of the hardware finish (Rig)
     var tanzStyle by mutableStateOf(true)       // the Tanzbär's sound follows the style and the key (0.3.2)
     var bellMode by mutableStateOf(BELL_STYLE)  // the cowbell's pitch: the style's, fixed in the key, or a line
     var styleTempo by mutableStateOf(false)     // picking a style moves the tempo into its range
@@ -589,6 +590,7 @@ class Store(ctx: Context) {
             .putBoolean("keepAwake", keepAwake)
             .putBoolean("hideNonTanz", hideNonTanz)
             .putBoolean("jvHints", jvHints)
+            .putBoolean("plainLook", plainLook)
             .putBoolean("tanzStyle", tanzStyle)
             .putInt("bellMode", bellMode)
             .putBoolean("styleTempo", styleTempo)
@@ -635,6 +637,7 @@ class Store(ctx: Context) {
         keepAwake = prefs.getBoolean("keepAwake", true)
         hideNonTanz = prefs.getBoolean("hideNonTanz", false)
         jvHints = prefs.getBoolean("jvHints", true)
+        plainLook = prefs.getBoolean("plainLook", false)
         tanzStyle = prefs.getBoolean("tanzStyle", true)
         bellMode = prefs.getInt("bellMode", BELL_STYLE).coerceIn(BELL_STYLE, BELL_LINE)
         styleTempo = prefs.getBoolean("styleTempo", false)

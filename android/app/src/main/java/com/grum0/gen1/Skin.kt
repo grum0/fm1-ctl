@@ -83,6 +83,10 @@ val SegRed = Color(0xFFFF6B4D)
 /** The accent of the device panel around a control. */
 val LocalAccent = staticCompositionLocalOf { DevTop }
 
+/** 0.7.2: the plain look (Rig → Look): flat cards, chips, sliders and plain text instead of the hardware finish,
+ *  for a dim room or a small screen. Every skinned control checks it. */
+val LocalPlain = staticCompositionLocalOf { false }
+
 /** Which device a section belongs to, by its title. */
 fun accentFor(title: String): Color {
     val t = title.lowercase()
@@ -146,6 +150,22 @@ private fun DrawScope.screw(c: Offset) {
  *  The controls inside take the accent from LocalAccent. */
 @Composable
 fun DevicePanel(title: String, accent: Color = accentFor(title), modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    if (LocalPlain.current) {
+        CompositionLocalProvider(LocalAccent provides accent) {
+            Column(
+                modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp)
+                    .background(Color(0xFF1D1F22), RoundedCornerShape(8.dp))
+                    .padding(12.dp),
+            ) {
+                Text(title, style = StripLabel.copy(letterSpacing = 1.sp), color = lerp(Color(0xFFDDDDDD), accent, 0.85f))
+                Spacer(Modifier.height(6.dp))
+                content()
+            }
+        }
+        return
+    }
     CompositionLocalProvider(LocalAccent provides accent) {
         Column(
             modifier
@@ -247,6 +267,13 @@ private fun DrawScope.cap(pressed: Boolean, on: Boolean, accent: Color, radius: 
     drawRoundRect(Color(0xFF040405), Offset(0f, dy), size, rad, style = Stroke(1.dp.toPx()))
 }
 
+/** The plain look's button: a flat rounded box, filled with the accent when on. */
+private fun DrawScope.plainFace(on: Boolean, pressed: Boolean, accent: Color) {
+    val rad = CornerRadius(8.dp.toPx())
+    drawRoundRect(if (on) accent.copy(alpha = 0.28f) else if (pressed) Color(0xFF34373B) else Color(0xFF26282C), cornerRadius = rad)
+    drawRoundRect(if (on) accent else Color(0xFF4A4F55), cornerRadius = rad, style = Stroke(1.dp.toPx()))
+}
+
 /** An LED: a dark slot when off; lit, it glows in the accent with a hot white centre. */
 @Composable
 fun Led(on: Boolean, accent: Color = LocalAccent.current, modifier: Modifier = Modifier.size(16.dp, 6.dp)) {
@@ -279,23 +306,26 @@ fun LedButton(
     on: Boolean,
     modifier: Modifier = Modifier,
     accent: Color = LocalAccent.current,
-    minHeight: Dp = 40.dp,
+    minHeight: Dp = 42.dp,
     onClick: () -> Unit,
 ) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
+    val plain = LocalPlain.current
     Box(
         modifier
+            .clickable(interactionSource = src, indication = null, onClick = onClick)   // (the collar counts: 48 dp to touch)
             .padding(3.dp)
             .heightIn(min = minHeight)
-            .drawBehind { cap(pressed, on, accent, 7.dp) }
-            .clickable(interactionSource = src, indication = null, onClick = onClick)
-            .padding(start = 6.dp, end = 6.dp, top = if (pressed) 6.dp else 5.dp, bottom = 4.dp),
-        contentAlignment = Alignment.TopCenter,
+            .drawBehind { if (plain) plainFace(on, pressed, accent) else cap(pressed, on, accent, 7.dp) }
+            .padding(start = 6.dp, end = 6.dp, top = if (pressed && !plain) 6.dp else 5.dp, bottom = 4.dp),
+        contentAlignment = if (plain) Alignment.Center else Alignment.TopCenter,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Led(on, accent)
-            Spacer(Modifier.height(4.dp))
+            if (!plain) {
+                Led(on, accent)
+                Spacer(Modifier.height(4.dp))
+            }
             Text(text, style = CapLabel, color = CapText, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         }
     }
@@ -305,11 +335,9 @@ fun LedButton(
 @Composable
 fun MomentaryLedButton(text: String, modifier: Modifier = Modifier, accent: Color = LocalAccent.current, onHeld: (Boolean) -> Unit) {
     var down by remember { mutableStateOf(false) }
+    val plain = LocalPlain.current
     Box(
         modifier
-            .padding(3.dp)
-            .heightIn(min = 40.dp)
-            .drawBehind { cap(down, down, accent, 7.dp) }
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
                     down = true
@@ -319,12 +347,17 @@ fun MomentaryLedButton(text: String, modifier: Modifier = Modifier, accent: Colo
                     onHeld(false)
                 })
             }
-            .padding(start = 6.dp, end = 6.dp, top = if (down) 6.dp else 5.dp, bottom = 4.dp),
-        contentAlignment = Alignment.TopCenter,
+            .padding(3.dp)
+            .heightIn(min = 42.dp)
+            .drawBehind { if (plain) plainFace(down, down, accent) else cap(down, down, accent, 7.dp) }
+            .padding(start = 6.dp, end = 6.dp, top = if (down && !plain) 6.dp else 5.dp, bottom = 4.dp),
+        contentAlignment = if (plain) Alignment.Center else Alignment.TopCenter,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Led(down, accent)
-            Spacer(Modifier.height(4.dp))
+            if (!plain) {
+                Led(down, accent)
+                Spacer(Modifier.height(4.dp))
+            }
             Text(text, style = CapLabel, color = CapText, maxLines = 1)
         }
     }
@@ -332,20 +365,21 @@ fun MomentaryLedButton(text: String, modifier: Modifier = Modifier, accent: Colo
 
 /** A hardware button without an LED (actions: New seed, Panic, Reset, +/-). */
 @Composable
-fun CapButton(text: String, modifier: Modifier = Modifier, minHeight: Dp = 36.dp, onClick: () -> Unit) {
+fun CapButton(text: String, modifier: Modifier = Modifier, minHeight: Dp = 42.dp, enabled: Boolean = true, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
+    val plain = LocalPlain.current
     Box(
         modifier
+            .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick)
             .padding(3.dp)
             .heightIn(min = minHeight)
-            .drawBehind { cap(pressed, false, Color.Transparent, 6.dp) }
-            .clickable(interactionSource = src, indication = null, onClick = onClick)
+            .drawBehind { if (plain) plainFace(false, pressed, Color.Transparent) else cap(pressed, false, Color.Transparent, 6.dp) }
             .padding(horizontal = 10.dp, vertical = 6.dp)
-            .padding(top = if (pressed) 1.dp else 0.dp),
+            .padding(top = if (pressed && !plain) 1.dp else 0.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = CapLabel, color = CapText, textAlign = TextAlign.Center)
+        Text(text, style = CapLabel, color = if (enabled) CapText else CapText.copy(alpha = 0.38f), textAlign = TextAlign.Center)
     }
 }
 
@@ -418,6 +452,10 @@ private fun segPath(seg: Char, x: Float, w: Float, h: Float, t: Float): Path {
 /** A red 7-segment display in its smoked window, unlit segments faintly visible, e.g. "092.0". */
 @Composable
 fun SevenSeg(text: String, modifier: Modifier = Modifier, digitHeight: Dp = 30.dp, color: Color = SegRed) {
+    if (LocalPlain.current) {
+        Text(text.trimStart('0').ifEmpty { "0" }, modifier.padding(horizontal = 6.dp), style = TextStyle(fontFamily = ShareMono, fontSize = 22.sp, color = Color(0xFFE6EAEF)))
+        return
+    }
     val digits = text.count { it != '.' }
     Box(
         modifier
@@ -485,3 +523,47 @@ fun StepLed(lit: Boolean, beat: Boolean, accent: Color, modifier: Modifier) {
             },
     )
 }
+
+/** 0.7.2: a step pad of the pattern grid, as on mock-up V4: a square silicone pad that lights from the middle in
+ *  the drums' colour when the step plays (white-hot under the playhead), a thin white frame when locked on, dark
+ *  red with a red frame when knocked out. Downbeat columns a touch lighter. */
+fun Modifier.stepPad(hit: Boolean, hot: Boolean, lockOn: Boolean, lockOff: Boolean, downbeat: Boolean, accent: Color, plain: Boolean): Modifier =
+    drawBehind {
+        val rad = CornerRadius(3.dp.toPx())
+        if (plain) {
+            val c = when {
+                hit && hot -> Color.White
+                hit -> accent
+                lockOff -> Color(0xFF3A1E22)
+                downbeat -> Color(0xFF34343C)
+                else -> Color(0xFF25252C)
+            }
+            drawRoundRect(c, cornerRadius = rad)
+        } else {
+            val base = when {
+                lockOff -> listOf(Color(0xFF3A1E22), Color(0xFF241316))
+                downbeat -> listOf(Color(0xFF34373B), Color(0xFF26282C))
+                else -> listOf(Color(0xFF2A2C30), Color(0xFF1E2023))
+            }
+            drawRoundRect(Brush.verticalGradient(base), cornerRadius = rad)
+            if (hit) {
+                val inner = 2.dp.toPx()
+                drawRoundRect(
+                    Brush.radialGradient(
+                        0f to Color.White,
+                        (if (hot) 0.55f else 0.25f) to (if (hot) lerp(accent, Color.White, 0.5f) else accent),
+                        1f to lerp(accent, Color.Black, 0.35f),
+                        radius = size.maxDimension * 0.75f,
+                    ),
+                    Offset(inner, inner),
+                    Size(size.width - 2 * inner, size.height - 2 * inner),
+                    CornerRadius(2.dp.toPx()),
+                )
+                if (hot) drawRoundRect(accent.copy(alpha = 0.35f), Offset(-2.dp.toPx(), -2.dp.toPx()), Size(size.width + 4.dp.toPx(), size.height + 4.dp.toPx()), CornerRadius(rad.x + 2.dp.toPx()))
+            }
+            drawLine(Color.White.copy(alpha = 0.07f), Offset(rad.x, 1f), Offset(size.width - rad.x, 1f), 1f)
+            drawRoundRect(Color(0xFF0A0B0C), cornerRadius = rad, style = Stroke(1.dp.toPx()))
+        }
+        val frame = if (lockOn) Color.White else if (lockOff) Color(0xFFE0505A) else Color.Transparent
+        if (frame != Color.Transparent) drawRoundRect(frame, cornerRadius = rad, style = Stroke(1.5.dp.toPx()))
+    }

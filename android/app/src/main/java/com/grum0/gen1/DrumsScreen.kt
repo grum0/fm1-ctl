@@ -8,6 +8,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -161,12 +164,12 @@ private fun LaneRow(s: Store, lane: Int) {
             else
                 Stepper("${s.vals[id]}", { s.set(id, s.vals[id] - 1) }, { s.set(id, s.vals[id] + 1) })
         }
+        val plain = LocalPlain.current
         Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             for (i in 0 until 16) {
                 val hit = bits shr i and 1 == 1
                 val now = s.running && s.step == i
-                val c = if (hit && now) Color.White else if (hit) Accent else if (i % 4 == 0) Color(0xFF34343C) else Color(0xFF25252C)
-                Box(Modifier.weight(1f).height(10.dp).background(c, RoundedCornerShape(2.dp)))
+                Box(Modifier.weight(1f).height(10.dp).stepPad(hit, hit && now, false, false, i % 4 == 0, DevDrums, plain))
             }
         }
     }
@@ -184,35 +187,36 @@ private fun PatternGrid(s: Store) {
     var condEdit by remember { mutableIntStateOf(-1) }
     val lanes = (0 until F.NLANES).filter { it < F.L_SIM1 || s.vals[F.DSET] != 0 }
     Text("Tap a step: locked on (white), knocked out (red), back; long-press a locked step for a condition. In every drum mode; Mutate and new seeds keep them. Tap a lane's name: muted (M), soloed (S), back.", style = MaterialTheme.typography.bodySmall)
+    val plain = LocalPlain.current
+    // the running light above the grid: the playhead, white
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.width(64.dp))
+        for (i in 0 until 16)
+            StepLed(head == i, i % 4 == 0, Color.White, Modifier.weight(1f).height(5.dp).padding(horizontal = 2.dp))
+    }
     for (l in lanes) {
         val bits = s.lanes[l]
         val on = s.vals[F.LOCK_ON0 + l]
         val off = s.vals[F.LOCK_OFF0 + l]
-        Row(Modifier.fillMaxWidth().padding(vertical = 1.dp), verticalAlignment = Alignment.CenterVertically) {
-            val muted = s.vals[F.LANE_MUTE] shr l and 1 == 1
-            val solo = s.vals[F.LANE_SOLO] shr l and 1 == 1
+        val muted = s.vals[F.LANE_MUTE] shr l and 1 == 1
+        val solo = s.vals[F.LANE_SOLO] shr l and 1 == 1
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 1.dp).alpha(if (muted) 0.4f else 1f),   // a muted lane, dimmed
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 (if (muted) "M " else if (solo) "S " else "") + s.laneNames[l],
                 Modifier.width(64.dp).clickable { s.cycleLaneMute(l) },
                 style = MaterialTheme.typography.bodySmall,
-                color = if (muted) Color(0xFF6A6A72) else if (solo) Accent else Color.Unspecified,
+                color = if (muted) LedMute else if (solo) LedSolo else LabelGrey,
             )
             for (i in 0 until 16) {
                 val hit = bits shr i and 1 == 1
                 val lockOn = on shr i and 1 == 1
                 val lockOff = off shr i and 1 == 1
-                val c = when {
-                    hit && head == i -> Color.White
-                    hit -> Accent
-                    lockOff -> Color(0xFF3A1E22)
-                    i % 4 == 0 -> Color(0xFF34343C)
-                    else -> Color(0xFF25252C)
-                }
-                val frame = if (lockOn) Color.White else if (lockOff) Color(0xFFE0505A) else if (head == i) Color(0xFF8A8A96) else Color.Transparent
                 Box(
                     Modifier.weight(1f).height(22.dp).padding(1.dp)
-                        .background(c, RoundedCornerShape(3.dp))
-                        .border(1.5.dp, frame, RoundedCornerShape(3.dp))
+                        .stepPad(hit, hit && head == i, lockOn, lockOff, i % 4 == 0, DevDrums, plain)
                         .pointerInput(l, i) {
                             detectTapGestures(
                                 onTap = { s.cycleLock(l, i) },
@@ -253,7 +257,7 @@ private fun XyPad(s: Store) {
     Text("Map: one finger for X and Y, a second finger's height for Chaos.", style = MaterialTheme.typography.bodySmall)
     Box(
         Modifier.fillMaxWidth().aspectRatio(1.8f).padding(vertical = 4.dp)
-            .background(Color(0xFF1D1D23), RoundedCornerShape(6.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFF101112), Color(0xFF0B0C0D))), RoundedCornerShape(6.dp))
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -276,10 +280,16 @@ private fun XyPad(s: Store) {
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val p = Offset(s.vals[F.GX] / 127f * size.width, (1f - s.vals[F.GY] / 127f) * size.height)
-            drawLine(Color(0xFF34343C), Offset(p.x, 0f), Offset(p.x, size.height))
-            drawLine(Color(0xFF34343C), Offset(0f, p.y), Offset(size.width, p.y))
-            drawCircle(Accent.copy(alpha = 0.35f), radius = 10f + s.vals[F.CHAOS] / 127f * size.height * 0.4f, center = p, style = Stroke(2f))
-            drawCircle(Accent, radius = 10f, center = p)
+            for (k in 1..3) {                                     // a printed grid
+                drawLine(Color(0xFF26282C), Offset(size.width * k / 4, 0f), Offset(size.width * k / 4, size.height))
+                drawLine(Color(0xFF26282C), Offset(0f, size.height * k / 4), Offset(size.width, size.height * k / 4))
+            }
+            drawLine(DevDrums.copy(alpha = 0.35f), Offset(p.x, 0f), Offset(p.x, size.height))
+            drawLine(DevDrums.copy(alpha = 0.35f), Offset(0f, p.y), Offset(size.width, p.y))
+            drawCircle(DevDrums.copy(alpha = 0.35f), radius = 10f + s.vals[F.CHAOS] / 127f * size.height * 0.4f, center = p, style = Stroke(2f))
+            drawCircle(DevDrums.copy(alpha = 0.25f), radius = 18f, center = p)
+            drawCircle(DevDrums, radius = 10f, center = p)
+            drawCircle(Color.White, radius = 4f, center = p)
         }
     }
 }

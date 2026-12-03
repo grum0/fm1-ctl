@@ -51,7 +51,7 @@ fun Piano(startNote: Int, octaves: Int, onDown: (Int) -> Unit, onUp: (Int) -> Un
 @Composable
 private fun PianoKey(note: Int, black: Boolean, modifier: Modifier, onDown: (Int) -> Unit, onUp: (Int) -> Unit) {
     var down by remember { mutableStateOf(false) }
-    val bg = if (down) Accent else if (black) Color(0xFF1A1A1F) else Color(0xFFE9E9EC)
+    val bg = if (down) LocalAccent.current else if (black) Color(0xFF16171A) else Color(0xFFE4E2DC)
     Box(
         modifier
             .background(bg, RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp))
