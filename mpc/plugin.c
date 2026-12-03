@@ -1,28 +1,36 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* GEN-1 MPC plugin, test build (work-order item 10.1): "GEN-1 Port Test".
+/* GEN-1 MPC plugin, test build (work-order items 10.1 to 10.3): "GEN-1 Port Test".
  *
  * A VST2 instrument for MPC OS 3.10.1+ (32-bit ARM on the Live II). MPC OS drops a plugin's VST MIDI output,
  * so, following Open MPC's route (poc/midiport.c in open-mpc/mpc-vst-plugins, MIT, (c) 2026 sd88me), the plugin
  * opens its own ALSA sequencer client, "GEN-1 Test", with five output ports: "All" (every part) and "A".."D"
  * (one part each, for the "4 ports" routing). The MPC picks them up as MIDI inputs any track can use.
  *
- * It plays the fixed pattern of testpat.c from the MPC's transport (xport.c), on four channels set by
- * parameters, and a quiet blip on its own audio at each kick, so its timing can be heard against the MPC.
- * Incoming MIDI is ignored (no echo, so no feedback loop through the port).
+ * It plays the fixed pattern of testpat.c (or the 16ths timing pattern) from the MPC's transport (xport.c), on
+ * four channels set by parameters, and a quiet blip on its own audio at each kick, so its timing can be heard
+ * against the MPC. Incoming MIDI is ignored (no echo, so no feedback loop through the port).
+ *  - 10.2 timing: Timing = Direct or Queue and an output delay (out.c); the audio thread measures the host's
+ *    position jitter and the callback's timing for the report.
+ *  - 10.3 CV: Watch (read-only) or Ramp on the MPC's `Private` port (cv.c), on a worker thread, off by default.
+ *  - A report file in the plugin's folder on the stick, rewritten every 2 s by the worker thread: what the
+ *    plugin saw, for Grumo to send back (no SSH needed).
  *
- * Real-time path (processReplacing): no allocation, no locks, no logging, no file I/O. ALSA is opened
- * non-blocking, so a full output buffer drops the event (counted, shown by the Status parameter) instead of
- * waiting. Events go out at the block's start (snd_seq_event_output_direct), so timing is to one block; the
- * timestamped queue is item 10.2.
+ * Real-time path (processReplacing): no allocation, no locks, no logging, no file I/O; everything shared with
+ * other threads is a 32-bit atomic or a word read once per block.
  *
  * The VST2 declarations below are written for this file from the published ABI layout (as Open MPC's and
  * Akai's MIT-licensed SDK headers also do); no Steinberg header is used. */
-#include <alsa/asoundlib.h>
+#include <dlfcn.h>
+#include <errno.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
+#include "cv.h"
+#include "out.h"
 #include "testpat.h"
 #include "xport.h"
 
@@ -71,49 +79,82 @@ enum {
 #define PT_VENDOR "grumo"
 #define PT_UID (('G' << 24) | ('1' << 16) | ('P' << 8) | 'T')
 #ifndef PT_VERSION
-#define PT_VERSION 100 /* 0.1.0; build.sh passes the real one */
+#define PT_VERSION 200 /* 0.2.0; build.sh passes the real one */
+#endif
+#ifndef PT_VERSION_TEXT
+#define PT_VERSION_TEXT "dev"
 #endif
 
-/* ---- parameters ---- */
+/* ---- parameters: new ones only ever at the end (the MPC saves them by index) ---- */
 
-enum { P_BLIP, P_ROUTING, P_CH_A, P_CH_B, P_CH_C, P_CH_D, P_PARTS, P_STATUS, NPAR };
+enum {
+    P_BLIP, P_ROUTING, P_CH_A, P_CH_B, P_CH_C, P_CH_D, P_PARTS, P_STATUS,           /* 0.1.0 */
+    P_TIMING, P_DELAY, P_PATTERN, P_CV, P_CV_SLOT, P_CV_LEVEL, P_CV_TIME, P_REPORT, /* 0.2.0 */
+    NPAR
+};
 
 static const char *const PAR_NAME[NPAR] = {
-    "Blip", "Routing", "Part A ch", "Part B ch", "Part C ch", "Part D ch", "Parts", "Status"
+    "Blip", "Routing", "Part A ch", "Part B ch", "Part C ch", "Part D ch", "Parts", "Status",
+    "Timing", "Delay ms", "Pattern", "CV out", "CV slot", "CV level", "CV time", "Report"
 };
-static const int PAR_STEPS[NPAR] = { 3, 2, 16, 16, 16, 16, 5, 1 };
-/* Defaults: blip low, one port, Grumo's rig (Tanzbaer Lite 4, MB-33 12, Monologue 3, JV-1010 part 1 13). */
-static const int PAR_DEF[NPAR] = { 1, 0, 3, 11, 2, 12, 0, 0 };
+static const int PAR_STEPS[NPAR] = { 3, 2, 16, 16, 16, 16, 5, 1, 2, 41, 2, 3, 8, 3, 4, 2 };
+/* Defaults: blip low, one port, Grumo's rig (Tanzbaer Lite 4, MB-33 12, Monologue 3, JV-1010 part 1 13), all
+ * parts, direct, no delay, the test pattern, CV off (slot 1, 50 %, 4 s), report on. */
+static const int PAR_DEF[NPAR] = { 1, 0, 3, 11, 2, 12, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1 };
 static const char *const BLIP_TXT[3] = { "Off", "Low", "High" };
 static const char *const ROUTE_TXT[2] = { "1 port", "4 ports" };
 static const char *const PARTS_TXT[5] = { "All", "A", "B", "C", "D" };
-static const char *const PORT_NAME[5] = { "All", "A", "B", "C", "D" };
+static const char *const TIMING_TXT[2] = { "Direct", "Queue" };
+static const char *const PATTERN_TXT[2] = { "Test", "16ths" };
+static const char *const CV_TXT[3] = { "Off", "Watch", "Ramp" };
+static const char *const LEVEL_TXT[3] = { "25%", "50%", "100%" };
+static const double LEVEL_VAL[3] = { 0.25, 0.5, 1.0 };
+static const char *const TIME_TXT[4] = { "2 s", "4 s", "8 s", "16 s" };
+static const double TIME_VAL[4] = { 2.0, 4.0, 8.0, 16.0 };
+static const char *const PORT_NAME[OUT_PORTS] = { "All", "A", "B", "C", "D" };
+enum { CV_OFF, CV_WATCH, CV_RAMP };
 
 #define MAX_EV 128
 #define STR_MAX 24 /* never write more than this (+NUL) into a host string buffer; the SDK allows 32 */
+
+/* Measurements: written by the audio thread, read by the worker (32-bit atomics). */
+enum {
+    S_BLOCKS, S_FR_MIN, S_FR_MAX, S_SR, S_TEMPO100, S_PLAYING, S_STARTS, S_STOPS, S_WRAPS, S_CUTS,
+    S_PPQ_N, S_PPQ_MIN, S_PPQ_MAX,         /* host position minus expected, micro-quarter-notes, since Start */
+    S_CB_N, S_CB_SUM, S_CB_MAX,            /* |callback interval - block length|, microseconds, since Start */
+    S_EV_MAX,                              /* most events in one block */
+    NSTAT
+};
 
 typedef struct {
     AEffect fx;
     audioMasterCallback master;
     double sr;
-    int par[NPAR];              /* choice indices; written by the host's threads, read by the audio thread */
+    int par[NPAR];              /* choice indices; written by the host's threads, read by the others */
     xp_state xp;
     tp_state tp;
-    snd_seq_t *seq;
-    int port[5];
-    unsigned long sent, failed, dropped;  /* written by the audio thread only */
+    out_t out;
+    int32_t st[NSTAT];
+    /* audio thread only */
     float env, phase;           /* blip */
+    double last_ppq, last_blk, last_tempo;
+    int last_ok;
+    struct timespec last_ts;
+    int ts_ok;
     tp_ev ev[MAX_EV];
+    /* worker */
+    pthread_t thread;
+    int thread_on, stop;
+    char report_path[512];
 } Inst;
 
 static Inst *self(AEffect *e) { return (Inst *)e->object; }
 static int par_get(const Inst *s, int i) { return __atomic_load_n(&s->par[i], __ATOMIC_RELAXED); }
 static void par_set(Inst *s, int i, int v) { __atomic_store_n(&s->par[i], v, __ATOMIC_RELAXED); }
+static int32_t st_get(const Inst *s, int i) { return __atomic_load_n(&s->st[i], __ATOMIC_RELAXED); }
+static void st_set(Inst *s, int i, int32_t v) { __atomic_store_n(&s->st[i], v, __ATOMIC_RELAXED); }
+static void st_inc(Inst *s, int i) { st_set(s, i, st_get(s, i) + 1); }
 static unsigned long count_get(const unsigned long *c) { return __atomic_load_n(c, __ATOMIC_RELAXED); }
-static void count_add(unsigned long *c, unsigned long n)
-{
-    __atomic_store_n(c, __atomic_load_n(c, __ATOMIC_RELAXED) + n, __ATOMIC_RELAXED);
-}
 
 static void copy_str(void *dst, const char *src)
 {
@@ -121,54 +162,68 @@ static void copy_str(void *dst, const char *src)
         snprintf((char *)dst, STR_MAX + 1, "%s", src);
 }
 
-/* ---- ALSA ---- */
-
-static void alsa_open(Inst *s)
-{
-    if (s->seq)
-        return;
-    if (snd_seq_open(&s->seq, "default", SND_SEQ_OPEN_OUTPUT, SND_SEQ_NONBLOCK) < 0) {
-        s->seq = NULL;
-        return;
-    }
-    snd_seq_set_client_name(s->seq, "GEN-1 Test");
-    for (int i = 0; i < 5; i++)
-        s->port[i] = snd_seq_create_simple_port(s->seq, PORT_NAME[i],
-                                                SND_SEQ_PORT_CAP_READ | SND_SEQ_PORT_CAP_SUBS_READ,
-                                                SND_SEQ_PORT_TYPE_MIDI_GENERIC | SND_SEQ_PORT_TYPE_APPLICATION);
-}
-
-static void send_ev(Inst *s, const tp_ev *v)
-{
-    if (!s->seq || v->port > 4 || s->port[v->port] < 0) {
-        count_add(&s->failed, 1);
-        return;
-    }
-    snd_seq_event_t ev;
-    snd_seq_ev_clear(&ev);
-    snd_seq_ev_set_source(&ev, s->port[v->port]);
-    snd_seq_ev_set_subs(&ev);
-    snd_seq_ev_set_direct(&ev);
-    if ((v->st & 0xF0) == 0x90)
-        snd_seq_ev_set_noteon(&ev, v->st & 15, v->note, v->vel);
-    else
-        snd_seq_ev_set_noteoff(&ev, v->st & 15, v->note, 0);
-    if (snd_seq_event_output_direct(s->seq, &ev) >= 0)
-        count_add(&s->sent, 1);
-    else
-        count_add(&s->failed, 1);
-}
-
 /* Every held note off, now. For suspend and close (the host has stopped processing by then). */
 static void all_off_now(Inst *s)
 {
     int n = tp_all_off(&s->tp, 0, s->ev, MAX_EV);
-    for (int i = 0; i < n; i++)
-        send_ev(s, &s->ev[i]);
+    out_flush_now(&s->out, s->ev, n);
     xp_reset(&s->xp);
+    st_set(s, S_PLAYING, 0);
 }
 
 /* ---- audio thread ---- */
+
+static void measure(Inst *s, const xp_time *t, int frames, int flags)
+{
+    st_inc(s, S_BLOCKS);
+    if (st_get(s, S_FR_MIN) == 0 || frames < st_get(s, S_FR_MIN)) st_set(s, S_FR_MIN, frames);
+    if (frames > st_get(s, S_FR_MAX)) st_set(s, S_FR_MAX, frames);
+    st_set(s, S_SR, (int32_t)s->sr);
+    st_set(s, S_TEMPO100, (int32_t)(t->tempo * 100.0 + 0.5));
+    if (flags & XP_START) {
+        st_inc(s, S_STARTS);
+        st_set(s, S_PLAYING, 1);
+        static const int reset[] = { S_PPQ_N, S_PPQ_MIN, S_PPQ_MAX, S_CB_N, S_CB_SUM, S_CB_MAX };
+        for (unsigned i = 0; i < sizeof reset / sizeof *reset; i++)
+            st_set(s, reset[i], 0);
+    }
+    if (flags & XP_STOP) { st_inc(s, S_STOPS); st_set(s, S_PLAYING, 0); }
+    if (flags & XP_WRAP) st_inc(s, S_WRAPS);
+    if ((flags & XP_CUT) && !(flags & XP_STOP)) st_inc(s, S_CUTS);
+
+    const int playing = t->playing && t->ppq_ok && t->tempo_ok && t->tempo > 0.0;
+    /* the host's position against the last block's position plus its length, in straight play */
+    if (playing && s->last_ok && !(flags & (XP_START | XP_CUT | XP_WRAP)) && t->tempo == s->last_tempo) {
+        double dev = t->ppq - (s->last_ppq + s->last_blk);
+        if (dev > -0.5 && dev < 0.5) {
+            int32_t d = (int32_t)(dev * 1e6);
+            if (st_get(s, S_PPQ_N) == 0 || d < st_get(s, S_PPQ_MIN)) st_set(s, S_PPQ_MIN, d);
+            if (st_get(s, S_PPQ_N) == 0 || d > st_get(s, S_PPQ_MAX)) st_set(s, S_PPQ_MAX, d);
+            st_inc(s, S_PPQ_N);
+        }
+    }
+    /* the callback's timing: the time since the last call against the last block's length */
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) == 0) {
+        if (playing && s->ts_ok && s->last_ok && !(flags & XP_START)) {
+            double dt = (double)(now.tv_sec - s->last_ts.tv_sec) * 1e6 + (double)(now.tv_nsec - s->last_ts.tv_nsec) / 1e3;
+            double want = s->last_blk / s->last_tempo * 60.0 * 1e6;
+            double dev = dt - want;
+            int32_t a = (int32_t)(dev < 0 ? -dev : dev);
+            st_set(s, S_CB_SUM, st_get(s, S_CB_SUM) + a);
+            st_inc(s, S_CB_N);
+            if (a > st_get(s, S_CB_MAX)) st_set(s, S_CB_MAX, a);
+        }
+        s->last_ts = now;
+        s->ts_ok = 1;
+    }
+    s->last_ok = playing;
+    if (playing) {
+        s->last_ppq = t->ppq;
+        s->last_tempo = t->tempo;
+        s->last_blk = (double)frames * t->tempo / (60.0 * s->sr);
+    }
+}
 
 static void process_replacing(AEffect *e, float **in, float **out, int32_t frames)
 {
@@ -194,23 +249,28 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
     xp_span sp[2];
     int flags;
     int nsp = xp_block(&s->xp, &t, frames, s->sr, sp, &flags);
+    measure(s, &t, frames, flags);
 
     tp_cfg c;
     for (int p = 0; p < TP_PARTS; p++)
         c.chan[p] = par_get(s, P_CH_A + p);
     c.four_ports = par_get(s, P_ROUTING);
     c.only = par_get(s, P_PARTS);
+    c.sixteenths = par_get(s, P_PATTERN);
 
     unsigned long dropped = 0;
     const double ppf = t.tempo > 0.0 ? t.tempo / (60.0 * s->sr) : 1.0;
     int n = (nsp || (flags & XP_CUT))
         ? tp_block(&s->tp, &c, sp, nsp, flags, ppf, frames, s->ev, MAX_EV, &dropped) : 0;
     if (dropped)
-        count_add(&s->dropped, dropped);
-    for (int i = 0; i < n; i++)
-        send_ev(s, &s->ev[i]);
+        __atomic_store_n(&s->out.dropped, count_get(&s->out.dropped) + dropped, __ATOMIC_RELAXED);
+    if (n > st_get(s, S_EV_MAX))
+        st_set(s, S_EV_MAX, n);
+    const int delay = (int)((double)par_get(s, P_DELAY) * s->sr / 1000.0 + 0.5);
+    out_block(&s->out, s->ev, n, frames, s->sr, par_get(s, P_TIMING), delay);
 
-    /* The blip: a short 1.2 kHz tone at each kick of part A. */
+    /* The blip: a short 1.2 kHz tone at each kick of part A (each beat in the 16ths pattern), at the event's
+     * frame and without the output delay, so it marks where the note was meant to be. */
     static const float LEVEL[3] = { 0.0f, 0.08f, 0.25f };
     const float level = LEVEL[par_get(s, P_BLIP) % 3];
     const float dphase = (float)(2.0 * 3.14159265358979 * 1200.0 / s->sr);
@@ -247,6 +307,220 @@ static void process_acc(AEffect *e, float **in, float **out, int32_t frames)
     process_replacing(e, in, out, frames); /* the MPC never calls the accumulating path */
 }
 
+/* ---- worker thread: CV and the report ---- */
+
+static long ms_now(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (long)t.tv_sec * 1000L + t.tv_nsec / 1000000L;
+}
+
+static void sleep_ms(int ms)
+{
+    struct timespec t = { ms / 1000, (long)(ms % 1000) * 1000000L };
+    nanosleep(&t, NULL);
+}
+
+static size_t read_text(const char *path, char *buf, size_t len)
+{
+    FILE *f = fopen(path, "r");
+    if (!f) {
+        snprintf(buf, len, "(cannot read %s)\n", path);
+        return strlen(buf);
+    }
+    size_t n = fread(buf, 1, len - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    return n;
+}
+
+typedef struct {
+    cv_port port;
+    int looked;
+    long rate, rate_min, rate_max;  /* bytes per second the MPC (and the ramp) sent to the port */
+    unsigned long tx_prev;
+    long tx_at;
+    cv_writer w;
+    long open_tried;
+    int ramp_on, ramp_slot;
+    double ramp_t;
+    unsigned last_value;
+    char ports[2048], cards[1024];
+} worker_t;
+
+static const char *err_text(int e) { return e ? strerror(-e) : "none"; }
+
+static void write_report(Inst *s, worker_t *w, long uptime_ms)
+{
+    char tmp[600];
+    snprintf(tmp, sizeof tmp, "%s.tmp", s->report_path);
+    FILE *f = fopen(tmp, "w");
+    if (!f)
+        return;
+    const out_t *o = &s->out;
+    fprintf(f, "GEN-1 Port Test %s report (rewritten every 2 s while Report is On)\n", PT_VERSION_TEXT);
+    fprintf(f, "plugin running for %ld s\n\n", uptime_ms / 1000);
+    fprintf(f, "MIDI out: %s", o->seq ? "open" : "NOT OPEN");
+    if (o->seq)
+        fprintf(f, ", ALSA client %d \"GEN-1 Test\", ports All=%d A=%d B=%d C=%d D=%d, queue %d\n", o->client,
+                o->port[0], o->port[1], o->port[2], o->port[3], o->port[4], o->queue);
+    else
+        fprintf(f, " (%s)\n", err_text(o->open_err));
+    fprintf(f, "  sent %lu, failed %lu, dropped %lu, most waiting for the delay %lu\n", count_get(&o->sent),
+            count_get(&o->failed), count_get(&o->dropped), count_get(&o->queued_max));
+    fprintf(f, "settings: Timing %s, Delay %d ms, Pattern %s, Routing %s, Parts %s, channels A%d B%d C%d D%d\n",
+            TIMING_TXT[par_get(s, P_TIMING) & 1], par_get(s, P_DELAY), PATTERN_TXT[par_get(s, P_PATTERN) & 1],
+            ROUTE_TXT[par_get(s, P_ROUTING) & 1], PARTS_TXT[par_get(s, P_PARTS) % 5], par_get(s, P_CH_A) + 1,
+            par_get(s, P_CH_B) + 1, par_get(s, P_CH_C) + 1, par_get(s, P_CH_D) + 1);
+    fprintf(f, "\naudio: %d Hz, blocks %d, block size %d..%d frames, most events in a block %d\n", st_get(s, S_SR),
+            st_get(s, S_BLOCKS), st_get(s, S_FR_MIN), st_get(s, S_FR_MAX), st_get(s, S_EV_MAX));
+    fprintf(f, "transport: %s at %.2f BPM; starts %d, stops %d, loop wraps %d, jumps %d\n",
+            st_get(s, S_PLAYING) ? "playing" : "stopped", st_get(s, S_TEMPO100) / 100.0, st_get(s, S_STARTS),
+            st_get(s, S_STOPS), st_get(s, S_WRAPS), st_get(s, S_CUTS));
+    int pn = st_get(s, S_PPQ_N), cn = st_get(s, S_CB_N);
+    fprintf(f, "since the last Start (%d blocks):\n", pn);
+    fprintf(f, "  host position minus expected: %+.4f .. %+.4f quarter notes\n", st_get(s, S_PPQ_MIN) / 1e6,
+            st_get(s, S_PPQ_MAX) / 1e6);
+    fprintf(f, "  callback timing off by: mean %.3f ms, worst %.3f ms\n",
+            cn ? (double)st_get(s, S_CB_SUM) / cn / 1000.0 : 0.0, st_get(s, S_CB_MAX) / 1000.0);
+
+    const int mode = par_get(s, P_CV) % 3;
+    fprintf(f, "\nCV out: %s, slot %d, level %s, time %s\n", CV_TXT[mode], par_get(s, P_CV_SLOT) + 1,
+            LEVEL_TXT[par_get(s, P_CV_LEVEL) % 3], TIME_TXT[par_get(s, P_CV_TIME) & 3]);
+    if (w->looked) {
+        if (w->port.found) {
+            fprintf(f, "  Private port: hw:%d,%d,%d on \"%s\"\n", w->port.card, w->port.device, w->port.sub,
+                    w->port.card_name);
+            if (w->port.tx_ok)
+                fprintf(f, "  bytes sent to it: %lu; now %ld/s (lowest %ld/s, highest %ld/s since CV out was on)\n",
+                        w->port.tx, w->rate, w->rate_min, w->rate_max);
+            else
+                fprintf(f, "  its byte counter could not be read from /proc/asound\n");
+        } else {
+            fprintf(f, "  no rawmidi output named \"Private\" was found\n");
+        }
+        fprintf(f, "  ramp: %s; port open error: %s; writes %lu, failed %lu, last value %u of 16383\n",
+                w->w.out ? "port open" : "port not open", err_text(w->w.err), w->w.writes, w->w.fails,
+                w->last_value);
+    } else {
+        fprintf(f, "  Private port: not looked for yet (CV out Off)\n");
+    }
+    fprintf(f, "\nrawmidi ports (from ALSA):\n%s", w->ports[0] ? w->ports : "  none\n");
+    fprintf(f, "\n/proc/asound/cards:\n%s", w->cards);
+    if (w->port.found) {
+        char path[64], text[1024];
+        snprintf(path, sizeof path, "/proc/asound/card%d/midi%d", w->port.card, w->port.device);
+        read_text(path, text, sizeof text);
+        fprintf(f, "\n%s:\n%s", path, text);
+    }
+    if (fclose(f) == 0)
+        rename(tmp, s->report_path);
+}
+
+static void ramp_off(worker_t *w)
+{
+    if (w->ramp_on && w->w.out) {
+        cv_write(&w->w, w->ramp_slot, 0); /* back to 0 V */
+        w->last_value = 0;
+    }
+    w->ramp_on = 0;
+    w->ramp_t = 0.0;
+}
+
+static void *worker(void *arg)
+{
+    Inst *s = (Inst *)arg;
+    worker_t wk; /* on this thread's own stack */
+    worker_t *w = &wk;
+    memset(w, 0, sizeof *w);
+    w->open_tried = -100000;
+    cv_list_ports(w->ports, sizeof w->ports);
+    read_text("/proc/asound/cards", w->cards, sizeof w->cards);
+
+    const long t0 = ms_now();
+    long next_report = t0, last = t0;
+    while (!__atomic_load_n(&s->stop, __ATOMIC_RELAXED)) {
+        const long now = ms_now();
+        const double dt = (double)(now - last) / 1000.0;
+        last = now;
+        const int mode = par_get(s, P_CV) % 3;
+
+        if (mode != CV_OFF && !w->looked) {
+            cv_find(&w->port);
+            w->looked = 1;
+            w->tx_at = 0;
+            w->rate_min = w->rate_max = w->rate = 0;
+        }
+        if (mode == CV_OFF && w->looked) {
+            ramp_off(w);
+            cv_close(&w->w);
+            w->looked = 0; /* looked up again next time it is switched on */
+        }
+        /* Watch (also during Ramp): the port's byte counter once a second */
+        if (mode != CV_OFF && w->port.found && now - w->tx_at >= 1000) {
+            unsigned long before = w->port.tx;
+            if (cv_read_tx(&w->port)) {
+                if (w->tx_at) {
+                    w->rate = (long)((double)(w->port.tx - before) * 1000.0 / (double)(now - w->tx_at));
+                    if (w->rate < w->rate_min || w->rate_min == 0) w->rate_min = w->rate;
+                    if (w->rate > w->rate_max) w->rate_max = w->rate;
+                }
+                w->tx_at = now;
+            }
+        }
+        /* Ramp: while the transport plays */
+        const int slot = par_get(s, P_CV_SLOT) & 7;
+        if (mode == CV_RAMP && st_get(s, S_PLAYING) && w->port.found) {
+            if (!w->w.out && now - w->open_tried >= 5000) {
+                w->open_tried = now;
+                cv_open(&w->w, &w->port);
+            }
+            if (w->w.out) {
+                if (w->ramp_on && slot != w->ramp_slot)
+                    ramp_off(w);
+                w->ramp_on = 1;
+                w->ramp_slot = slot;
+                w->ramp_t += dt;
+                w->last_value = cv_ramp(w->ramp_t, TIME_VAL[par_get(s, P_CV_TIME) & 3],
+                                        LEVEL_VAL[par_get(s, P_CV_LEVEL) % 3]);
+                cv_write(&w->w, slot, w->last_value);
+            }
+        } else if (w->ramp_on) {
+            ramp_off(w);
+        }
+
+        if (par_get(s, P_REPORT) && s->report_path[0] && now >= next_report) {
+            write_report(s, w, now - t0);
+            next_report = now + 2000;
+        }
+        sleep_ms(mode == CV_RAMP ? 10 : 100);
+    }
+    ramp_off(w);
+    cv_close(&w->w);
+    if (par_get(s, P_REPORT) && s->report_path[0])
+        write_report(s, w, ms_now() - t0);
+    return NULL;
+}
+
+/* The report goes in the plugin's own folder: two levels up from this library (VST/<file>.so). */
+static void find_report_path(Inst *s)
+{
+    Dl_info di;
+    s->report_path[0] = 0;
+    if (!dladdr((void *)find_report_path, &di) || !di.dli_fname)
+        return;
+    char dir[480];
+    snprintf(dir, sizeof dir, "%s", di.dli_fname);
+    for (int up = 0; up < 2; up++) {
+        char *slash = strrchr(dir, '/');
+        if (!slash)
+            return;
+        *slash = 0;
+    }
+    snprintf(s->report_path, sizeof s->report_path, "%s/GEN-1 report.txt", dir);
+}
+
 /* ---- parameters (any thread) ---- */
 
 static void set_parameter(AEffect *e, int32_t i, float v)
@@ -277,9 +551,16 @@ static void param_text(Inst *s, int i, char *dst)
     case P_BLIP: snprintf(b, sizeof b, "%s", BLIP_TXT[k % 3]); break;
     case P_ROUTING: snprintf(b, sizeof b, "%s", ROUTE_TXT[k & 1]); break;
     case P_PARTS: snprintf(b, sizeof b, "%s", PARTS_TXT[k % 5]); break;
+    case P_TIMING: snprintf(b, sizeof b, "%s", TIMING_TXT[k & 1]); break;
+    case P_DELAY: snprintf(b, sizeof b, "%d", k); break;
+    case P_PATTERN: snprintf(b, sizeof b, "%s", PATTERN_TXT[k & 1]); break;
+    case P_CV: snprintf(b, sizeof b, "%s", CV_TXT[k % 3]); break;
+    case P_CV_LEVEL: snprintf(b, sizeof b, "%s", LEVEL_TXT[k % 3]); break;
+    case P_CV_TIME: snprintf(b, sizeof b, "%s", TIME_TXT[k & 3]); break;
+    case P_REPORT: snprintf(b, sizeof b, "%s", k ? "On" : "Off"); break;
     case P_STATUS: {
-        unsigned long bad = count_get(&s->failed) + count_get(&s->dropped);
-        if (!s->seq)
+        unsigned long bad = count_get(&s->out.failed) + count_get(&s->out.dropped);
+        if (!s->out.seq)
             snprintf(b, sizeof b, "No ALSA");
         else if (bad)
             snprintf(b, sizeof b, "Lost %lu", bad > 9999 ? 9999UL : bad);
@@ -287,7 +568,7 @@ static void param_text(Inst *s, int i, char *dst)
             snprintf(b, sizeof b, "OK");
         break;
     }
-    default: snprintf(b, sizeof b, "%d", k + 1); break;
+    default: snprintf(b, sizeof b, "%d", k + 1); break; /* channels, CV slot */
     }
     copy_str(dst, b);
 }
@@ -301,12 +582,19 @@ static intptr_t dispatcher(AEffect *e, int32_t op, int32_t idx, intptr_t val, vo
         return 0;
     switch (op) {
     case effOpen:
-        alsa_open(s); /* the MPC calls open twice; the second does nothing */
+        /* the MPC calls open twice; the second does nothing */
+        out_open(&s->out, "GEN-1 Test", PORT_NAME);
+        if (!s->thread_on && pthread_create(&s->thread, NULL, worker, s) == 0)
+            s->thread_on = 1;
         return 0;
     case effClose:
+        if (s->thread_on) {
+            __atomic_store_n(&s->stop, 1, __ATOMIC_RELAXED);
+            pthread_join(s->thread, NULL);
+            s->thread_on = 0;
+        }
         all_off_now(s);
-        if (s->seq)
-            snd_seq_close(s->seq);
+        out_close(&s->out);
         e->object = NULL;
         free(s);
         return 0;
@@ -370,10 +658,10 @@ __attribute__((visibility("default"))) AEffect *VSTPluginMain(audioMasterCallbac
     s->sr = 44100.0;
     for (int i = 0; i < NPAR; i++)
         s->par[i] = PAR_DEF[i];
-    for (int i = 0; i < 5; i++)
-        s->port[i] = -1;
     xp_reset(&s->xp);
     tp_reset(&s->tp);
+    out_init(&s->out);
+    find_report_path(s);
 
     AEffect *e = &s->fx;
     e->magic = kEffectMagic;

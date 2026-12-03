@@ -1,5 +1,5 @@
-GEN-1 PORT TEST (MPC plugin test build, work-order item 10.1)
-===============================================================
+GEN-1 PORT TEST (MPC plugin test build, work-order items 10.1 to 10.3)
+=======================================================================
 
 What it is
 ----------
@@ -7,6 +7,7 @@ An instrument plugin for the MPC Live II (MPC OS 3.10.1 or later) that plays a f
 four-part pattern, from the MPC's transport, out of its own MIDI ports. MPC tracks can
 pick those ports as MIDI input and send them to your gear. It is a test: GEN-1 itself
 goes in later (item 10.4). Unofficial route (from Open MPC); an MPC OS update can break it.
+It also has the tools for the timing test (10.2) and the CV test (10.3), see below.
 
 The pattern, per 4/4 bar, on your rig's channels (all changeable on the plugin page):
   Part A  ch 4   Tanzbaer Lite  kick (36) on every beat, closed hat (43) on every "and"
@@ -22,6 +23,14 @@ Plugin page
   Part A..D ch   the channel each part plays on
   Parts      All, or one part alone (the MPC's track mute does not stop a plugin's ports)
   Status     OK / Lost n (notes the port refused) / No ALSA (the ports could not be opened)
+  Timing     Direct (notes leave at the start of each audio block, about 3 ms steps) or
+             Queue (each note timed to its place inside the block by ALSA). Change it while stopped.
+  Delay ms   0..40: sends the notes that much later, to line them up with the MPC's own tracks
+  Pattern    Test (the four parts above) or 16ths (part A's kick on every 16th, for timing)
+  CV out     Off / Watch / Ramp (see "CV" below). Off unless you choose it.
+  CV slot    1..8, CV level 25/50/100 %, CV time 2/4/8/16 s: the ramp's slot, height and length
+  Report     On: the plugin writes "GEN-1 report.txt" into its own folder on the stick
+             every 2 s (what it saw: ports, timing numbers, CV findings). Send me that file.
 
 Before you start
 ----------------
@@ -66,7 +75,32 @@ Check (note where it stops working)
 10. Status on the plugin page (it may only refresh when you reopen the page).
 
 Send back: the OS version, the last step that worked, DIN and/or USB results, the Status
-text, and anything odd (timing, doubled notes at the loop point, hung notes).
+text, anything odd (timing, doubled notes at the loop point, hung notes), and the file
+"GEN-1 report.txt" from the plugin's folder on the stick (stop the MPC first).
+
+Timing (10.2, after the checks above pass)
+------------------------------------------
+Pattern = 16ths, Parts = All, Delay 0. On the Tanzbaer track (input ch 4), record 2 bars four times:
+  a) Timing Direct     b) Timing Queue     c) Queue with a Delay you like by ear     d) Direct, same Delay
+Each time, open the recorded notes in the MPC's list / step edit and note how far the notes sit off the
+16th grid (in ticks: the MPC counts 960 per beat, so at 120 BPM one tick is about 0.5 ms), the earliest
+and the latest. Also say which one sounds tightest against an MPC drum track playing 16ths.
+For the ear test, the blip on the plugin's own audio marks where each beat was meant to be.
+
+CV (10.3, optional, only if you want to try it; nothing here is needed for MIDI)
+--------------------------------------------------------------------------------
+The Live II's CV jacks are fed through an internal MPC port called "Private". The same port carries
+the MPC's own panel and LED traffic. Nobody has written to it from a plugin before.
+1. Watch (read-only, safe): set CV out = Watch, play for 10 s with no CV track, then add a CV track
+   driving jack 1 (an LFO or a long note), play another 10 s. The report then shows whether the port
+   exists on the Live II and how much the MPC sends to it. Nothing is written to the port.
+2. Ramp (writes to the port): only after Watch found the port, and with NO CV track on the slot used.
+   Patch the first CV jack (tip of TRS jack 1, needs a TRS to two TS cable) to something with a CV
+   input, e.g. the MB-33's filter CV in, or a multimeter. CV out = Ramp, CV slot 1, CV level 25 %,
+   Play: the voltage should rise and fall slowly (CV time). Stop puts it back to 0 V.
+   If LEDs, pads or screen act oddly: Stop, set CV out = Off; if needed power-cycle the MPC.
+   Slot 1 uses the message format seen on a Live III; slots 2..8 are guesses.
+
 
 Remove
 ------
@@ -77,7 +111,8 @@ External Plugin Support (and Enable Enhancements) off.
 Licence
 -------
 GEN-1 Port Test, (c) 2026 grumo. GPL-3.0-only; private test build, not for sharing.
-The ALSA-port route and the VST2 layout follow Open MPC's midiport.c and MIDI timing notes
+The ALSA-port route, the VST2 layout and the CV message format follow Open MPC's midiport.c,
+MIDI timing notes and CV notes
 (open-mpc/mpc-vst-plugins), MIT licence, Copyright (c) 2026 sd88me:
   Permission is hereby granted, free of charge, to any person obtaining a copy of this software
   and associated documentation files (the "Software"), to deal in the Software without

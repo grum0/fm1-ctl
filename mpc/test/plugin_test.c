@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Host test for the MPC plugin's VST2 shell (plugin.c), driven the way the MPC's host contract describes:
- * VSTPluginMain, open twice, parameter queries and the parameter-0 nudge, playing blocks of every allowed size,
- * stop, suspend, close. ALSA may be missing here (no sequencer device); the plugin must carry on without it. */
+ * VSTPluginMain, open twice, parameter queries and the parameter-0 nudge, playing blocks of every allowed size in
+ * both timings and with a delay, CV Watch and Ramp (no `Private` port here), stop, suspend, close, and the report
+ * file. ALSA may be missing here (no sequencer device); the plugin must carry on without it. */
 #include "../plugin.c"
 
 static int fails;
@@ -21,7 +22,7 @@ int main(void)
     CHECK(e && e->magic == kEffectMagic && e->object && e->resvd2 == 0, "identity");
     if (!e)
         return 1;
-    CHECK(e->numParams == NPAR && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
+    CHECK(e->numParams == NPAR && NPAR == 16 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
     CHECK(e->processReplacing && e->setParameter && e->getParameter && e->process, "functions");
 
     char buf[64];
@@ -64,30 +65,65 @@ int main(void)
     ti.flags = kVstTransportPlaying | kVstPpqPosValid | kVstTempoValid;
     ti.tempo = 120.0;
     ti.sampleRate = 44100.0;
-    double pos = 0.0;
-    int loud = 0;
-    static const int sizes[] = { 128, 32, 512, 96 };
-    for (int b = 0; b < 2000; b++) {
-        int fr = sizes[b % 4];
-        ti.ppqPos = pos;
-        e->processReplacing(e, NULL, out, fr);
-        for (int f = 0; f < fr; f++)
-            if (l[f] > 0.01f || l[f] < -0.01f) loud++;
-        pos += fr * 120.0 / (60.0 * 44100.0);
-    }
-    CHECK(loud > 100, "blip heard (%d loud frames)", loud);
     Inst *s = self(e);
-    CHECK(s->tp.nheld > 0 && s->tp.nheld <= 6, "held while playing: %d", s->tp.nheld);
-    ti.flags = kVstPpqPosValid | kVstTempoValid; /* stop */
-    e->processReplacing(e, NULL, out, 128);
-    CHECK(s->tp.nheld == 0, "nothing held after stop: %d", s->tp.nheld);
+    double pos = 0.0;
+    static const int sizes[] = { 128, 32, 512, 96 };
+    /* four runs: direct, direct with 20 ms delay, queue, queue with 7 ms delay and the 16ths pattern, CV Ramp */
+    for (int run = 0; run < 4; run++) {
+        e->setParameter(e, P_TIMING, run >= 2 ? 1.0f : 0.0f);
+        e->setParameter(e, P_DELAY, run == 1 ? 20.0f / 40.0f : run == 3 ? 7.0f / 40.0f : 0.0f);
+        e->setParameter(e, P_PATTERN, run == 3 ? 1.0f : 0.0f);
+        e->setParameter(e, P_CV, run == 3 ? 1.0f : 0.5f);
+        unsigned long before = s->out.sent + s->out.failed;
+        int loud = 0;
+        ti.flags = kVstTransportPlaying | kVstPpqPosValid | kVstTempoValid;
+        for (int b = 0; b < 1500; b++) {
+            int fr = sizes[b % 4];
+            ti.ppqPos = pos;
+            e->processReplacing(e, NULL, out, fr);
+            for (int f = 0; f < fr; f++)
+                if (l[f] > 0.01f || l[f] < -0.01f) loud++;
+            pos += fr * 120.0 / (60.0 * 44100.0);
+        }
+        CHECK(loud > 100, "run %d: blip heard (%d loud frames)", run, loud);
+        CHECK((run == 3 || s->tp.nheld > 0) && s->tp.nheld <= 8, "run %d: held while playing: %d", run, s->tp.nheld);
+        if (run == 1)
+            CHECK(s->out.queued_max > 0, "run 1: the delay holds events");
+        ti.flags = kVstPpqPosValid | kVstTempoValid; /* stop */
+        for (int b = 0; b < 20; b++)
+            e->processReplacing(e, NULL, out, 128);
+        CHECK(s->tp.nheld == 0, "run %d: nothing held after stop: %d", run, s->tp.nheld);
+        CHECK(ring_count(&s->out.ring) == 0, "run %d: delay ring empty after stop", run);
+        CHECK(s->out.sent + s->out.failed > before + 100, "run %d: events went out", run);
+        CHECK(s->out.dropped == 0, "run %d: dropped %lu", run, s->out.dropped);
+    }
     e->dispatcher(e, effGetParamDisplay, P_STATUS, 0, buf, 0.0f);
-    printf("plugin_test: ALSA %s, status '%s', sent %lu, failed %lu\n", s->seq ? "open" : "not available", buf,
-           s->sent, s->failed);
-    CHECK(s->seq ? (s->failed == 0 && s->sent > 0) : !strcmp(buf, "No ALSA"), "status");
+    printf("plugin_test: ALSA %s, status '%s', sent %lu, failed %lu\n", s->out.seq ? "open" : "not available", buf,
+           s->out.sent, s->out.failed);
+    CHECK(s->out.seq ? (s->out.failed == 0 && s->out.sent > 0) : !strcmp(buf, "No ALSA"), "status");
+    e->dispatcher(e, effGetParamDisplay, P_DELAY, 0, buf, 0.0f);
+    CHECK(!strcmp(buf, "7"), "Delay ms text %s", buf);
+    e->dispatcher(e, effGetParamDisplay, P_CV, 0, buf, 0.0f);
+    CHECK(!strcmp(buf, "Ramp"), "CV out text %s", buf);
 
+    char path[600];
+    snprintf(path, sizeof path, "%s", s->report_path);
     e->dispatcher(e, effMainsChanged, 0, 0, NULL, 0.0f);
     e->dispatcher(e, effClose, 0, 0, NULL, 0.0f);
+
+    /* the report, written at close */
+    FILE *f = path[0] ? fopen(path, "r") : NULL;
+    CHECK(f != NULL, "report at '%s'", path);
+    if (f) {
+        static char text[16384];
+        size_t n = fread(text, 1, sizeof text - 1, f);
+        text[n] = 0;
+        fclose(f);
+        CHECK(strstr(text, "GEN-1 Port Test") && strstr(text, "starts 4, stops 4") && strstr(text, "CV out: Ramp"),
+              "report contents:\n%s", text);
+        CHECK(strstr(text, "Private") != NULL, "report says what it found of the Private port");
+        remove(path);
+    }
     if (fails) {
         printf("mpc plugin_test: %d failures\n", fails);
         return 1;

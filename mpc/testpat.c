@@ -80,9 +80,15 @@ static int offs_until(tp_state *s, double upto, int incl, double base, double pp
 }
 
 /* What part `p` plays on 16th k: note, velocity and gate (quarter notes); returns 0 if nothing. */
-static int pattern(int p, long k, int *note, int *vel, double *gate)
+static int pattern(int p, long k, int sixteenths, int *note, int *vel, double *gate)
 {
     long s16 = floor_mod(k, 16), bar = floor_div(k, 16);
+    if (sixteenths) {
+        if (p != 0)
+            return 0;
+        *note = 36; *vel = 100; *gate = 0.1;
+        return 1;
+    }
     switch (p) {
     case 0:
         if (s16 % 4 == 0) { *note = 36; *vel = 100; *gate = 0.2; return 1; }
@@ -122,7 +128,7 @@ int tp_block(tp_state *s, const tp_cfg *c, const xp_span *sp, int nsp, int flags
             for (int p = 0; p < TP_PARTS; p++) {
                 int note, vel;
                 double gate;
-                if ((c->only && c->only != p + 1) || !pattern(p, k, &note, &vel, &gate))
+                if ((!c->sixteenths && c->only && c->only != p + 1) || !pattern(p, k, c->sixteenths, &note, &vel, &gate))
                     continue;
                 const unsigned char port = (unsigned char)(c->four_ports ? 1 + p : 0);
                 const unsigned char chan = (unsigned char)(c->chan[p] & 15);

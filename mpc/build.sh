@@ -20,6 +20,7 @@ NAME="GEN-1 Port Test"
 VENDOR="grumo"
 DIR="out/VST2 Plugins/$VENDOR - VST - $NAME"
 SO="gen1-porttest-arm32.so"
+COMMIT=$(printf '%.7s' "${GITHUB_SHA:-local}")
 
 uname -m
 gcc --version | head -1
@@ -28,14 +29,18 @@ echo "== host tests on this CPU (no sanitizers under emulation)"
 mkdir -p build
 gcc -std=c11 -O2 -Wall -Wextra -Werror -o build/xport_test test/xport_test.c xport.c testpat.c
 ./build/xport_test
-gcc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -o build/plugin_test test/plugin_test.c xport.c testpat.c -lasound
+gcc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -o build/unit_test test/unit_test.c testpat.c xport.c cv.c -lasound
+./build/unit_test
+gcc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -pthread -o build/plugin_test test/plugin_test.c xport.c testpat.c \
+    out.c cv.c -lasound
 ./build/plugin_test
 
 echo "== plugin $VERSION"
 rm -rf out
 mkdir -p "$DIR/VST"
-gcc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -fPIC -shared -fvisibility=hidden -Wl,-z,defs \
-    -DPT_VERSION="$NUM" -o "$DIR/VST/$SO" plugin.c xport.c testpat.c -lasound
+gcc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -fPIC -shared -fvisibility=hidden -pthread -Wl,-z,defs \
+    -DPT_VERSION="$NUM" -DPT_VERSION_TEXT="\"$VERSION ($COMMIT)\"" \
+    -o "$DIR/VST/$SO" plugin.c xport.c testpat.c out.c cv.c -lasound
 strip --strip-unneeded "$DIR/VST/$SO"
 
 # What the MPC needs from the library: only VSTPluginMain exported, libasound linked, an old enough glibc.

@@ -10,7 +10,9 @@
  *   D  long   one note held 3 beats from beat 1: 60 in odd bars,     1 note    (JV-1010 part 1, ch 13)
  *             67 in even bars, so a jump or loop is audible
  * Note-offs run on their own clock, which keeps counting across loop wraps, so a note held over the loop end
- * still ends on time. A jump or stop cuts every sounding note. */
+ * still ends on time. A jump or stop cuts every sounding note.
+ * The timing pattern (tp_cfg.sixteenths, item 10.2) is part A's kick on every 16th, nothing else: 16 notes a bar to
+ * record back into the MPC and read the offsets from its event list. */
 #ifndef GEN1_TESTPAT_H
 #define GEN1_TESTPAT_H
 
@@ -43,6 +45,7 @@ typedef struct {
     int chan[TP_PARTS];     /* 0..15 */
     int four_ports;         /* 0: every part on port 0; 1: part i on port 1 + i */
     int only;               /* 0: all parts; 1..4: that part alone */
+    int sixteenths;         /* timing test (10.2): part A plays 36 on every 16th instead, the rest are silent */
 } tp_cfg;
 
 void tp_reset(tp_state *s);

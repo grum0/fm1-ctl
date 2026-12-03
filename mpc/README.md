@@ -10,8 +10,8 @@ not for sharing** (the licence question for a GPL plugin inside the MPC app is o
 | Step | What | State |
 | --- | --- | --- |
 | 10.1 | Test plugin "GEN-1 Port Test": own ALSA ports, a fixed four-part pattern from the MPC's transport | built (0.1.0); waits for Grumo's Live II test |
-| 10.2 | Timing: timestamped queue vs direct output, output delay | next |
-| 10.3 | CV through the `Private` port: read-only check, then a slow ramp | next |
+| 10.2 | Timing: timestamped queue vs direct output, output delay, a 16ths pattern, measurements in the report | tools built (0.2.0); waits for the test |
+| 10.3 | CV through the `Private` port: Watch (read-only byte counters) and a slow Ramp, off by default | tools built (0.2.0); waits for the test |
 | 10.4 | GEN-1 on the skeleton (`eng_render` from the MPC transport) | after 10.1 passes |
 
 ## Files
@@ -19,7 +19,11 @@ not for sharing** (the licence question for a GPL plugin inside the MPC app is o
 - `xport.c`, `xport.h`: the host's transport, block by block, as spans of song position to play (sent at the
   block's start, high-water mark, loop wraps split, jumps re-anchored). Portable C, no allocation; 10.4 reuses it.
 - `testpat.c`, `testpat.h`: the 10.1 test pattern and its held notes, on a note clock that runs on across wraps.
-- `plugin.c`: the VST2 shell (hand-written ABI declarations, no Steinberg header), parameters, ALSA ports, blip.
+- `out.c`, `out.h`, `ring.h`: MIDI out through the plugin's ALSA client: direct or on its own queue, output delay.
+- `cv.c`, `cv.h`: the `Private` port: found by name, its byte counter from `/proc/asound`, the ramp writer (worker
+  thread only).
+- `plugin.c`: the VST2 shell (hand-written ABI declarations, no Steinberg header), parameters, blip, measurements,
+  and a worker thread for CV and the report file (`GEN-1 report.txt` in the plugin's folder).
 - `test/`: host tests (`sh mpc/test/run.sh`, gcc or `CC=clang`; needs `libasound2-dev`).
 - `build.sh`: the Live II build and the plugin folder, run by CI in `arm32v7/gcc:12-bookworm`
   (`.github/workflows/mpc.yml`); the artifact `gen1-mpc-plugin-<version>` is ready to copy to a stick.
@@ -30,6 +34,8 @@ not for sharing** (the licence question for a GPL plugin inside the MPC app is o
 `processReplacing` never allocates, locks, logs or does file I/O. ALSA is opened non-blocking, so a full buffer
 drops an event (counted in the Status parameter) instead of blocking the MPC's audio thread. Parameters are
 atomics, read once per block. The MPC calls `open` twice and nudges parameter 0 at each prepare: both harmless.
+File I/O, `/proc` reads and the CV port live on the worker thread. Parameters are only ever added at the end (the
+MPC saves them by index).
 
 ## Credits and licences
 
