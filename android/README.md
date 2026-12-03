@@ -234,6 +234,26 @@ been tried). Version 0.2.0 adds:
 - **Multitouch faders**: nothing to build; each finger moves the slider under it (Compose routes every pointer to
   its own slider), so two can be moved together. To check on the phone.
 
+**0.7.0** (the new look, part 1; nothing else changes):
+
+- The look of mock-up V4 on the existing pages: every section is a hardware panel with a name strip, two screws
+  and a line in its device's colour (Drums orange, Bass teal, Chords violet, Arp yellow, Lead pink, Marble and the
+  top bar light blue, controller pages grey). Choices and on/off settings are buttons with an LED (lit = on; Mute
+  red, Solo yellow, Lock in the part's colour; Hold fill and Drop light while held); actions are hardware caps.
+- Top bar: Play / Stop with its LED, the chord and bar on a green LCD, the tempo on a red 7-segment display
+  (`---.-` while waiting for the MPC's clock), the beat LED, Panic.
+- Fonts: Barlow Condensed and Share Tech Mono (SIL OFL 1.1, see the credits).
+
+**0.7.1** (the new look, part 2):
+
+- **Knobs** for amounts: Swing, Feel and Mutate (Play → Groove); Density and Flair on every part, Marble's Spread,
+  Bias, Shape, Steps, Shuffle and Length (Parts); the drums' Density, Ghosts, Flair and the three lane-group
+  densities, Flam, Ratchets and Space, Grids' Map X / Y, Chaos and accents (Drums). **Drag up or down**; move
+  sideways first for fine steps; **double-tap for the default**. While you turn one, its value shows above it.
+  The knob's teeth turn with it; the light stays put.
+- **Faders** for every other slider: tap or drag anywhere on it, double-tap for the default.
+- **The GRUMO sticker**, a little crooked, under the Chords' Density knob (Parts).
+
 **0.5.3** (full Grids controls, density per lane group, Ghosts):
 
 - **Density per lane group** (Drums): kick, snare / clap / rim, and percussion and hats, each on top of Density, in

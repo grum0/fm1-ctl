@@ -106,12 +106,7 @@ fun SliderRow(
             Text(label, style = MaterialTheme.typography.bodyMedium)
             Text(fmt(v), style = MaterialTheme.typography.bodyMedium, color = valueColor())
         }
-        Slider(
-            value = v.toFloat().coerceIn(lo.toFloat(), hi.toFloat()),
-            onValueChange = { s.set(id, it.roundToInt()) },
-            valueRange = lo.toFloat()..hi.toFloat(),
-            colors = accentSlider(),
-        )
+        Fader(v, lo, hi, Native.nDefault(id)) { if (it != s.vals[id]) s.set(id, it) }
     }
 }
 
@@ -127,12 +122,7 @@ fun ValueSlider(label: String, value: Int, onChange: (Int) -> Unit, max: Int = 1
                 color = valueColor(),
             )
         }
-        Slider(
-            value = value.toFloat(),
-            onValueChange = { onChange(it.roundToInt().coerceIn(0, max)) },
-            valueRange = 0f..max.toFloat(),
-            colors = accentSlider(),
-        )
+        Fader(value, 0, max, null) { if (it != value) onChange(it.coerceIn(0, max)) }
     }
 }
 

@@ -33,17 +33,24 @@ fun PartCard(s: Store, p: Int) {
         Pick("Mode", modes.getOrElse(s.vals[F.part(p, F.PF_MODE)]) { "?" }, modes) { s.set(F.part(p, F.PF_MODE), it) }
         if (p == F.GP_BASS) Pick("With the kick", COUPLES.getOrElse(s.vals[F.COUPLE]) { "?" }, COUPLES) { s.set(F.COUPLE, it) }
         if (p == F.GP_CHORD) Pick("Voicing", VOICINGS.getOrElse(s.vals[F.VOICE]) { "?" }, VOICINGS) { s.set(F.VOICE, it) }
-        SliderRow(s, "Density", F.part(p, F.PF_DENS))
-        SliderRow(s, if (p == F.GP_RAND) "Chance" else "Flair", F.part(p, F.PF_FLAIR))
+        // 0.7.1: the GRUMO sticker sits under the Chords' Density knob, as on mock-up V4
+        KnobRow(
+            s,
+            KnobSpec("Density", F.part(p, F.PF_DENS), sticker = p == F.GP_CHORD),
+            KnobSpec(if (p == F.GP_RAND) "Chance" else "Flair", F.part(p, F.PF_FLAIR)),
+        )
         if (p == F.GP_RAND) {
-            SliderRow(s, "Spread", F.SPREAD, { "$it scale steps" })
             // 0.5.4: after Mutable Instruments' Marbles
-            SliderRow(s, "Bias", F.M_BIAS, { if (it == 64) "middle" else if (it < 64) "low $it" else "high $it" })
-            SliderRow(s, "Shape", F.M_SHAPE, { if (it == 64) "even" else if (it < 64) "bell $it" else "edges $it" })
-            SliderRow(s, "Steps", F.M_STEPS, { if (it >= 127) "the whole pool" else if (it < 32) "root only" else if (it < 64) "root and fifth" else "with the thirds" })
+            KnobRow(
+                s,
+                KnobSpec("Spread", F.SPREAD, { "$it scale steps" }),
+                KnobSpec("Bias", F.M_BIAS, { if (it == 64) "middle" else if (it < 64) "low $it" else "high $it" }),
+                KnobSpec("Shape", F.M_SHAPE, { if (it == 64) "even" else if (it < 64) "bell $it" else "edges $it" }),
+                KnobSpec("Steps", F.M_STEPS, { if (it >= 127) "the whole pool" else if (it < 32) "root only" else if (it < 64) "root and fifth" else "with the thirds" }),
+                KnobSpec("Shuffle", F.M_SHUFFLE, { if (it == 0) "off" else "$it" }),
+                KnobSpec("Length", F.M_LEN, { if (it == 16) "one bar" else "$it steps" }),
+            )
             SwitchRow("Memory (fresh notes stay in the loop)", s.vals[F.M_MEMORY] == 1) { s.set(F.M_MEMORY, if (it) 1 else 0) }
-            SliderRow(s, "Shuffle", F.M_SHUFFLE, { if (it == 0) "off" else "$it" })
-            SliderRow(s, "Length", F.M_LEN, { if (it == 16) "one bar" else "$it steps" })
             Pick("Rhythm", MRHYTHM.getOrElse(s.vals[F.M_RHYTHM]) { "?" }, MRHYTHM) { s.set(F.M_RHYTHM, it) }
         }
         if (p == F.GP_CHORD) Pick("Make room for the lead", ROOMS.getOrElse(s.vals[F.ROOM]) { "?" }, ROOMS) { s.set(F.ROOM, it) }

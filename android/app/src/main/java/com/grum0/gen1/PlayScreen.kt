@@ -77,8 +77,12 @@ fun PlayScreen(s: Store) {
         Section("Perform") { Perform(s) }
 
         Section("Groove") {
-            SliderRow(s, "Swing", F.SWING, { if (it == 0) "Style" else "${49 + it}%" })
-            SliderRow(s, "Feel", F.FEEL, { if (it == 8) "8 (as written)" else "$it" })
+            KnobRow(
+                s,
+                KnobSpec("Swing", F.SWING, { if (it == 0) "Style" else "${49 + it}%" }),
+                KnobSpec("Feel", F.FEEL, { if (it == 8) "8 (as written)" else "$it" }),
+                KnobSpec("Mutate", F.MUTATE),
+            )
             SliderRow(s, "Straighten the hats", F.HAT_STRAIGHT, { if (it == 0) "off: they swing with the kit" else if (it == 100) "straight" else "$it%" })
             SwitchRow("Cut-A-Dor's pocket on the styles' drums (by Feel)", s.vals[F.POCKET] == 1) {
                 s.set(F.POCKET, if (it) 1 else 0)
@@ -92,7 +96,6 @@ fun PlayScreen(s: Store) {
                     "Italo disco), the clap a little different each bar (Miami bass, Jersey club, Chicago jack, Ballroom).",
                 style = MaterialTheme.typography.bodySmall,
             )
-            SliderRow(s, "Mutate", F.MUTATE)
             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text("Phrase", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                 Stepper("${PHRASES[s.vals[F.PHRASE]]} bars", { s.set(F.PHRASE, s.vals[F.PHRASE] - 1) }, { s.set(F.PHRASE, s.vals[F.PHRASE] + 1) })

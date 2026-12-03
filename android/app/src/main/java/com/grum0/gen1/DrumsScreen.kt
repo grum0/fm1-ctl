@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.dp
 
 private val SIM2 = listOf("Snare layer", "Crash", "Percussion")
 private val HATS = listOf("With the kit", "1/4", "1/8", "1/16")
-private val GROUPS = listOf("Kick density", "Snare, clap, rim density", "Percussion and hats density")
+private val GROUPS = listOf("Kick", "Snare clap rim", "Perc and hats")
 private val VOICES = listOf("BD", "SD", "HH")
 private val GRES = listOf("half speed", "normal", "double speed")
 private val ST_LEVEL = listOf("Pressure (the pad's level per hit)", "Ghost-snare pad (soft snares)", "Both")
@@ -57,11 +57,18 @@ fun DrumsScreen(s: Store) {
             SwitchRow("Play", s.vals[F.part(drums, F.PF_ON)] == 1) { s.set(F.part(drums, F.PF_ON), if (it) 1 else 0) }
             Pick("Mode", modes.getOrElse(s.vals[F.part(drums, F.PF_MODE)]) { "?" }, modes) { s.set(F.part(drums, F.PF_MODE), it) }
             Pick("Lanes sent", s.dsetNames.getOrElse(s.vals[F.DSET]) { "?" }, s.dsetNames) { s.set(F.DSET, it) }
-            SliderRow(s, "Density", F.part(drums, F.PF_DENS))
-            for (g in 0 until 3)                         // 0.5.3: on top of Density, in every mode (Grids: BD / SD / HH fill)
-                SliderRow(s, GROUPS[g], F.DENS_GRP0 + g, { if (it == 0) "as Density" else if (it > 0) "+$it" else "$it" })
-            SliderRow(s, "Ghosts (soft snares in the gaps)", F.GHOSTS, { if (it == 0) "off" else "$it" })
-            SliderRow(s, "Flair", F.part(drums, F.PF_FLAIR))
+            val grp: (Int) -> String = { if (it == 0) "as Density" else if (it > 0) "+$it" else "$it" }
+            KnobRow(
+                s,
+                KnobSpec("Density", F.part(drums, F.PF_DENS)),
+                KnobSpec("Ghosts", F.GHOSTS, { if (it == 0) "off" else "$it" }),
+                KnobSpec("Flair", F.part(drums, F.PF_FLAIR)),
+                // 0.5.3: on top of Density, in every mode (Grids: BD / SD / HH fill)
+                KnobSpec(GROUPS[0], F.DENS_GRP0, grp),
+                KnobSpec(GROUPS[1], F.DENS_GRP0 + 1, grp),
+                KnobSpec(GROUPS[2], F.DENS_GRP0 + 2, grp),
+            )
+            Text("Ghosts: soft snares in the gaps. The second row adds to Density per lane group.", style = MaterialTheme.typography.bodySmall)
             Pick("Simmons lane 2", SIM2.getOrElse(s.vals[F.SIM2]) { "?" }, SIM2) { s.set(F.SIM2, it) }
             Pick(
                 "Simmons channel",
@@ -99,12 +106,19 @@ fun DrumsScreen(s: Store) {
         Section("Hats, flams, fills") {
             Text("Closed hat", style = MaterialTheme.typography.bodyMedium)
             ChipGrid(HATS, { it == s.vals[F.HAT_DENS] }, 4) { s.set(F.HAT_DENS, it) }
-            SliderRow(s, "Flam (grace notes before the snare)", F.FLAM, { if (it == 0) "off" else "$it" })
             Pick("Fill", FILLS.getOrElse(s.vals[F.FILL_EVERY]) { "?" }, FILLS) { s.set(F.FILL_EVERY, it) }
-            SliderRow(s, "Ratchets (32nd hats, snare rushes)", F.RATCHET, { if (it == 0) "the style's" else "$it" })
-            SliderRow(s, "Space (hats and percussion leave the phrase's end)", F.SPACE, {
-                if (it < 35) "off" else if (it < 61) "the last beat" else if (it < 75) "the last beat, thinner" else "the last two beats"
-            })
+            KnobRow(
+                s,
+                KnobSpec("Flam", F.FLAM, { if (it == 0) "off" else "$it" }),
+                KnobSpec("Ratchets", F.RATCHET, { if (it == 0) "the style's" else "$it" }),
+                KnobSpec("Space", F.SPACE, {
+                    if (it < 35) "off" else if (it < 61) "the last beat" else if (it < 75) "the last beat, thinner" else "the last two beats"
+                }),
+            )
+            Text(
+                "Flam: grace notes before the snare. Ratchets: 32nd hats and snare rushes. Space: hats and percussion leave the phrase's end.",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
 
         Section("Grids (mode Grids)") {
@@ -118,12 +132,10 @@ fun DrumsScreen(s: Store) {
                 }
             } else {
                 XyPad(s)
-                SliderRow(s, "Map X", F.GX)
-                SliderRow(s, "Map Y", F.GY)
-                SliderRow(s, "Chaos", F.CHAOS)
+                KnobRow(s, KnobSpec("Map X", F.GX), KnobSpec("Map Y", F.GY), KnobSpec("Chaos", F.CHAOS))
             }
             Text("Fill per voice: the kick, snare and percussion density above.", style = MaterialTheme.typography.bodySmall)
-            for (v in 0 until 3) SliderRow(s, "${VOICES[v]} accent", F.G_ACC0 + v, { "+$it" })
+            KnobRow(s, *Array(3) { v -> KnobSpec("${VOICES[v]} accent", F.G_ACC0 + v, { "+$it" }) })
             Pick("Clock", GRES.getOrElse(s.vals[F.G_RES]) { "?" }, GRES) { s.set(F.G_RES, it) }
             SwitchRow("Loudest hats to the open hat", s.vals[F.G_OHAT] == 1) { s.set(F.G_OHAT, if (it) 1 else 0) }
             SmallButton("Reset: the pattern from step 1 at the next bar") { Native.nGridsReset() }
