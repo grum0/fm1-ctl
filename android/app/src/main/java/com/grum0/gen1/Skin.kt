@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -176,7 +177,7 @@ fun DevicePanel(title: String, accent: Color = accentFor(title), modifier: Modif
                     // drop shadow
                     drawRoundRect(Color.Black.copy(alpha = 0.55f), Offset(0f, 4.dp.toPx()), size, rad)
                     drawRoundRect(Brush.verticalGradient(0f to PanelTop, 0.35f to PanelMid, 1f to PanelBottom), cornerRadius = rad)
-                    drawRect(grain, alpha = 0.55f)
+                    drawRoundRect(grain, cornerRadius = rad, alpha = 0.55f)   // (0.7.4: not in the corners outside the panel)
                     // light on the top edge, dark at the bottom, a black outline
                     drawLine(Color.White.copy(alpha = 0.11f), Offset(rad.x, 1f), Offset(size.width - rad.x, 1f), 1.dp.toPx())
                     drawRoundRect(PanelEdge, cornerRadius = rad, style = Stroke(1.dp.toPx()))
@@ -326,7 +327,8 @@ fun LedButton(
                 Led(on, accent)
                 Spacer(Modifier.height(4.dp))
             }
-            Text(text, style = CapLabel, color = CapText, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            // 0.7.4: a long label wraps to a second line rather than being cut (ChipGrid evens the row's heights)
+            Text(text, style = CapLabel, color = CapText, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, lineHeight = 15.sp)
         }
     }
 }
@@ -336,15 +338,21 @@ fun LedButton(
 fun MomentaryLedButton(text: String, modifier: Modifier = Modifier, accent: Color = LocalAccent.current, onHeld: (Boolean) -> Unit) {
     var down by remember { mutableStateOf(false) }
     val plain = LocalPlain.current
+    val held by rememberUpdatedState(onHeld)
     Box(
         modifier
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
                     down = true
-                    onHeld(true)
-                    tryAwaitRelease()
-                    down = false
-                    onHeld(false)
+                    held(true)
+                    // 0.7.4: let go in `finally`, so a scroll that takes the touch, or the page changing while held
+                    // (a second finger on the navigation), can't leave Hold fill or Drop on
+                    try {
+                        tryAwaitRelease()
+                    } finally {
+                        down = false
+                        held(false)
+                    }
                 })
             }
             .padding(3.dp)

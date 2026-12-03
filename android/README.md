@@ -254,6 +254,14 @@ been tried). Version 0.2.0 adds:
 - **Faders** for every other slider: tap or drag anywhere on it, double-tap for the default.
 - **The GRUMO sticker**, a little crooked, under the Chords' Density knob (Parts; from 0.7.3 beside the seed on Play).
 
+**0.7.4** (review of the new look):
+
+- **Hold fill and Drop can no longer stay on** if the touch is taken by a scroll or the page changes while one is
+  held (a second finger on the navigation): they let go whatever ends the touch. (The same could happen before 0.7.)
+- LED button labels wrap to a second line instead of being cut, and a row's buttons keep one height.
+- Knobs and faders work with TalkBack (value read out, swipe to change), like the old sliders.
+- The panels' grain no longer shows in the corners outside them.
+
 **0.7.3**: the GRUMO sticker moved to the Play page, beside the seed (under the Chords' Density knob the knob
 hid it on a phone in portrait).
 

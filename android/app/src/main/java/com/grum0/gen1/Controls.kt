@@ -40,6 +40,11 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -53,6 +58,19 @@ import kotlin.math.sin
 
 /* 0.7.1, the reskin part 2: the one knob and the one fader of mock-up V4, drawn in code (no rendered images), and
  * the GRUMO sticker. Knobs for amounts and character, set in rows; faders for everything still in a slider row. */
+
+/** 0.7.4: knobs and faders as adjustable controls for TalkBack (value, range, set by swipe), like Material's
+ *  slider. `state` is what is read out; null reads the number. */
+private fun Modifier.adjustable(value: Int, lo: Int, hi: Int, state: String?, set: (Int) -> Unit): Modifier =
+    semantics {
+        if (state != null) stateDescription = state
+        progressBarRangeInfo = ProgressBarRangeInfo(value.toFloat(), lo.toFloat()..hi.toFloat(), (hi - lo - 1).coerceAtLeast(0))
+        setProgress { v ->
+            val n = v.roundToInt().coerceIn(lo, hi)
+            if (n != value) set(n)
+            true
+        }
+    }
 
 private const val START_DEG = 135f   // the knob's travel: 270° clockwise from bottom left to bottom right
 private const val SWEEP_DEG = 270f
@@ -163,6 +181,7 @@ fun Knob(
         Box(
             Modifier
                 .size(76.dp, 62.dp)
+                .adjustable(value, lo, hi, "$label $text") { change(it) }
                 .pointerInput(lo, hi) {
                     detectDragGestures(
                         onDragStart = {
@@ -255,6 +274,7 @@ fun Fader(value: Int, lo: Int, hi: Int, default: Int?, modifier: Modifier = Modi
     val span = (hi - lo).coerceAtLeast(1)
     val capW = with(LocalDensity.current) { 16.dp.toPx() }
     fun at(x: Float, w: Float): Int {
+        if (w <= capW) return value                    // (0.7.4: not laid out yet)
         val f = ((x - capW / 2) / (w - capW)).coerceIn(0f, 1f)
         return lo + (f * span).roundToInt()
     }
@@ -262,6 +282,7 @@ fun Fader(value: Int, lo: Int, hi: Int, default: Int?, modifier: Modifier = Modi
         modifier
             .fillMaxWidth()
             .height(44.dp)
+            .adjustable(value, lo, hi, null) { change(it) }
             .pointerInput(lo, hi) {
                 detectHorizontalDragGestures(onDragStart = { change(at(it.x, size.width.toFloat())) }) { ch, _ ->
                     ch.consume()

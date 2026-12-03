@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -195,9 +198,9 @@ fun Pick(label: String, current: String, options: List<String>, modifier: Modifi
 @Composable
 fun ChipGrid(items: List<String>, selected: (Int) -> Boolean, perRow: Int, onClick: (Int) -> Unit) {
     items.indices.chunked(perRow).forEach { row ->
-        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             row.forEach { i ->
-                LedButton(items[i], selected(i), Modifier.weight(1f)) { onClick(i) }
+                LedButton(items[i], selected(i), Modifier.weight(1f).fillMaxHeight()) { onClick(i) }
             }
             repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
         }
