@@ -227,7 +227,10 @@ fun RigScreen(s: Store) {
                     "• Mutable Instruments, Grids by Emilie Gillet (GPL-3.0-or-later): the Grids drum maps, by way of " +
                     "Hortator's C port; the Marble part follows Marbles' random generators (MIT licence, Emilie Gillet), written anew.\n" +
                     "• MIDI Guide (midi.guide, Pencil Research and contributors, CC BY-SA 4.0): the controller maps " +
-                    "of the Tanzbär Lite, MBase 11, Hades, Monologue, JV-1010 and Volca FM in the instrument profiles.",
+                    "of the Tanzbär Lite, MBase 11, Hades, Monologue, JV-1010 and Volca FM in the instrument profiles.\n" +
+                    "• Fonts (SIL Open Font License 1.1): Barlow Condensed (The Barlow Project Authors) and Share Tech " +
+                    "Mono (Carrois Type Design, Ralph du Carrois; Reserved Font Name \"Share\"). Licence texts in the app's " +
+                    "assets/licenses.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }

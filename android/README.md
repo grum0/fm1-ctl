@@ -463,4 +463,9 @@ effects. The rest of the generators (`app/gen.c`) and of the app is GPL-3.0-or-l
 - **MIDI Guide** (https://midi.guide, Pencil Research and contributors, CC BY-SA 4.0): the controller maps of the
   Tanzbär Lite, MBase 11, Hades, Monologue, JV-1010 and Volca FM, copied unchanged in
   `tools/profiles/midiguide/` (with the licence) and turned into the instrument profiles from 0.5.7.
-- No fonts are bundled yet; their licences will be listed here when they are.
+- **Fonts** (from 0.7.0, SIL Open Font License 1.1, unchanged, in `app/src/main/res/font/`; the licence texts ship
+  in the APK under `assets/licenses/`): **Barlow Condensed** (Copyright 2017 The Barlow Project Authors,
+  https://github.com/jpt/barlow) for labels and **Share Tech Mono** (Copyright 2012 Carrois Type Design, Ralph du
+  Carrois, Reserved Font Name "Share") for the displays.
+- **The look** (from 0.7.0): our own design after mock-up V4 (panels, LEDs, LCD and the 7-segment tempo are drawn in
+  code); no third-party artwork.

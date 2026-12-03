@@ -1,5 +1,11 @@
 package com.grum0.gen1
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.foundation.layout.width
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
@@ -173,15 +179,15 @@ private fun Page(s: Store, tab: Int) {
 @Composable
 private fun Splash(buildId: String, onDone: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().background(Color(0xFF0B0B0D)).clickable(onClick = onDone),
+        Modifier.fillMaxSize().background(RackBg).clickable(onClick = onDone),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Logo(Modifier.size(width = 236.dp, height = 80.dp))
         Spacer(Modifier.height(18.dp))
-        Box(Modifier.size(width = 236.dp, height = 3.dp).background(Accent))
+        Box(Modifier.size(width = 236.dp, height = 3.dp).background(DevTop))
         Spacer(Modifier.height(14.dp))
-        Text("GEN-1", color = Accent, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = 8.sp)
+        Text("GEN-1", color = Color(0xFFE8EDF2), fontFamily = Barlow, fontSize = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = 8.sp)
         Spacer(Modifier.height(8.dp))
         Text(buildId, color = Color(0xFF8A8A94), fontSize = 12.sp)
     }
@@ -202,23 +208,28 @@ fun Logo(modifier: Modifier = Modifier, tint: Color = Color.White) {
 private fun Header(s: Store) {
     val st = s.vals[F.STYLE].coerceIn(0, s.styleNames.size - 1)
     Row(
-        Modifier.fillMaxWidth().background(Color(0xFF0B0B0D)).padding(horizontal = 12.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().background(RackBg).padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Logo(Modifier.size(width = 59.dp, height = 20.dp))
+        Logo(Modifier.size(width = 59.dp, height = 20.dp), tint = Color(0xFFE8EDF2))
         Text(
             "GEN-1",
             Modifier.padding(start = 10.dp),
-            color = Accent,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 3.sp,
+            color = Color(0xFFE8EDF2),
+            style = StripLabel,
+        )
+        Text(
+            "GENERATIVE BAND",
+            Modifier.padding(start = 8.dp),
+            color = DevTop,
+            style = CapLabel,
+            fontSize = 11.sp,
         )
         Spacer(Modifier.weight(1f))
         Text(
             "${s.catCodes[s.styleCat[st]]} · ${s.styleNames[st]}",
-            style = MaterialTheme.typography.labelMedium,
-            color = Mint,
+            style = LcdText,
+            fontSize = 12.sp,
             maxLines = 1,
         )
     }
@@ -244,35 +255,41 @@ private fun UsbWarning(s: Store) {
     )
 }
 
-/** On every page: start and stop, the chord and the bar, the beat, and Panic. */
+/** On every page: start and stop, the chord and the bar on the LCD, the tempo on the 7-segment display, the beat
+ *  LED, and Panic. The top bar is a device panel of its own (light blue). */
 @Composable
 fun TransportBar(s: Store) {
     val following = s.vals[F.CLOCK] == F.CLK_EXT
-    Row(
-        Modifier.fillMaxWidth().background(Panel).padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Button(
-            onClick = { s.togglePlay() },
-            colors = ButtonDefaults.buttonColors(containerColor = if (s.running) Color(0xFFB3261E) else Accent),
-        ) { Text(if (s.running) "■ Stop" else "▶ Play") }
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(
-                if (s.chordText.isEmpty()) "—" else s.chordText,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                "bar ${s.bar + 1}/${s.phraseBars}  ·  " +
-                    if (following && !s.clockSeen) "no clock" else "${s.bpm10 / 10}.${s.bpm10 % 10} BPM",
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        Box(
+    CompositionLocalProvider(LocalAccent provides DevTop) {
+        Row(
             Modifier
-                .size(12.dp)
-                .background(if (s.beat && s.running) Mint else Color(0xFF33333B), CircleShape),
-        )
-        OutlinedButton(onClick = { s.panic() }, modifier = Modifier.padding(start = 10.dp)) { Text("Panic") }
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(PanelTop, PanelBottom)))
+                .drawBehind {
+                    drawLine(lerp(Color(0xFF2A2C30), DevTop, 0.75f), Offset(0f, size.height - 1.dp.toPx()), Offset(size.width, size.height - 1.dp.toPx()), 2.dp.toPx())
+                }
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LedButton(if (s.running) "■ Stop" else "▶ Play", s.running, Modifier.width(76.dp), minHeight = 46.dp) { s.togglePlay() }
+            Lcd(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                Text(
+                    if (s.chordText.isEmpty()) "—" else s.chordText,
+                    style = LcdText,
+                    fontSize = 20.sp,
+                    maxLines = 1,
+                )
+                Text("BAR ${s.bar + 1}/${s.phraseBars}", style = LcdText, fontSize = 11.sp, maxLines = 1)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                SevenSeg(
+                    if (following && !s.clockSeen) "---.-" else String.format(java.util.Locale.ROOT, "%5.1f", s.bpm10 / 10.0).replace(' ', '0'),
+                    digitHeight = 24.dp,
+                )
+                Text("BPM", style = CapLabel, fontSize = 10.sp, color = LabelGrey)
+            }
+            Led(s.beat && s.running, DevTop, Modifier.padding(horizontal = 8.dp).size(9.dp, 9.dp))
+            CapButton("Panic", minHeight = 40.dp) { s.panic() }
+        }
     }
 }

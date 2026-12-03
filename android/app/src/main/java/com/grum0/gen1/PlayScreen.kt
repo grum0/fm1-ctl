@@ -35,11 +35,9 @@ val VOICINGS = listOf("Style", "Tight", "Wide", "Octaves")
 
 @Composable
 fun StepStrip(s: Store) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         for (i in 0 until 16) {
-            val lit = s.running && s.step == i
-            val c = if (lit) Accent else if (i % 4 == 0) Color(0xFF3A3A44) else Color(0xFF25252C)
-            Box(Modifier.weight(1f).height(18.dp).background(c, RoundedCornerShape(3.dp)))
+            StepLed(s.running && s.step == i, i % 4 == 0, DevTop, Modifier.weight(1f).height(16.dp))
         }
     }
 }
@@ -53,13 +51,13 @@ fun PlayScreen(s: Store) {
             StylePicker(s)
             if (s.jvHints) {
                 val jv = jvHintLine(s)
-                if (jv.isNotEmpty()) Text(jv, style = MaterialTheme.typography.bodySmall, color = Mint)
+                if (jv.isNotEmpty()) Text(jv, style = MaterialTheme.typography.bodySmall, color = valueColor())
             }
             Text("Key", style = MaterialTheme.typography.bodyMedium)
             ChipGrid(KEYS, { it == s.vals[F.ROOT] }, 6) { s.set(F.ROOT, it) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = s.vals[F.MINOR] == 1, onClick = { s.set(F.MINOR, 1) }, label = { Text("Minor") }, modifier = Modifier.weight(1f))
-                FilterChip(selected = s.vals[F.MINOR] == 0, onClick = { s.set(F.MINOR, 0) }, label = { Text("Major") }, modifier = Modifier.weight(1f))
+                LedButton("Minor", s.vals[F.MINOR] == 1, Modifier.weight(1f)) { s.set(F.MINOR, 1) }
+                LedButton("Major", s.vals[F.MINOR] == 0, Modifier.weight(1f)) { s.set(F.MINOR, 0) }
             }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text("Seed", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -103,8 +101,8 @@ fun PlayScreen(s: Store) {
 
         Section("Chords") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = s.vals[F.PROG] == 0, onClick = { s.set(F.PROG, 0) }, label = { Text("Style's progression") }, modifier = Modifier.weight(1f))
-                FilterChip(selected = s.vals[F.PROG] == 1, onClick = { s.set(F.PROG, 1) }, label = { Text("From keys") }, modifier = Modifier.weight(1f))
+                LedButton("Style's progression", s.vals[F.PROG] == 0, Modifier.weight(1f)) { s.set(F.PROG, 0) }
+                LedButton("From keys", s.vals[F.PROG] == 1, Modifier.weight(1f)) { s.set(F.PROG, 1) }
             }
             if (s.vals[F.PROG] == 1) {
                 Text("Tap a note to set the chord", style = MaterialTheme.typography.bodySmall)
@@ -124,7 +122,7 @@ fun PlayScreen(s: Store) {
                     else -> "Waiting for the MPC's clock…"
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = if (following && !s.clockSeen) Accent else Color.Unspecified,
+                color = if (following && !s.clockSeen) LedMute else Color.Unspecified,
             )
             SliderRow(s, if (following) "Tempo (until the clock comes)" else "Tempo", F.TEMPO, { "$it BPM" })
             val st = s.vals[F.STYLE].coerceIn(0, s.styleNames.size - 1)
@@ -142,10 +140,10 @@ private val MACRO_TGT = listOf("Velocity", "Gate", "Filter")
 @Composable
 private fun Perform(s: Store) {
     Pick("Changes happen", QUANT.getOrElse(s.vals[F.QUANT]) { "?" }, QUANT) { s.set(F.QUANT, it) }
-    if (s.quantWaiting) Text("A change is waiting for its bar line.", style = MaterialTheme.typography.bodySmall, color = Accent)
+    if (s.quantWaiting) Text("A change is waiting for its bar line.", style = MaterialTheme.typography.bodySmall, color = valueColor())
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        HoldButton("Hold fill", Modifier.weight(1f)) { s.setHeld(F.HOLD_FILL, it) }
-        HoldButton("Drop", Modifier.weight(1f)) { s.setHeld(F.DROP, it) }
+        MomentaryLedButton("Hold fill", Modifier.weight(1f), accent = DevDrums) { s.setHeld(F.HOLD_FILL, it) }
+        MomentaryLedButton("Drop", Modifier.weight(1f), accent = DevDrums) { s.setHeld(F.DROP, it) }
         SmallButton("New seed", Modifier.weight(1f)) { s.newSeed() }
     }
     Text("Mute · Solo · Lock (a locked part keeps its pattern through Mutate and new seeds)", style = MaterialTheme.typography.bodySmall)
@@ -153,12 +151,13 @@ private fun Perform(s: Store) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(s.partNames[p], Modifier.weight(1.4f), style = MaterialTheme.typography.bodySmall)
             for ((label, id) in listOf("M" to F.PART_MUTE, "S" to F.PART_SOLO, "Lock" to F.PLOCK)) {
-                FilterChip(
-                    selected = s.vals[id] shr p and 1 == 1,
-                    onClick = { s.toggleBit(id, p) },
-                    label = { Text(label, maxLines = 1) },
-                    modifier = Modifier.weight(1f),
-                )
+                LedButton(
+                    label,
+                    s.vals[id] shr p and 1 == 1,
+                    Modifier.weight(1f),
+                    accent = when (id) { F.PART_MUTE -> LedMute; F.PART_SOLO -> LedSolo; else -> accentFor(s.partNames[p]) },
+                    minHeight = 34.dp,
+                ) { s.toggleBit(id, p) }
             }
         }
     }
@@ -179,25 +178,6 @@ private fun Perform(s: Store) {
             if (s.vals[F.MACRO_LATCH] == 0) s.set(F.MACRO, 0)
         },
         valueRange = -64f..63f,
+        colors = accentSlider(),
     )
-}
-
-/** A button that is on while held (Hold fill, Drop). */
-@Composable
-private fun HoldButton(label: String, modifier: Modifier, onHeld: (Boolean) -> Unit) {
-    var down by remember { mutableFloatStateOf(0f) }
-    Box(
-        modifier.height(40.dp)
-            .background(if (down > 0f) Accent else Color(0xFF26262D), RoundedCornerShape(6.dp))
-            .pointerInput(Unit) {
-                detectTapGestures(onPress = {
-                    down = 1f
-                    onHeld(true)
-                    tryAwaitRelease()
-                    down = 0f
-                    onHeld(false)
-                })
-            },
-        contentAlignment = Alignment.Center,
-    ) { Text(label, style = MaterialTheme.typography.bodyMedium) }
 }
