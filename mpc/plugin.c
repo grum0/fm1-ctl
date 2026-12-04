@@ -98,6 +98,7 @@ enum {
     P_SWING, P_FEEL, P_MUTATE, P_DMODE, P_DDENS, P_BDENS, P_CDENS, P_LDENS,         /* 0.4.0: GEN-1's own */
     P_FILL, P_SPACE, P_QUANT, P_HOLD, P_DROP, P_MACRO_TO, P_MACRO,
     P_CH_DRUMS, P_CH_CHORDS, P_CH_ARP, P_CH_BASS, P_CH_LEAD, P_CH_KICK, P_CH_MARBLE,  /* 0.4.1: GEN-1's channels */
+    P_PANIC,                                                                          /* 0.4.2 */
     NPAR
 };
 
@@ -107,7 +108,8 @@ static const char *const PAR_NAME[NPAR] = {
     "Source", "Style", "Key", "Scale", "Seed", "Band",
     "Swing", "Feel", "Mutate", "Drum mode", "Drums dens", "Bass dens", "Chord dens", "Lead dens",
     "Fill every", "Space", "Changes", "Hold fill", "Drop", "Macro to", "Macro",
-    "Drums ch", "Chords ch", "Arp ch", "Bass ch", "Lead ch", "Kick ch", "Marble ch"
+    "Drums ch", "Chords ch", "Arp ch", "Bass ch", "Lead ch", "Kick ch", "Marble ch",
+    "Panic"
 };
 static const int PAR_STEPS[NPAR] = { 3, 2, 16, 16, 16, 16, 5, 1, 2, 41, 2, 3, 8, 3, 4, 2, 2, GEN_NSTYLES, 12, 2, 10000, 5,
                                      /* 0.4.0: from the engine's ranges at load (g_steps) */ };
@@ -130,6 +132,9 @@ static const EngMap EMAP[] = {
 };
 /* Grumo's rig as the app has it (Store.kt: INSTRUMENTS, DEFAULT_TARGET): Tanzbaer Lite 4, JV-1010 13, Volca FM 2,
  * MB-33 12, Monologue 3, MBase 11 8, JV-1010 part 2 7 (1-based here). */
+/* 0.4.2: Routing = 4 ports for GEN-1, by instrument: A the drum machines (drums, melodic kick), B the bass, C the
+ * JV-1010 (chords, Marble), D the other synths (lead, arp). Index: GEN-1's parts. */
+static const uint8_t PART_PORT[GEN_NPARTS] = { 1, 3, 4, 2, 4, 1, 3 };
 static const struct { int par, chan; } RIG_CHAN[] = {
     { P_CH_DRUMS, 4 }, { P_CH_CHORDS, 13 }, { P_CH_ARP, 2 }, { P_CH_BASS, 12 }, { P_CH_LEAD, 3 }, { P_CH_KICK, 8 },
     { P_CH_MARBLE, 7 },
@@ -196,6 +201,7 @@ enum {
     S_CPU_N, S_CPU_SUM, S_CPU_MAX,         /* 0.3.0: time spent in a block, microseconds, since Start */
     S_CH_GET, S_CH_SET, S_CH_BAD, S_CH_APPLIED, S_PROG_SET, S_PROG_ASKED, /* 0.4.0: what the host does with state */
     S_TZ_SENT, S_TZ_AHEAD, S_TAKEOVER,     /* 0.4.1: Tanzbaer sounds sent (of which ahead of a bar line), engine taken over */
+    S_PANIC,                               /* 0.4.2 */
     NSTAT
 };
 
@@ -232,6 +238,8 @@ typedef struct {
     double tz_q;                /* song position (quarter notes) to send a waiting sound at */
     int tz_n, tz_ch;
     uint8_t tz_cc[ENG_TANZ_MAX], tz_val[ENG_TANZ_MAX];
+    int panic_was;              /* 0.4.2, audio thread: Panic as last seen (it acts when pressed) */
+    uint8_t route[16];          /* 0.4.2, audio thread: each channel's port with Routing = 4 ports */
     /* worker */
     pthread_t thread;
     int thread_on, stop;
@@ -264,13 +272,55 @@ static void copy_str(void *dst, const char *src)
         snprintf((char *)dst, STR_MAX + 1, "%s", src);
 }
 
+/* 0.4.2: each channel's port for GEN-1 from Routing and the parts' channels; the port to give the bridge (-1: by
+ * channel). The engine's owner only (the bridge's table is the one engine's). */
+static int route_now(Inst *s)
+{
+    uint8_t map[16] = { 0 };
+    if (par_get(s, P_ROUTING) != 1)
+        return 0;
+    const unsigned on = BAND_PARTS[par_get(s, P_BAND) % 5];
+    for (int pass = 0; pass < 2; pass++)         /* (parts that play last, so they win a shared channel) */
+        for (int p = 0; p < GEN_NPARTS; p++)
+            if ((int)(on >> p & 1u) == pass)
+                map[par_get(s, P_CH_DRUMS + p) & 15] = PART_PORT[p];
+    memcpy(s->route, map, sizeof map);
+    br_route(map);
+    return -1;
+}
+
+/* 0.4.2: All Notes Off (CC 123) on each channel GEN-1's parts play on, after its own note-offs: so nothing is left
+ * sounding if a note-off went missing on the way. Appended at frame 0 (a stop's events are all there). */
+static int notes_off_cc(Inst *s, int n, int port)
+{
+    const unsigned on = BAND_PARTS[par_get(s, P_BAND) % 5];
+    unsigned done = 0;
+    for (int p = 0; p < GEN_NPARTS && n < MAX_EV; p++) {
+        const int ch = par_get(s, P_CH_DRUMS + p) & 15;
+        if (!(on >> p & 1u) || (done >> ch & 1u))
+            continue;
+        done |= 1u << ch;
+        tp_ev *v = &s->ev[n++];
+        v->frame = 0;
+        v->part = 0xFF;
+        v->port = (unsigned char)(port >= 0 ? port : s->route[ch]);
+        v->st = (unsigned char)(0xB0 | ch);
+        v->note = 123;
+        v->vel = 0;
+    }
+    return n;
+}
+
 /* Every held note off, now. For suspend and close (the host has stopped processing by then). */
 static void all_off_now(Inst *s)
 {
     int n = tp_all_off(&s->tp, 0, s->ev, MAX_EV);
     if (__atomic_load_n(&s->owner, __ATOMIC_ACQUIRE)) {
         unsigned long dropped = 0;
-        n += br_stop((int64_t)((double)s->samples * 1e9 / s->sr), s->sr, 0, s->ev + n, MAX_EV - n, &dropped);
+        const int port = par_get(s, P_ROUTING) == 1 ? -1 : 0;
+        n += br_stop((int64_t)((double)s->samples * 1e9 / s->sr), s->sr, port, s->ev + n, MAX_EV - n, &dropped);
+        if (s->src)
+            n = notes_off_cc(s, n, port);
     }
     out_flush_now(&s->out, s->ev, n);
     xp_reset(&s->xp);
@@ -349,7 +399,7 @@ static int tz_emit(Inst *s, int n, int frame, int from)
         tp_ev *v = &s->ev[at + i];
         v->frame = frame;
         v->part = 0xFF;
-        v->port = 0;
+        v->port = par_get(s, P_ROUTING) == 1 ? s->route[s->tz_ch & 15] : 0;
         v->st = (unsigned char)(0xB0 | (s->tz_ch & 15));
         v->note = s->tz_cc[i];
         v->vel = s->tz_val[i];
@@ -414,11 +464,14 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
         st_inc(s, S_TAKEOVER);
     }
     const int src = want && __atomic_load_n(&s->owner, __ATOMIC_ACQUIRE);   /* (a second copy stays silent) */
+    const int bport = (src || s->src) ? route_now(s) : 0;
+    const int pz = par_get(s, P_PANIC), panic = pz && !s->panic_was;
+    s->panic_was = pz;
     int n = 0;
     if (src != s->src) {
         /* the source switched: the old one's notes end, the new one starts where the song is */
         if (s->src)
-            n += br_stop(block_ns, s->sr, 0, s->ev, MAX_EV, &dropped);
+            n += br_stop(block_ns, s->sr, bport, s->ev, MAX_EV, &dropped);
         else
             n += tp_all_off(&s->tp, 0, s->ev, MAX_EV);
         tp_reset(&s->tp);
@@ -457,6 +510,11 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
             int bpm = (int)(t.tempo + 0.5);
             br_set(F_TEMPO, bpm < 40 ? 40 : bpm > 240 ? 240 : bpm, block_ns);
         }
+        if (panic) {                            /* 0.4.2: the app's panic; the Tanzbaer's sound again after it */
+            n += br_panic(block_ns, s->sr, bport, s->ev + n, MAX_EV - n, &dropped);
+            s->tz_force = 1;
+            st_inc(s, S_PANIC);
+        }
         /* 0.4.1: the Tanzbaer's sound, as the app sends it: on Start, when GEN-1 starts, after a restore, and when
          * the style, key, scale or drums change (worked out before the block, so the cowbell's line follows) */
         int sig[7];
@@ -469,7 +527,9 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
             s->tz_pend = 0;
         }
         const int before = n;
-        n += br_block(sp, nsp, flags, t.tempo_ok ? t.tempo : 0.0, s->sr, block_ns, 0, s->ev + n, MAX_EV - n, &dropped);
+        n += br_block(sp, nsp, flags, t.tempo_ok ? t.tempo : 0.0, s->sr, block_ns, bport, s->ev + n, MAX_EV - n, &dropped);
+        if (flags & XP_STOP)
+            n = notes_off_cc(s, n, bport);      /* (0.4.2: after the stop's own note-offs) */
         if (tz_now) {
             n = tz_emit(s, n, 0, before);   /* (at the block's start: after the last source's note-offs, before the notes) */
         } else {
@@ -529,6 +589,20 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
         c.four_ports = par_get(s, P_ROUTING);
         c.only = par_get(s, P_PARTS);
         c.sixteenths = par_get(s, P_PATTERN);
+        if (panic) {                            /* 0.4.2: held notes off, then all notes / all sound off per part */
+            n += tp_all_off(&s->tp, 0, s->ev + n, MAX_EV - n);
+            for (int p = 0; p < TP_PARTS && n + 2 <= MAX_EV; p++)
+                for (int k = 0; k < 2; k++) {
+                    tp_ev *v = &s->ev[n++];
+                    v->frame = 0;
+                    v->part = 0xFF;
+                    v->port = (unsigned char)(c.four_ports ? 1 + p : 0);
+                    v->st = (unsigned char)(0xB0 | (c.chan[p] & 15));
+                    v->note = k ? 120 : 123;
+                    v->vel = 0;
+                }
+            st_inc(s, S_PANIC);
+        }
         int m = (nsp || (flags & XP_CUT))
             ? tp_block(&s->tp, &c, sp, nsp, flags, ppf, frames, s->ev + n, MAX_EV - n, &dropped) : 0;
         for (int i = n; i < n + m; i++)
@@ -660,11 +734,13 @@ static void write_report(Inst *s, worker_t *w, long uptime_ms)
     fprintf(f, "state: saved %d times, restored %d (%d not ours, %d reached the engine), program %s (picked %d "
                "times, last asked %d)\n", st_get(s, S_CH_GET), st_get(s, S_CH_SET), st_get(s, S_CH_BAD),
             st_get(s, S_CH_APPLIED), PROGRAMS[s->program], st_get(s, S_PROG_SET), st_get(s, S_PROG_ASKED));
-    fprintf(f, "GEN-1 channels: drums %d, chords %d, arp %d, bass %d, lead %d, kick %d, marble %d; Tanzbaer sound "
-               "sent %d times (%d ahead of a bar line); engine taken over %d times\n",
+    fprintf(f, "GEN-1 channels: drums %d, chords %d, arp %d, bass %d, lead %d, kick %d, marble %d (%s); Tanzbaer "
+               "sound sent %d times (%d ahead of a bar line); engine taken over %d times; panics %d\n",
             par_get(s, P_CH_DRUMS) + 1, par_get(s, P_CH_CHORDS) + 1, par_get(s, P_CH_ARP) + 1, par_get(s, P_CH_BASS) + 1,
-            par_get(s, P_CH_LEAD) + 1, par_get(s, P_CH_KICK) + 1, par_get(s, P_CH_MARBLE) + 1, st_get(s, S_TZ_SENT),
-            st_get(s, S_TZ_AHEAD), st_get(s, S_TAKEOVER));
+            par_get(s, P_CH_LEAD) + 1, par_get(s, P_CH_KICK) + 1, par_get(s, P_CH_MARBLE) + 1,
+            par_get(s, P_ROUTING) == 1 ? "ports: A drums and kick, B bass, C chords and Marble, D lead and arp"
+                                       : "all on port All",
+            st_get(s, S_TZ_SENT), st_get(s, S_TZ_AHEAD), st_get(s, S_TAKEOVER), st_get(s, S_PANIC));
     fprintf(f, "GEN-1 page: swing %d, feel %d, mutate %d, drum mode %s, density D%d B%d C%d L%d, fill %s, space %d, "
                "changes %s, macro to %s\n", par_get(s, P_SWING), par_get(s, P_FEEL), par_get(s, P_MUTATE),
             gen_mode_name(GP_DRUMS, g_lo[P_DMODE] + par_get(s, P_DMODE)), g_lo[P_DDENS] + par_get(s, P_DDENS),
@@ -870,7 +946,7 @@ static void param_text(Inst *s, int i, char *dst)
     case P_DMODE: snprintf(b, sizeof b, "%s", gen_mode_name(GP_DRUMS, g_lo[P_DMODE] + k)); break;
     case P_FILL: snprintf(b, sizeof b, "%s", FILL_TXT[k % 7]); break;
     case P_QUANT: snprintf(b, sizeof b, "%s", QUANT_TXT[k % 3]); break;
-    case P_HOLD: case P_DROP: snprintf(b, sizeof b, "%s", k ? "On" : "Off"); break;
+    case P_HOLD: case P_DROP: case P_PANIC: snprintf(b, sizeof b, "%s", k ? "On" : "Off"); break;
     case P_MACRO_TO: snprintf(b, sizeof b, "%s", MTGT_TXT[k % 3]); break;
     case P_MACRO: snprintf(b, sizeof b, "%+d", g_lo[P_MACRO] + k); break;
     case P_MUTATE: case P_DDENS: case P_BDENS: case P_CDENS: case P_LDENS: case P_SPACE:
@@ -912,7 +988,7 @@ static intptr_t get_chunk(Inst *s, void **out)
     len += (size_t)snprintf(buf + len, cap - len, "%s", CHUNK_HEAD);
     len += (size_t)snprintf(buf + len, cap - len, "program=%d\n", s->program);
     for (int i = 0; i < NPAR && len < cap; i++)
-        if (i != P_STATUS && i != P_HOLD && i != P_DROP && i != P_MACRO)
+        if (i != P_STATUS && i != P_HOLD && i != P_DROP && i != P_MACRO && i != P_PANIC)
             len += (size_t)snprintf(buf + len, cap - len, "plugin.%s=%d\n", PAR_NAME[i], par_get(s, i));
     for (int id = 0; id < F_COUNT && len < cap; id++) {
         if (not_saved(id) || !br_name(id)[0])

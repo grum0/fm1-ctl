@@ -22,7 +22,7 @@ int main(void)
     CHECK(e && e->magic == kEffectMagic && e->object && e->resvd2 == 0, "identity");
     if (!e)
         return 1;
-    CHECK(e->numParams == NPAR && NPAR == 44 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
+    CHECK(e->numParams == NPAR && NPAR == 45 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
     CHECK(e->processReplacing && e->setParameter && e->getParameter && e->process, "functions");
 
     char buf[64];
@@ -97,6 +97,18 @@ int main(void)
         CHECK(ring_count(&s->out.ring) == 0, "run %d: delay ring empty after stop", run);
         CHECK(s->out.sent + s->out.failed > before + 100, "run %d: events went out", run);
         CHECK(s->out.dropped == 0, "run %d: dropped %lu", run, s->out.dropped);
+    }
+    /* 0.4.2: Panic on the test pattern: held notes off, all notes off and all sound off on each part's channel */
+    {
+        const int pan = st_get(s, S_PANIC);
+        e->setParameter(e, P_PANIC, 1.0f);
+        e->processReplacing(e, NULL, out, 128);
+        int offs = 0;
+        for (int i = 0; i < s->last_n; i++)
+            offs += (s->ev[i].st & 0xF0) == 0xB0 && (s->ev[i].note == 123 || s->ev[i].note == 120);
+        CHECK(st_get(s, S_PANIC) == pan + 1 && offs == 2 * TP_PARTS && s->tp.nheld == 0, "test panic: %d", offs);
+        e->setParameter(e, P_PANIC, 0.0f);
+        e->processReplacing(e, NULL, out, 128);
     }
     /* run 4: GEN-1 (10.4) on the MPC's transport: the engine's messages go out, the blip on every beat, nothing
      * held by the test pattern, and a second copy set to GEN-1 stays silent */
@@ -273,9 +285,52 @@ int main(void)
                 }
             }
             e->setParameter(e, P_QUANT, 0.0f);
+            /* 0.4.2: Routing = 4 ports puts each instrument on its port; Panic; All Notes Off at the stop */
+            e->setParameter(e, P_ROUTING, 1.0f);
+            int seen = 0, bad = 0;
+            for (int b = 0; b < 400; b++, pos += 128 * ppf) {
+                ti.ppqPos = pos;
+                e->processReplacing(e, NULL, out, 128);
+                for (int i = 0; i < s->last_n; i++) {
+                    int want_port = 0;
+                    for (int p = 0; p < GEN_NPARTS; p++)
+                        if (par_get(s, P_CH_DRUMS + p) == (s->ev[i].st & 15))
+                            want_port = PART_PORT[p];
+                    seen++;
+                    bad += s->ev[i].port != want_port;
+                }
+            }
+            CHECK(seen > 20 && !bad, "4 ports: %d of %d events on the wrong port", bad, seen);
+            const int pan = st_get(s, S_PANIC);
+            e->setParameter(e, P_PANIC, 1.0f);
+            ti.ppqPos = pos;
+            e->processReplacing(e, NULL, out, 128);
+            pos += 128 * ppf;
+            int c123 = 0, bends = 0, tz121 = 0, last123 = -1, tz_after = 0;
+            for (int i = 0; i < s->last_n; i++) {
+                const tp_ev *v = &s->ev[i];
+                if ((v->st & 0xF0) == 0xB0 && v->note == 123) { c123++; last123 = i; }
+                if ((v->st & 0xF0) == 0xE0 && v->vel == 64 && v->note == 0) bends++;
+                if (v->st == 0xB3 && v->note == 121) tz121++;
+                if (v->st == 0xB3 && v->note != 123 && v->note != 120 && v->note != 121 && last123 >= 0) tz_after++;
+            }
+            CHECK(st_get(s, S_PANIC) == pan + 1 && c123 == 16 && bends >= 16 && !tz121 && tz_after > 5,
+                  "panic: %d, CC 123 x%d, bends x%d, Tanzbaer reset %d, its sound after %d", st_get(s, S_PANIC) - pan,
+                  c123, bends, tz121, tz_after);
+            e->setParameter(e, P_PANIC, 0.0f);
+            ti.ppqPos = pos;
+            e->processReplacing(e, NULL, out, 128);
+            pos += 128 * ppf;
+            CHECK(st_get(s, S_PANIC) == pan + 1, "panic acts once per press");
             ti.flags = kVstPpqPosValid | kVstTempoValid; /* stop */
+            e->processReplacing(e, NULL, out, 128);
+            int off123 = 0;
+            for (int i = 0; i < s->last_n; i++)
+                off123 += (s->ev[i].st & 0xF0) == 0xB0 && s->ev[i].note == 123;
+            CHECK(off123 == 7, "stop: All Notes Off on the 7 parts' channels: %d", off123);
             for (int b = 0; b < 5; b++)
                 e->processReplacing(e, NULL, out, 128);
+            e->setParameter(e, P_ROUTING, 0.0f);
         }
         e->setParameter(e, P_SOURCE, 0.0f);    /* back to the test pattern: the engine's notes end */
         e->processReplacing(e, NULL, out, 128);

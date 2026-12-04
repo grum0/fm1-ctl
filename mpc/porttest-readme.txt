@@ -38,6 +38,9 @@ every kick lets you hear its timing against the MPC.
 Plugin page
   Blip       Off / Low / High
   Routing    "1 port": every part on the port "All"; "4 ports": part A on port "A", B on "B"...
+             With GEN-1 (0.4.2), "4 ports" goes by instrument: A drums and melodic kick (Tanzbaer,
+             MBase), B bass (MB-33), C chords and Marble (JV-1010), D lead and arp (Monologue,
+             Volca FM); the channels stay as set
   Part A..D ch   the channel each part plays on
   Parts      All, or one part alone (the MPC's track mute does not stop a plugin's ports)
   Status     OK / Lost n (notes the port refused) / No ALSA (the ports could not be opened)
@@ -55,6 +58,8 @@ Plugin page
              Macro to (Velocity / Gate / Filter) and Macro (map it to a Q-Link)
   Drums ch .. Marble ch   (0.4.1) GEN-1's channels: drums 4, chords 13, arp 2, bass 12, lead 3,
              kick 8, Marble 7 (the app's rig)
+  Panic      (0.4.2) On: the app's panic (all notes off, all sound off, controllers reset except the
+             Tanzbaer's and the ST-224's, pitch bend centred, on every channel). Not saved
   Report     On: the plugin writes "GEN-1 report.txt" into its own folder on the stick
              every 2 s (what it saw: ports, timing numbers, CV findings). Send me that file.
 
@@ -129,7 +134,11 @@ State and settings (0.4.0):
     techno, Afro-funk bell): the cowbell plays a line.
 11. (0.4.1) Load a second project while one with the plugin is open: the new project's plugin plays
     once the old one has closed (Status OK, not "One copy only").
-Note: the Routing setting doesn't apply to GEN-1 yet (everything on "GEN-1 Test All").
+12. (0.4.2) Routing = 4 ports with GEN-1: point each MPC track at its instrument's port (above)
+    instead of "All", with the same channel. Use whichever works better on the Live II.
+13. (0.4.2) Panic (last parameter, map it to a pad): every note off on every channel, then the
+    Tanzbaer's sound again; the song plays on. Stop the MPC: besides the note-offs, each part's
+    channel gets All Notes Off, so nothing hangs.
 
 Timing (10.2, after the checks above pass)
 ------------------------------------------

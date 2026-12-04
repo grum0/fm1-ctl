@@ -15,6 +15,7 @@ static struct {
 } sk;
 
 static const void *owner_of;
+static uint8_t chan_port[16];                    /* (0.4.2: for port -1) */
 
 static void sink(void *ud, int64_t when_ns, const uint8_t *msg, int len)
 {
@@ -29,7 +30,7 @@ static void sink(void *ud, int64_t when_ns, const uint8_t *msg, int len)
     tp_ev *e = &sk.out[sk.n++];
     e->frame = f <= 0.0 ? 0 : f > 1e6 ? 1000000 : (int)(f + 0.5);
     e->part = 0xFF;                              /* (not a test-pattern part) */
-    e->port = (unsigned char)sk.port;
+    e->port = (unsigned char)(sk.port >= 0 ? sk.port : chan_port[msg[0] & 15]);
     e->st = msg[0];
     e->note = msg[1];
     e->vel = len > 2 ? msg[2] : 0;
@@ -152,6 +153,19 @@ int br_block(const xp_span *sp, int nsp, int flags, double tempo, double sr, int
             eng_render(1, s0, s1 - s0, block_ns + (int64_t)(beats * ns_per_q), per);
         }
     }
+    return end(dropped);
+}
+
+void br_route(const uint8_t map[16])
+{
+    for (int c = 0; c < 16; c++)
+        chan_port[c] = map[c] <= 4 ? map[c] : 0;
+}
+
+int br_panic(int64_t now_ns, double sr, int port, tp_ev *out, int max, unsigned long *dropped)
+{
+    begin(out, max, port, now_ns, sr);
+    eng_panic(now_ns);
     return end(dropped);
 }
 

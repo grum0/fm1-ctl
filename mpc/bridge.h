@@ -33,6 +33,13 @@ void br_set(int id, int value, int64_t now_ns);
 int br_get(int id);
 /* Several at once, as a preset slot: at once while stopped, at the next bar line while playing (eng_set_many). */
 void br_set_many(const int *ids, const int *vals, int n, int64_t now_ns);
+/* 0.4.2: where each channel's messages go when br_block / br_stop / br_panic get port -1 (0 All, 1-4 A-D); any
+ * other port puts them all on that port. Audio thread. */
+void br_route(const uint8_t map[16]);
+/* 0.4.2: the app's panic (eng_panic): every note off, then all notes off, all sound off, reset controllers (not
+ * the Tanzbaer's or the ST-224's) and pitch bend centred on every channel; the transport goes on. */
+int br_panic(int64_t now_ns, double sr, int port, tp_ev *out, int max, unsigned long *dropped);
+
 /* 0.4.1: the Tanzbaer's sound per style and key, as the app sends it from its screen's side (Store.kt,
  * applyTanzSound, with the app's defaults: the sound follows the style, Kick tune = Style, Cowbell pitch = Style).
  * Sets the cowbell's line on or off for the style (F_BELL), then gives the CCs and the drums' channel (0..15);
