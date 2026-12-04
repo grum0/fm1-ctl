@@ -30,6 +30,11 @@ void br_release(const void *owner);
 /* A setting, by the engine's id (gen1_engine.h F_*), clamped by the engine. Audio thread. */
 void br_set(int id, int value, int64_t now_ns);
 int br_get(int id);
+/* Several at once, as a preset slot: at once while stopped, at the next bar line while playing (eng_set_many). */
+void br_set_many(const int *ids, const int *vals, int n, int64_t now_ns);
+/* A setting's stable name ("STYLE", "PART0+13") and back (-1 if unknown): constant tables, any thread. */
+const char *br_name(int id);
+int br_find(const char *name);
 int br_default(int id);
 void br_range(int id, int *lo, int *hi);
 

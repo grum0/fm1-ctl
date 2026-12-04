@@ -12,7 +12,7 @@ not for sharing** (the licence question for a GPL plugin inside the MPC app is o
 | 10.1 | Test plugin "GEN-1 Port Test": own ALSA ports, a fixed four-part pattern from the MPC's transport | built (0.1.0); waits for Grumo's Live II test |
 | 10.2 | Timing: timestamped queue vs direct output, output delay, a 16ths pattern, measurements in the report | tools built (0.2.0); waits for the test |
 | 10.3 | CV through the `Private` port: Watch (read-only byte counters) and a slow Ramp, off by default | tools built (0.2.0); waits for the test |
-| 10.4 | GEN-1 on the skeleton (`eng_render` from the MPC transport) | part 1 built (0.3.0): Source = GEN-1, Style / Key / Scale / Seed / Band; part 2 (all settings, state, presets) next |
+| 10.4 | GEN-1 on the skeleton (`eng_render` from the MPC transport) | part 1 built (0.3.0): Source = GEN-1, Style / Key / Scale / Seed / Band; part 2 built (0.4.0): the Play page settings as parameters, the saved state, presets |
 
 ## Files
 
@@ -26,7 +26,10 @@ not for sharing** (the licence question for a GPL plugin inside the MPC app is o
 - `cv.c`, `cv.h`: the `Private` port: found by name, its byte counter from `/proc/asound`, the ramp writer (worker
   thread only).
 - `plugin.c`: the VST2 shell (hand-written ABI declarations, no Steinberg header), parameters, blip, measurements,
-  and a worker thread for CV and the report file (`GEN-1 report.txt` in the plugin's folder).
+  and a worker thread for CV and the report file (`GEN-1 report.txt` in the plugin's folder). From 0.4.0: GEN-1's
+  Play page settings as parameters (ranges from `eng_range`), the saved state as a text chunk (`effGetChunk` /
+  `effSetChunk`: every parameter by name and every GEN-1 setting by its stable name, so later versions load older
+  projects; restored settings reach the engine on the audio thread), and programs that pick a style.
 - `test/`: host tests (`sh mpc/test/run.sh`, gcc or `CC=clang`; needs `libasound2-dev`); `bridge_test` checks that
   GEN-1 through the plugin's blocks gives the same messages at the same song times as one render.
 - `build.sh`: the Live II build and the plugin folder, run by CI in `arm32v7/gcc:12-bookworm`

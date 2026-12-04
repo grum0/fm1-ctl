@@ -1,4 +1,4 @@
-GEN-1 PORT TEST (MPC plugin test build, work-order items 10.1 to 10.4 part 1)
+GEN-1 PORT TEST (MPC plugin test build, work-order items 10.1 to 10.4 part 2)
 ==============================================================================
 
 What it is
@@ -14,9 +14,11 @@ play, stop, loop and position, on your rig's channels as in the app:
   drums Tanzbaer 4, bass MB-33 12, chords JV-1010 13, lead Monologue 3,
   arp Volca FM 2, melodic kick MBase 11 8, Marble JV-1010 part 2 7.
 Band picks which parts play (Drums / + Bass / + Chords / + Lead / All 7; default: drums, bass, chords,
-lead). Style, Key, Scale and Seed as in the app; everything else at the app's defaults for now (more
-settings come in the next build). Source = Test gives the fixed test pattern below. Load ONE copy only:
-a second copy set to GEN-1 stays silent (Status: "One copy only").
+lead). Style, Key, Scale and Seed as in the app. From 0.4.0 the plugin page also has the app's Play page
+settings (Swing, Feel, Mutate, Drum mode, the densities, Fill every, Space, Changes, Hold fill, Drop, the
+macro), and the project saves everything: the plugin page and every GEN-1 setting. The MPC's preset list
+(programs) picks a style each; "As saved" changes nothing. Source = Test gives the fixed test pattern below.
+Load ONE copy only: a second copy set to GEN-1 stays silent (Status: "One copy only").
 
 The pattern, per 4/4 bar, on your rig's channels (all changeable on the plugin page):
   Part A  ch 4   Tanzbaer Lite  kick (36) on every beat, closed hat (43) on every "and"
@@ -40,6 +42,10 @@ Plugin page
   CV slot    1..8, CV level 25/50/100 %, CV time 2/4/8/16 s: the ramp's slot, height and length
   Source     GEN-1 (the generator) or Test (the fixed pattern)
   Style, Key, Scale, Seed, Band   GEN-1's (see above); ignored by the test pattern
+  Swing .. Macro   (0.4.0) the app's: Swing (Style or 50..75 %), Feel (8 = as written), Mutate, Drum
+             mode, Drums/Bass/Chord/Lead dens, Fill every, Space, Changes (Now / Next bar / 4 bars: when
+             a style change comes in while playing), Hold fill and Drop (On while held: map them to pads),
+             Macro to (Velocity / Gate / Filter) and Macro (map it to a Q-Link)
   Report     On: the plugin writes "GEN-1 report.txt" into its own folder on the stick
              every 2 s (what it saw: ports, timing numbers, CV findings). Send me that file.
 
@@ -99,6 +105,15 @@ channel, output MPC A on the same channel (drums 4, bass 12, chords 13, lead 3).
     at the right bar.
  4. Record a few bars on the MPC tracks: the notes sit on the grid like the test pattern's.
  5. The report's "time spent per block" (worst): tell me the number; above a few ms the MPC may crackle.
+State and settings (0.4.0):
+ 6. Change Swing, Feel, a density and Drum mode while playing: each comes in (style-wide ones at the next
+    bar when Changes = Next bar).
+ 7. Map Hold fill or Drop to a pad (the plugin's parameters in the MPC's Q-Link / automation pages): hold
+    it and the fill holds or the drums drop; let go and it ends.
+ 8. Save the project, load another, load it back: the plugin page and the sound come back as saved.
+    Projects saved with 0.3.0 may come back with the plugin at its defaults: that's expected.
+ 9. Pick a preset (program) in the plugin's preset list: the style changes. Pick "As saved": nothing
+    changes. Tell me what the MPC shows for the preset list (names, how many).
 Note: the Routing setting doesn't apply to GEN-1 yet (everything on "GEN-1 Test All").
 
 Timing (10.2, after the checks above pass)

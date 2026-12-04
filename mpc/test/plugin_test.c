@@ -22,7 +22,7 @@ int main(void)
     CHECK(e && e->magic == kEffectMagic && e->object && e->resvd2 == 0, "identity");
     if (!e)
         return 1;
-    CHECK(e->numParams == NPAR && NPAR == 22 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
+    CHECK(e->numParams == NPAR && NPAR == 37 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
     CHECK(e->processReplacing && e->setParameter && e->getParameter && e->process, "functions");
 
     char buf[64];
@@ -131,6 +131,66 @@ int main(void)
         ti.flags = kVstPpqPosValid | kVstTempoValid; /* stop */
         for (int b = 0; b < 5; b++)
             e->processReplacing(e, NULL, out, 128);
+        /* 0.4.0: the saved state, stopped: round trip, then an older state that lacks most keys */
+        {
+            void *data = NULL;
+            static char saved[16384];
+            e->setParameter(e, P_SWING, 10.0f / (float)(g_steps[P_SWING] - 1));
+            e->setParameter(e, P_DDENS, 100.0f / (float)(g_steps[P_DDENS] - 1));
+            br_set(F_PHRASE, 2, 0);                       /* a setting with no parameter */
+            e->processReplacing(e, NULL, out, 128);
+            CHECK(br_get(F_SWING) == g_lo[P_SWING] + 10 && br_get(F_PART(GP_DRUMS, PF_DENS)) == 100,
+                  "parameters reached the engine: swing %d dens %d", br_get(F_SWING), br_get(F_PART(GP_DRUMS, PF_DENS)));
+            intptr_t n = e->dispatcher(e, effGetChunk, 0, 0, &data, 0.0f);
+            CHECK(n > 100 && data && !memcmp(data, CHUNK_HEAD, sizeof CHUNK_HEAD - 1), "chunk %ld", (long)n);
+            CHECK(n > 0 && n < (intptr_t)sizeof saved, "chunk fits");
+            if (n > 0 && n < (intptr_t)sizeof saved) {
+                memcpy(saved, data, (size_t)n);
+                saved[n] = 0;
+                CHECK(strstr(saved, "\nplugin.Swing=10\n") && strstr(saved, "\nengine.STYLE=3\n") &&
+                      strstr(saved, "\nengine.PHRASE=2\n") && !strstr(saved, "engine.TEMPO=") &&
+                      !strstr(saved, "plugin.Status"), "chunk text:\n%.400s", saved);
+                e->setParameter(e, P_SWING, 0.0f);
+                e->setParameter(e, P_STYLE, 5.0f / (float)(GEN_NSTYLES - 1));
+                br_set(F_PHRASE, 0, 0);
+                e->processReplacing(e, NULL, out, 128);
+                CHECK(br_get(F_STYLE) == 5 && br_get(F_SWING) == g_lo[P_SWING], "changed before restore");
+                e->dispatcher(e, effSetChunk, 0, (intptr_t)n, saved, 0.0f);
+                CHECK(par_get(s, P_SWING) == 10 && par_get(s, P_STYLE) == 3, "parameters restored at once");
+                e->processReplacing(e, NULL, out, 128);
+                CHECK(br_get(F_STYLE) == 3 && br_get(F_SWING) == g_lo[P_SWING] + 10 && br_get(F_PHRASE) == 2 &&
+                      br_get(F_PART(GP_DRUMS, PF_DENS)) == 100, "engine restored: style %d swing %d phrase %d",
+                      br_get(F_STYLE), br_get(F_SWING), br_get(F_PHRASE));
+                void *again = NULL;
+                intptr_t n2 = e->dispatcher(e, effGetChunk, 0, 0, &again, 0.0f);
+                CHECK(n2 == n && again && !memcmp(again, saved, (size_t)n), "the same state saved again");
+            }
+            static const char old[] = "GEN-1 plugin state 1\nprogram=0\nplugin.Style=7\nengine.NOT_A_SETTING=4\nplugin.Gone=1\n";
+            e->dispatcher(e, effSetChunk, 0, (intptr_t)(sizeof old - 1), (void *)old, 0.0f);
+            e->processReplacing(e, NULL, out, 128);
+            CHECK(br_get(F_STYLE) == 7 && br_get(F_PHRASE) == g_def[F_PHRASE] && par_get(s, P_SWING) == g_pdef[P_SWING] &&
+                  br_get(F_SWING) == g_def[F_SWING], "older state: the rest at defaults");
+            e->dispatcher(e, effSetChunk, 0, 5, (void *)"junk\n", 0.0f);
+            CHECK(par_get(s, P_STYLE) == 7, "junk ignored");
+            /* programs: names, a style each, and picking the same one again changes nothing */
+            CHECK(e->dispatcher(e, effGetProgramNameIndexed, 2, 0, buf, 0.0f) == 1 && !strcmp(buf, "Boom Bap"), "program 2 '%s'", buf);
+            CHECK(e->dispatcher(e, effGetProgramNameIndexed, NPROG, 0, buf, 0.0f) == 0, "no program past the end");
+            e->dispatcher(e, effSetProgram, 0, 2, NULL, 0.0f);
+            CHECK(!strcmp(gen_style_name(par_get(s, P_STYLE)), "Boom Bap") && e->dispatcher(e, effGetProgram, 0, 0, NULL, 0.0f) == 2,
+                  "program 2 picks its style");
+            e->setParameter(e, P_STYLE, 0.0f);
+            e->dispatcher(e, effSetProgram, 0, 2, NULL, 0.0f);
+            CHECK(par_get(s, P_STYLE) == 0, "the same program again leaves the state");
+            for (int i = 1; i < NPROG; i++) {
+                int found = 0;
+                for (int st = 0; st < GEN_NSTYLES; st++)
+                    found |= !strcmp(gen_style_name(st), PROGRAMS[i]);
+                CHECK(found, "program %d '%s' is a style", i, PROGRAMS[i]);
+            }
+            /* the first state back (its Delay, CV and Report settings are checked below) */
+            e->dispatcher(e, effSetChunk, 0, (intptr_t)strlen(saved), saved, 0.0f);
+            e->processReplacing(e, NULL, out, 128);
+        }
         e->setParameter(e, P_SOURCE, 0.0f);    /* back to the test pattern: the engine's notes end */
         e->processReplacing(e, NULL, out, 128);
         CHECK(s->src == 0, "source switched back");
@@ -161,6 +221,8 @@ int main(void)
         CHECK(strstr(text, "GEN-1 Port Test") && strstr(text, "starts 5, stops 5") && strstr(text, "CV out: Ramp"),
               "report contents:\n%s", text);
         CHECK(strstr(text, "Private") != NULL, "report says what it found of the Private port");
+        CHECK(strstr(text, "state: saved 2 times, restored 4 (1 not ours, 3 reached the engine)") &&
+              strstr(text, "GEN-1 page: swing 10"), "report's state lines:\n%s", text);
         remove(path);
     }
     if (fails) {
