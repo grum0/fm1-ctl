@@ -29,7 +29,10 @@
 #include <string.h>
 #include <time.h>
 
+#include "bridge.h"
 #include "cv.h"
+#include "gen.h"            /* (app/: the style count and names) */
+#include "gen1_engine.h"    /* (android/app/src/main/cpp/: the settings' ids) */
 #include "out.h"
 #include "testpat.h"
 #include "xport.h"
@@ -90,17 +93,32 @@ enum {
 enum {
     P_BLIP, P_ROUTING, P_CH_A, P_CH_B, P_CH_C, P_CH_D, P_PARTS, P_STATUS,           /* 0.1.0 */
     P_TIMING, P_DELAY, P_PATTERN, P_CV, P_CV_SLOT, P_CV_LEVEL, P_CV_TIME, P_REPORT, /* 0.2.0 */
+    P_SOURCE, P_STYLE, P_KEY, P_SCALE, P_SEED, P_BAND,                              /* 0.3.0: GEN-1 */
     NPAR
 };
 
 static const char *const PAR_NAME[NPAR] = {
     "Blip", "Routing", "Part A ch", "Part B ch", "Part C ch", "Part D ch", "Parts", "Status",
-    "Timing", "Delay ms", "Pattern", "CV out", "CV slot", "CV level", "CV time", "Report"
+    "Timing", "Delay ms", "Pattern", "CV out", "CV slot", "CV level", "CV time", "Report",
+    "Source", "Style", "Key", "Scale", "Seed", "Band"
 };
-static const int PAR_STEPS[NPAR] = { 3, 2, 16, 16, 16, 16, 5, 1, 2, 41, 2, 3, 8, 3, 4, 2 };
+static const int PAR_STEPS[NPAR] = { 3, 2, 16, 16, 16, 16, 5, 1, 2, 41, 2, 3, 8, 3, 4, 2, 2, GEN_NSTYLES, 12, 2, 10000, 5 };
 /* Defaults: blip low, one port, Grumo's rig (Tanzbaer Lite 4, MB-33 12, Monologue 3, JV-1010 part 1 13), all
  * parts, direct, no delay, the test pattern, CV off (slot 1, 50 %, 4 s), report on. */
-static const int PAR_DEF[NPAR] = { 1, 0, 3, 11, 2, 12, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1 };
+static const int PAR_DEF[NPAR] = { 1, 0, 3, 11, 2, 12, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1,
+                                   1, 0, 0, 0, 0, 3 }; /* (GEN-1 on; style, key, scale, seed: the engine's, set at load) */
+static const char *const SOURCE_TXT[2] = { "Test", "GEN-1" };
+static const char *const KEY_TXT[12] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
+static const char *const SCALE_TXT[2] = { "Minor", "Major" };
+/* Band: which of GEN-1's parts play (the app's Parts switches) */
+static const char *const BAND_TXT[5] = { "Drums", "+ Bass", "+ Chords", "+ Lead", "All 7" };
+static const unsigned char BAND_PARTS[5] = {
+    1u << GP_DRUMS,
+    1u << GP_DRUMS | 1u << GP_BASS,
+    1u << GP_DRUMS | 1u << GP_BASS | 1u << GP_CHORD,
+    1u << GP_DRUMS | 1u << GP_BASS | 1u << GP_CHORD | 1u << GP_LEAD,
+    0x7Fu,
+};
 static const char *const BLIP_TXT[3] = { "Off", "Low", "High" };
 static const char *const ROUTE_TXT[2] = { "1 port", "4 ports" };
 static const char *const PARTS_TXT[5] = { "All", "A", "B", "C", "D" };
@@ -114,7 +132,7 @@ static const double TIME_VAL[4] = { 2.0, 4.0, 8.0, 16.0 };
 static const char *const PORT_NAME[OUT_PORTS] = { "All", "A", "B", "C", "D" };
 enum { CV_OFF, CV_WATCH, CV_RAMP };
 
-#define MAX_EV 128
+#define MAX_EV 512
 #define STR_MAX 24 /* never write more than this (+NUL) into a host string buffer; the SDK allows 32 */
 
 /* Measurements: written by the audio thread, read by the worker (32-bit atomics). */
@@ -123,6 +141,7 @@ enum {
     S_PPQ_N, S_PPQ_MIN, S_PPQ_MAX,         /* host position minus expected, micro-quarter-notes, since Start */
     S_CB_N, S_CB_SUM, S_CB_MAX,            /* |callback interval - block length|, microseconds, since Start */
     S_EV_MAX,                              /* most events in one block */
+    S_CPU_N, S_CPU_SUM, S_CPU_MAX,         /* 0.3.0: time spent in a block, microseconds, since Start */
     NSTAT
 };
 
@@ -142,6 +161,9 @@ typedef struct {
     struct timespec last_ts;
     int ts_ok;
     tp_ev ev[MAX_EV];
+    int64_t samples;            /* frames processed: the plugin's own clock for the engine */
+    int src;                    /* the source playing last block: 0 test pattern, 1 GEN-1 */
+    int owner;                  /* this copy has the engine (one per process) */
     /* worker */
     pthread_t thread;
     int thread_on, stop;
@@ -166,6 +188,10 @@ static void copy_str(void *dst, const char *src)
 static void all_off_now(Inst *s)
 {
     int n = tp_all_off(&s->tp, 0, s->ev, MAX_EV);
+    if (s->owner) {
+        unsigned long dropped = 0;
+        n += br_stop((int64_t)((double)s->samples * 1e9 / s->sr), s->sr, 0, s->ev + n, MAX_EV - n, &dropped);
+    }
     out_flush_now(&s->out, s->ev, n);
     xp_reset(&s->xp);
     st_set(s, S_PLAYING, 0);
@@ -183,7 +209,7 @@ static void measure(Inst *s, const xp_time *t, int frames, int flags)
     if (flags & XP_START) {
         st_inc(s, S_STARTS);
         st_set(s, S_PLAYING, 1);
-        static const int reset[] = { S_PPQ_N, S_PPQ_MIN, S_PPQ_MAX, S_CB_N, S_CB_SUM, S_CB_MAX };
+        static const int reset[] = { S_PPQ_N, S_PPQ_MIN, S_PPQ_MAX, S_CB_N, S_CB_SUM, S_CB_MAX, S_CPU_N, S_CPU_SUM, S_CPU_MAX };
         for (unsigned i = 0; i < sizeof reset / sizeof *reset; i++)
             st_set(s, reset[i], 0);
     }
@@ -251,17 +277,60 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
     int nsp = xp_block(&s->xp, &t, frames, s->sr, sp, &flags);
     measure(s, &t, frames, flags);
 
-    tp_cfg c;
-    for (int p = 0; p < TP_PARTS; p++)
-        c.chan[p] = par_get(s, P_CH_A + p);
-    c.four_ports = par_get(s, P_ROUTING);
-    c.only = par_get(s, P_PARTS);
-    c.sixteenths = par_get(s, P_PATTERN);
-
     unsigned long dropped = 0;
     const double ppf = t.tempo > 0.0 ? t.tempo / (60.0 * s->sr) : 1.0;
-    int n = (nsp || (flags & XP_CUT))
-        ? tp_block(&s->tp, &c, sp, nsp, flags, ppf, frames, s->ev, MAX_EV, &dropped) : 0;
+    const int64_t block_ns = (int64_t)((double)s->samples * 1e9 / s->sr);
+    const int want = par_get(s, P_SOURCE) == 1;
+    const int src = want && s->owner;                   /* (a second copy set to GEN-1 stays silent) */
+    int n = 0;
+    if (src != s->src) {
+        /* the source switched: the old one's notes end, the new one starts where the song is */
+        if (s->src)
+            n += br_stop(block_ns, s->sr, 0, s->ev, MAX_EV, &dropped);
+        else
+            n += tp_all_off(&s->tp, 0, s->ev, MAX_EV);
+        tp_reset(&s->tp);
+        s->src = src;
+    }
+    int blip[8], nblip = 0;
+    if (src) {
+        /* GEN-1 (10.4): the plugin's settings into the engine, then the spans through eng_render */
+        br_set(F_STYLE, par_get(s, P_STYLE), block_ns);
+        br_set(F_ROOT, par_get(s, P_KEY), block_ns);
+        br_set(F_MINOR, par_get(s, P_SCALE) == 0, block_ns);
+        br_set(F_SEED, par_get(s, P_SEED), block_ns);
+        const unsigned parts = BAND_PARTS[par_get(s, P_BAND) % 5];
+        for (int p = 0; p < GEN_NPARTS; p++)
+            br_set(F_PART(p, PF_ON), (int)(parts >> p & 1u), block_ns);
+        if (t.tempo_ok && t.tempo > 0.0) {
+            int bpm = (int)(t.tempo + 0.5);
+            br_set(F_TEMPO, bpm < 40 ? 40 : bpm > 240 ? 240 : bpm, block_ns);
+        }
+        n += br_block(sp, nsp, flags, t.tempo_ok ? t.tempo : 0.0, s->sr, block_ns, 0, s->ev + n, MAX_EV - n, &dropped);
+        /* the blip on every beat */
+        for (int i = 0; i < nsp; i++) {
+            double q0 = (double)(long)sp[i].a;
+            if (q0 < sp[i].a - 1e-9)
+                q0 += 1.0;
+            for (double q = q0; q < sp[i].b && nblip < 8; q += 1.0) {
+                double f = (sp[i].at + (q - sp[i].a)) / ppf;
+                blip[nblip++] = f <= 0.0 ? 0 : (int)f;
+            }
+        }
+    } else if (!want) {
+        tp_cfg c;
+        for (int p = 0; p < TP_PARTS; p++)
+            c.chan[p] = par_get(s, P_CH_A + p);
+        c.four_ports = par_get(s, P_ROUTING);
+        c.only = par_get(s, P_PARTS);
+        c.sixteenths = par_get(s, P_PATTERN);
+        int m = (nsp || (flags & XP_CUT))
+            ? tp_block(&s->tp, &c, sp, nsp, flags, ppf, frames, s->ev + n, MAX_EV - n, &dropped) : 0;
+        for (int i = n; i < n + m; i++)
+            if (s->ev[i].part == 0 && s->ev[i].note == 36 && (s->ev[i].st & 0xF0) == 0x90 && nblip < 8)
+                blip[nblip++] = s->ev[i].frame;
+        n += m;
+    }
     if (dropped)
         __atomic_store_n(&s->out.dropped, count_get(&s->out.dropped) + dropped, __ATOMIC_RELAXED);
     if (n > st_get(s, S_EV_MAX))
@@ -277,12 +346,9 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
     const float decay = (float)(1.0 - 1.0 / (0.012 * s->sr));
     int next = 0;
     for (int f = 0; f < frames; f++) {
-        for (; next < n && s->ev[next].frame <= f; next++) {
-            const tp_ev *v = &s->ev[next];
-            if (v->part == 0 && v->note == 36 && (v->st & 0xF0) == 0x90) {
-                s->env = 1.0f;
-                s->phase = 0.0f;
-            }
+        for (; next < nblip && blip[next] <= f; next++) {
+            s->env = 1.0f;
+            s->phase = 0.0f;
         }
         float x = 0.0f;
         if (s->env > 0.0005f) {
@@ -299,6 +365,14 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
         }
         out[0][f] = x;
         out[1][f] = x;
+    }
+    s->samples += frames;
+    struct timespec done;
+    if (s->ts_ok && st_get(s, S_PLAYING) && clock_gettime(CLOCK_MONOTONIC, &done) == 0) {
+        int32_t us = (int32_t)((done.tv_sec - s->last_ts.tv_sec) * 1000000L + (done.tv_nsec - s->last_ts.tv_nsec) / 1000L);
+        st_set(s, S_CPU_SUM, st_get(s, S_CPU_SUM) + us);
+        st_inc(s, S_CPU_N);
+        if (us > st_get(s, S_CPU_MAX)) st_set(s, S_CPU_MAX, us);
     }
 }
 
@@ -369,6 +443,10 @@ static void write_report(Inst *s, worker_t *w, long uptime_ms)
         fprintf(f, " (%s)\n", err_text(o->open_err));
     fprintf(f, "  sent %lu, failed %lu, dropped %lu, most waiting for the delay %lu\n", count_get(&o->sent),
             count_get(&o->failed), count_get(&o->dropped), count_get(&o->queued_max));
+    fprintf(f, "source: %s%s; GEN-1 style %s, key %s %s, seed %d, band %s\n",
+            SOURCE_TXT[par_get(s, P_SOURCE) & 1], (par_get(s, P_SOURCE) == 1 && !s->owner) ? " (another copy has the engine: silent)" : "",
+            gen_style_name(par_get(s, P_STYLE)), KEY_TXT[par_get(s, P_KEY) % 12], SCALE_TXT[par_get(s, P_SCALE) & 1],
+            par_get(s, P_SEED), BAND_TXT[par_get(s, P_BAND) % 5]);
     fprintf(f, "settings: Timing %s, Delay %d ms, Pattern %s, Routing %s, Parts %s, channels A%d B%d C%d D%d\n",
             TIMING_TXT[par_get(s, P_TIMING) & 1], par_get(s, P_DELAY), PATTERN_TXT[par_get(s, P_PATTERN) & 1],
             ROUTE_TXT[par_get(s, P_ROUTING) & 1], PARTS_TXT[par_get(s, P_PARTS) % 5], par_get(s, P_CH_A) + 1,
@@ -382,6 +460,9 @@ static void write_report(Inst *s, worker_t *w, long uptime_ms)
     fprintf(f, "since the last Start (%d blocks):\n", pn);
     fprintf(f, "  host position minus expected: %+.4f .. %+.4f quarter notes\n", st_get(s, S_PPQ_MIN) / 1e6,
             st_get(s, S_PPQ_MAX) / 1e6);
+    int un = st_get(s, S_CPU_N);
+    fprintf(f, "  time spent per block (the plugin, GEN-1 included): mean %.3f ms, worst %.3f ms\n",
+            un ? (double)st_get(s, S_CPU_SUM) / un / 1000.0 : 0.0, st_get(s, S_CPU_MAX) / 1000.0);
     fprintf(f, "  callback timing off by: mean %.3f ms, worst %.3f ms\n",
             cn ? (double)st_get(s, S_CB_SUM) / cn / 1000.0 : 0.0, st_get(s, S_CB_MAX) / 1000.0);
 
@@ -558,10 +639,18 @@ static void param_text(Inst *s, int i, char *dst)
     case P_CV_LEVEL: snprintf(b, sizeof b, "%s", LEVEL_TXT[k % 3]); break;
     case P_CV_TIME: snprintf(b, sizeof b, "%s", TIME_TXT[k & 3]); break;
     case P_REPORT: snprintf(b, sizeof b, "%s", k ? "On" : "Off"); break;
+    case P_SOURCE: snprintf(b, sizeof b, "%s", SOURCE_TXT[k & 1]); break;
+    case P_STYLE: snprintf(b, sizeof b, "%s", gen_style_name(k)); break;
+    case P_KEY: snprintf(b, sizeof b, "%s", KEY_TXT[k % 12]); break;
+    case P_SCALE: snprintf(b, sizeof b, "%s", SCALE_TXT[k & 1]); break;
+    case P_SEED: snprintf(b, sizeof b, "%d", k); break;
+    case P_BAND: snprintf(b, sizeof b, "%s", BAND_TXT[k % 5]); break;
     case P_STATUS: {
         unsigned long bad = count_get(&s->out.failed) + count_get(&s->out.dropped);
         if (!s->out.seq)
             snprintf(b, sizeof b, "No ALSA");
+        else if (par_get(s, P_SOURCE) == 1 && !s->owner)
+            snprintf(b, sizeof b, "One copy only");
         else if (bad)
             snprintf(b, sizeof b, "Lost %lu", bad > 9999 ? 9999UL : bad);
         else
@@ -584,6 +673,7 @@ static intptr_t dispatcher(AEffect *e, int32_t op, int32_t idx, intptr_t val, vo
     case effOpen:
         /* the MPC calls open twice; the second does nothing */
         out_open(&s->out, "GEN-1 Test", PORT_NAME);
+        s->owner = br_claim(s);   /* GEN-1's engine: the first copy only */
         if (!s->thread_on && pthread_create(&s->thread, NULL, worker, s) == 0)
             s->thread_on = 1;
         return 0;
@@ -595,6 +685,7 @@ static intptr_t dispatcher(AEffect *e, int32_t op, int32_t idx, intptr_t val, vo
         }
         all_off_now(s);
         out_close(&s->out);
+        br_release(s);
         e->object = NULL;
         free(s);
         return 0;
@@ -658,6 +749,11 @@ __attribute__((visibility("default"))) AEffect *VSTPluginMain(audioMasterCallbac
     s->sr = 44100.0;
     for (int i = 0; i < NPAR; i++)
         s->par[i] = PAR_DEF[i];
+    br_open();
+    s->par[P_STYLE] = br_default(F_STYLE);
+    s->par[P_KEY] = br_default(F_ROOT);
+    s->par[P_SCALE] = br_default(F_MINOR) ? 0 : 1;
+    s->par[P_SEED] = br_default(F_SEED) % 10000;
     xp_reset(&s->xp);
     tp_reset(&s->tp);
     out_init(&s->out);

@@ -1,5 +1,5 @@
-GEN-1 PORT TEST (MPC plugin test build, work-order items 10.1 to 10.3)
-=======================================================================
+GEN-1 PORT TEST (MPC plugin test build, work-order items 10.1 to 10.4 part 1)
+==============================================================================
 
 What it is
 ----------
@@ -8,6 +8,15 @@ four-part pattern, from the MPC's transport, out of its own MIDI ports. MPC trac
 pick those ports as MIDI input and send them to your gear. It is a test: GEN-1 itself
 goes in later (item 10.4). Unofficial route (from Open MPC); an MPC OS update can break it.
 It also has the tools for the timing test (10.2) and the CV test (10.3), see below.
+
+From 0.3.0 it plays GEN-1 itself (Source = GEN-1, the default): the app's generator, following the MPC's
+play, stop, loop and position, on your rig's channels as in the app:
+  drums Tanzbaer 4, bass MB-33 12, chords JV-1010 13, lead Monologue 3,
+  arp Volca FM 2, melodic kick MBase 11 8, Marble JV-1010 part 2 7.
+Band picks which parts play (Drums / + Bass / + Chords / + Lead / All 7; default: drums, bass, chords,
+lead). Style, Key, Scale and Seed as in the app; everything else at the app's defaults for now (more
+settings come in the next build). Source = Test gives the fixed test pattern below. Load ONE copy only:
+a second copy set to GEN-1 stays silent (Status: "One copy only").
 
 The pattern, per 4/4 bar, on your rig's channels (all changeable on the plugin page):
   Part A  ch 4   Tanzbaer Lite  kick (36) on every beat, closed hat (43) on every "and"
@@ -29,6 +38,8 @@ Plugin page
   Pattern    Test (the four parts above) or 16ths (part A's kick on every 16th, for timing)
   CV out     Off / Watch / Ramp (see "CV" below). Off unless you choose it.
   CV slot    1..8, CV level 25/50/100 %, CV time 2/4/8/16 s: the ramp's slot, height and length
+  Source     GEN-1 (the generator) or Test (the fixed pattern)
+  Style, Key, Scale, Seed, Band   GEN-1's (see above); ignored by the test pattern
   Report     On: the plugin writes "GEN-1 report.txt" into its own folder on the stick
              every 2 s (what it saw: ports, timing numbers, CV findings). Send me that file.
 
@@ -78,6 +89,18 @@ Send back: the OS version, the last step that worked, DIN and/or USB results, th
 text, anything odd (timing, doubled notes at the loop point, hung notes), and the file
 "GEN-1 report.txt" from the plugin's folder on the stick (stop the MPC first).
 
+GEN-1 (10.4, after the checks above pass with Source = Test)
+-------------------------------------------------------------
+Source = GEN-1. One MIDI track per instrument as above, input "GEN-1 Test All" with the instrument's
+channel, output MPC A on the same channel (drums 4, bass 12, chords 13, lead 3). Play:
+ 1. The style sounds like the app's (same style, key and seed): drums, bass, chords, lead.
+ 2. Change Style, Key, Seed and Band while playing: the change comes in.
+ 3. Stop: nothing hangs. Loop 4 bars: the loop repeats the same bars. Start mid-song: the parts come in
+    at the right bar.
+ 4. Record a few bars on the MPC tracks: the notes sit on the grid like the test pattern's.
+ 5. The report's "time spent per block" (worst): tell me the number; above a few ms the MPC may crackle.
+Note: the Routing setting doesn't apply to GEN-1 yet (everything on "GEN-1 Test All").
+
 Timing (10.2, after the checks above pass)
 ------------------------------------------
 Pattern = 16ths, Parts = All, Delay 0. On the Tanzbaer track (input ch 4), record 2 bars four times:
@@ -110,7 +133,10 @@ External Plugin Support (and Enable Enhancements) off.
 
 Licence
 -------
-GEN-1 Port Test, (c) 2026 grumo. GPL-3.0-only; private test build, not for sharing.
+GEN-1 Port Test, (c) 2026 grumo. GPL-3.0-only; private test build, not for sharing. From 0.3.0 it holds
+GEN-1's generator, with Cut-A-Dor's drum generator (Kid Bunka, GPL-3.0-only), Grids' maps (Emilie Gillet,
+GPL-3.0-or-later), parts after CTL-1 (Charles Vestal, MPL-2.0) and after Mutable Instruments' Marbles
+(MIT): see the app's About for the full credits.
 The ALSA-port route, the VST2 layout and the CV message format follow Open MPC's midiport.c,
 MIDI timing notes and CV notes
 (open-mpc/mpc-vst-plugins), MIT licence, Copyright (c) 2026 sd88me:

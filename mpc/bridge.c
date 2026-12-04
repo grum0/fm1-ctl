@@ -1,0 +1,131 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* GEN-1 MPC plugin: the portable core on the MPC's transport (see bridge.h). */
+#include "bridge.h"
+
+#include "gen1_engine.h"
+
+/* Where the sink puts the engine's messages during one call. */
+static struct {
+    tp_ev *out;
+    int n, max, port;
+    int64_t block_ns;
+    double frames_per_ns;
+    unsigned long dropped;
+} sk;
+
+static const void *owner_of;
+
+static void sink(void *ud, int64_t when_ns, const uint8_t *msg, int len)
+{
+    (void)ud;
+    if (len < 2 || msg[0] < 0x80 || msg[0] >= 0xF0)
+        return;                                  /* clock and other system bytes: the MPC has its own */
+    if (!sk.out || sk.n >= sk.max) {
+        sk.dropped++;
+        return;
+    }
+    double f = (double)(when_ns - sk.block_ns) * sk.frames_per_ns;
+    tp_ev *e = &sk.out[sk.n++];
+    e->frame = f <= 0.0 ? 0 : f > 1e6 ? 1000000 : (int)(f + 0.5);
+    e->part = 0xFF;                              /* (not a test-pattern part) */
+    e->port = (unsigned char)sk.port;
+    e->st = msg[0];
+    e->note = msg[1];
+    e->vel = len > 2 ? msg[2] : 0;
+}
+
+void br_open(void)
+{
+    static int done;
+    if (done)
+        return;
+    done = 1;
+    br_reinit();                                 /* (CLK_INT: the MPC is the clock; nothing sent, the render follows it) */
+}
+
+void br_reinit(void)
+{
+    eng_init(sink, 0);
+    eng_set(F_CLOCK, CLK_INT, 0);
+}
+
+int br_claim(const void *owner)
+{
+    if (!owner_of)
+        owner_of = owner;
+    return owner_of == owner;
+}
+
+void br_release(const void *owner)
+{
+    if (owner_of == owner)
+        owner_of = 0;
+}
+
+void br_set(int id, int value, int64_t now_ns)
+{
+    if (eng_get(id) != value)
+        eng_set(id, value, now_ns);
+}
+
+int br_get(int id) { return eng_get(id); }
+int br_default(int id) { return eng_default(id); }
+void br_range(int id, int *lo, int *hi) { eng_range(id, lo, hi); }
+
+static void begin(tp_ev *out, int max, int port, int64_t block_ns, double sr)
+{
+    sk.out = out;
+    sk.n = 0;
+    sk.max = max;
+    sk.port = port;
+    sk.block_ns = block_ns;
+    sk.frames_per_ns = sr / 1e9;
+    sk.dropped = 0;
+}
+
+static int end(unsigned long *dropped)
+{
+    *dropped += sk.dropped;
+    sk.out = 0;
+    return sk.n;
+}
+
+/* First subtick at or after song position x (quarter notes). */
+static uint32_t sub_at(double x)
+{
+    double y = x * 96.0 - 1e-6;
+    if (y <= 0.0)
+        return 0u;
+    uint32_t s = (uint32_t)y;
+    if ((double)s < y)
+        s++;
+    return s;
+}
+
+int br_block(const xp_span *sp, int nsp, int flags, double tempo, double sr, int64_t block_ns, int port,
+             tp_ev *out, int max, unsigned long *dropped)
+{
+    begin(out, max, port, block_ns, sr);
+    if (flags & XP_STOP)
+        eng_render(0, 0u, 1u, block_ns, 1);      /* stops the song: its notes end */
+    if (tempo > 0.0) {
+        const double ns_per_q = 60e9 / tempo;
+        const int64_t per = (int64_t)(ns_per_q / 96.0 + 0.5);
+        for (int i = 0; i < nsp; i++) {
+            const uint32_t s0 = sub_at(sp[i].a), s1 = sub_at(sp[i].b);
+            if (s1 <= s0)
+                continue;
+            /* subtick s0 sounds where it falls in the block: `at` places the span's start a, s0 is a little after */
+            const double beats = sp[i].at + ((double)s0 / 96.0 - sp[i].a);
+            eng_render(1, s0, s1 - s0, block_ns + (int64_t)(beats * ns_per_q), per);
+        }
+    }
+    return end(dropped);
+}
+
+int br_stop(int64_t now_ns, double sr, int port, tp_ev *out, int max, unsigned long *dropped)
+{
+    begin(out, max, port, now_ns, sr);
+    eng_render(0, 0u, 1u, now_ns, 1);
+    return end(dropped);
+}

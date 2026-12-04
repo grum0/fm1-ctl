@@ -12,19 +12,23 @@ not for sharing** (the licence question for a GPL plugin inside the MPC app is o
 | 10.1 | Test plugin "GEN-1 Port Test": own ALSA ports, a fixed four-part pattern from the MPC's transport | built (0.1.0); waits for Grumo's Live II test |
 | 10.2 | Timing: timestamped queue vs direct output, output delay, a 16ths pattern, measurements in the report | tools built (0.2.0); waits for the test |
 | 10.3 | CV through the `Private` port: Watch (read-only byte counters) and a slow Ramp, off by default | tools built (0.2.0); waits for the test |
-| 10.4 | GEN-1 on the skeleton (`eng_render` from the MPC transport) | after 10.1 passes |
+| 10.4 | GEN-1 on the skeleton (`eng_render` from the MPC transport) | part 1 built (0.3.0): Source = GEN-1, Style / Key / Scale / Seed / Band; part 2 (all settings, state, presets) next |
 
 ## Files
 
 - `xport.c`, `xport.h`: the host's transport, block by block, as spans of song position to play (sent at the
   block's start, high-water mark, loop wraps split, jumps re-anchored). Portable C, no allocation; 10.4 reuses it.
 - `testpat.c`, `testpat.h`: the 10.1 test pattern and its held notes, on a note clock that runs on across wraps.
+- `bridge.c`, `bridge.h` (0.3.0): GEN-1's portable core (`app/gen.c`, `gen1_engine.c`, built with
+  `GEN_STANDALONE`) on the spans: song subticks for `eng_render`, its messages placed in the block; one engine
+  per process, so one copy owns it (`br_claim`).
 - `out.c`, `out.h`, `ring.h`: MIDI out through the plugin's ALSA client: direct or on its own queue, output delay.
 - `cv.c`, `cv.h`: the `Private` port: found by name, its byte counter from `/proc/asound`, the ramp writer (worker
   thread only).
 - `plugin.c`: the VST2 shell (hand-written ABI declarations, no Steinberg header), parameters, blip, measurements,
   and a worker thread for CV and the report file (`GEN-1 report.txt` in the plugin's folder).
-- `test/`: host tests (`sh mpc/test/run.sh`, gcc or `CC=clang`; needs `libasound2-dev`).
+- `test/`: host tests (`sh mpc/test/run.sh`, gcc or `CC=clang`; needs `libasound2-dev`); `bridge_test` checks that
+  GEN-1 through the plugin's blocks gives the same messages at the same song times as one render.
 - `build.sh`: the Live II build and the plugin folder, run by CI in `arm32v7/gcc:12-bookworm`
   (`.github/workflows/mpc.yml`); the artifact `gen1-mpc-plugin-<version>` is ready to copy to a stick.
 - `porttest-readme.txt`: install and test steps, shipped in the artifact.
@@ -43,4 +47,6 @@ GPL-3.0-only, like the app. The ALSA-port route, the VST2 layout and the timing 
 [Open MPC](https://github.com/open-mpc/mpc-vst-plugins) (`poc/midiport.c`, `docs/MIDI_TIMING.md`), MIT,
 Copyright (c) 2026 sd88me; the full MIT notice ships in the artifact's read-me. The host contract and folder format
 are from Akai's [MPC Plugin Builder SDK](https://github.com/inmusic-software/mpc-plugin-builder-sdk) (MIT); no SDK
-code is used. Links alsa-lib (LGPL-2.1-or-later), the MPC's own copy.
+code is used. Links alsa-lib (LGPL-2.1-or-later), the MPC's own copy. From 0.3.0 the plugin holds GEN-1's
+generator and so its third-party GPL code (Cut-A-Dor, GPL-3.0-only; Grids' maps, GPL-3.0-or-later): one more
+reason it stays private (`claude/gen1-mpc-midi-out.md`, "Licence check").

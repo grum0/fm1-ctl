@@ -12,6 +12,9 @@ on:
     paths:
       - 'mpc/**'
       - '.github/workflows/mpc.yml'
+      # 0.3.0: the plugin holds GEN-1's core, so a change to it rebuilds the plugin too
+      - 'app/**'
+      - 'android/app/src/main/cpp/**'
 
 permissions:
   contents: read

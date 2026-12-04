@@ -31,8 +31,11 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror -o build/xport_test test/xport_test.c xpo
 ./build/xport_test
 gcc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -o build/unit_test test/unit_test.c testpat.c xport.c cv.c -lasound
 ./build/unit_test
-gcc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -pthread -o build/plugin_test test/plugin_test.c xport.c testpat.c \
-    out.c cv.c -lasound
+CORE="-DGEN_STANDALONE -I../app -I../android/app/src/main/cpp ../app/gen.c ../android/app/src/main/cpp/gen1_engine.c"
+gcc -std=c11 -O2 -Wall -Wextra -Werror $CORE -o build/bridge_test test/bridge_test.c bridge.c xport.c testpat.c
+./build/bridge_test
+gcc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -pthread $CORE -o build/plugin_test test/plugin_test.c xport.c testpat.c \
+    out.c cv.c bridge.c -lasound
 ./build/plugin_test
 
 echo "== plugin $VERSION"
@@ -40,7 +43,7 @@ rm -rf out
 mkdir -p "$DIR/VST"
 gcc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -fPIC -shared -fvisibility=hidden -pthread -Wl,-z,defs \
     -DPT_VERSION="$NUM" -DPT_VERSION_TEXT="\"$VERSION ($COMMIT)\"" \
-    -o "$DIR/VST/$SO" plugin.c xport.c testpat.c out.c cv.c -lasound
+    $CORE -o "$DIR/VST/$SO" plugin.c xport.c testpat.c out.c cv.c bridge.c -lasound
 strip --strip-unneeded "$DIR/VST/$SO"
 
 # What the MPC needs from the library: only VSTPluginMain exported, libasound linked, an old enough glibc.
@@ -66,7 +69,7 @@ cat > "$DIR/plugin.json" <<JSON
   "numInputs": 0,
   "numOutputs": 2,
   "file32": "VST/$SO",
-  "description": "GEN-1 test build: a fixed four-part pattern sent to its own MIDI ports, for checking the route to outboard gear.",
+  "description": "GEN-1 test build: GEN-1 (or a fixed test pattern) sent to its own MIDI ports, for outboard gear through MPC tracks.",
   "license": "GPL-3.0-only"
 }
 JSON

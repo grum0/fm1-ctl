@@ -1,0 +1,46 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* GEN-1 MPC plugin (work-order item 10.4): GEN-1's portable core driven by the MPC's transport.
+ *
+ * The spans of xport.h become song subticks (96 a quarter note, song position 0 at the top) for the engine's
+ * host-driven render (`eng_render`, 0.5.0); its messages come back through the sink with their times and are
+ * placed in the block as events for out.c. A span that doesn't continue the last one (Start, a jump, the loop
+ * start) locates the engine there, as a Song Position Pointer does; a stop stops it, which ends its notes.
+ *
+ * The engine keeps its state in file statics, so there is one per process: only one plugin copy may use it
+ * (br_claim). Everything here runs on the audio thread except br_open / br_close. Plain C, no allocation, no
+ * blocking. */
+#ifndef GEN1_BRIDGE_H
+#define GEN1_BRIDGE_H
+
+#include <stdint.h>
+
+#include "testpat.h"
+#include "xport.h"
+
+/* The engine set up with its defaults (Grumo's channels); the clock internal and silent. Not on the audio thread. */
+void br_open(void);
+
+/* Back to the engine's defaults, transport stopped (tests; a fresh start). Not on the audio thread. */
+void br_reinit(void);
+
+/* One copy owns the engine: 1 if `owner` has it (taken if free). br_release gives it back. */
+int br_claim(const void *owner);
+void br_release(const void *owner);
+
+/* A setting, by the engine's id (gen1_engine.h F_*), clamped by the engine. Audio thread. */
+void br_set(int id, int value, int64_t now_ns);
+int br_get(int id);
+int br_default(int id);
+void br_range(int id, int *lo, int *hi);
+
+/* One block: the spans (from xp_block, with its flags) at `tempo`, the block's first frame at `block_ns` on the
+ * plugin's own clock. Events go to out[0..max) on `port`, frames counted from the block's first (0 or more; an
+ * event the engine times after the block keeps its later frame, for Queue timing); returns how many. Messages
+ * that don't fit are counted in *dropped. */
+int br_block(const xp_span *sp, int nsp, int flags, double tempo, double sr, int64_t block_ns, int port,
+             tp_ev *out, int max, unsigned long *dropped);
+
+/* Every note off now (suspend, close, or the source switched away). */
+int br_stop(int64_t now_ns, double sr, int port, tp_ev *out, int max, unsigned long *dropped);
+
+#endif
