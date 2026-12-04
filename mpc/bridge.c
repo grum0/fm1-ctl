@@ -2,6 +2,7 @@
 /* GEN-1 MPC plugin: the portable core on the MPC's transport (see bridge.h). */
 #include "bridge.h"
 
+#include "gen.h"
 #include "gen1_engine.h"
 
 /* Where the sink puts the engine's messages during one call. */
@@ -51,15 +52,17 @@ void br_reinit(void)
 
 int br_claim(const void *owner)
 {
-    if (!owner_of)
-        owner_of = owner;
-    return owner_of == owner;
+    /* (atomic: a copy may take the engine on its audio thread while another copy closes on the host's) */
+    const void *none = 0;
+    if (__atomic_compare_exchange_n(&owner_of, &none, owner, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+        return 1;
+    return __atomic_load_n(&owner_of, __ATOMIC_ACQUIRE) == owner;
 }
 
 void br_release(const void *owner)
 {
-    if (owner_of == owner)
-        owner_of = 0;
+    const void *me = owner;
+    __atomic_compare_exchange_n(&owner_of, &me, (const void *)0, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
 }
 
 void br_set(int id, int value, int64_t now_ns)
@@ -73,6 +76,32 @@ void br_set_many(const int *ids, const int *vals, int n, int64_t now_ns) { eng_s
 const char *br_name(int id) { return eng_field_name(id); }
 int br_find(const char *name) { return eng_field_find(name); }
 int br_default(int id) { return eng_default(id); }
+
+int br_tanz(uint8_t *cc, uint8_t *val, int *chan, int64_t now_ns)
+{
+    const int on_tanz = eng_get(F_PART(GP_DRUMS, PF_ON)) == 1 && eng_get(F_PART(GP_DRUMS, PF_DEV)) == DV_TANZBAR;
+    const int melodic = on_tanz && eng_bell_melodic(BELL_STYLE);
+    br_set(F_BELL, melodic, now_ns);
+    *chan = eng_get(F_PART(GP_DRUMS, PF_CHAN)) & 15;
+    return on_tanz ? eng_tanz_sound(0, melodic, cc, val) : 0;
+}
+
+void br_tanz_sig(int sig[7])
+{
+    sig[0] = eng_get(F_STYLE);
+    sig[1] = eng_get(F_ROOT);
+    sig[2] = eng_get(F_MINOR);
+    sig[3] = eng_get(F_PART(GP_DRUMS, PF_ON));
+    sig[4] = eng_get(F_PART(GP_DRUMS, PF_DEV));
+    sig[5] = eng_get(F_PART(GP_DRUMS, PF_CHAN));
+    sig[6] = eng_get(F_LOCKS);
+}
+
+void br_where(uint32_t *bar, int *step)
+{
+    *bar = gen_song_bar();
+    *step = gen_step();
+}
 void br_range(int id, int *lo, int *hi) { eng_range(id, lo, hi); }
 
 static void begin(tp_ev *out, int max, int port, int64_t block_ns, double sr)

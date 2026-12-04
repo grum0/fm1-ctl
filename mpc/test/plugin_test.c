@@ -22,7 +22,7 @@ int main(void)
     CHECK(e && e->magic == kEffectMagic && e->object && e->resvd2 == 0, "identity");
     if (!e)
         return 1;
-    CHECK(e->numParams == NPAR && NPAR == 37 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
+    CHECK(e->numParams == NPAR && NPAR == 44 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
     CHECK(e->processReplacing && e->setParameter && e->getParameter && e->process, "functions");
 
     char buf[64];
@@ -106,7 +106,8 @@ int main(void)
         e->setParameter(e, P_STYLE, 3.0f / (float)(GEN_NSTYLES - 1));
         CHECK(s->owner, "the first copy has the engine");
         unsigned long before = s->out.sent + s->out.failed;
-        int loud = 0;
+        int loud = 0, first_st = -1;
+        unsigned chmask = 0;
         ti.flags = kVstTransportPlaying | kVstPpqPosValid | kVstTempoValid;
         for (int b = 0; b < 1500; b++) {
             int fr = sizes[b % 4];
@@ -114,8 +115,19 @@ int main(void)
             e->processReplacing(e, NULL, out, fr);
             for (int f = 0; f < fr; f++)
                 if (l[f] > 0.01f || l[f] < -0.01f) loud++;
+            if (first_st < 0 && s->last_n)
+                first_st = s->ev[0].st;
+            for (int i = 0; i < s->last_n; i++)
+                chmask |= 1u << (s->ev[i].st & 15);
             pos += fr * 120.0 / (60.0 * 44100.0);
         }
+        /* 0.4.1: the rig's channels (0.3.0-0.4.0 sent every part on channel 1, the ST-224's), and the Tanzbaer's
+         * sound first */
+        unsigned rig = 0;
+        for (unsigned i = 0; i < sizeof RIG_CHAN / sizeof *RIG_CHAN; i++)
+            rig |= 1u << (RIG_CHAN[i].chan - 1);
+        CHECK(chmask && !(chmask & 1u) && !(chmask & ~rig) && (chmask & 1u << 3), "GEN-1 channels %04x (rig %04x)", chmask, rig);
+        CHECK(first_st == 0xB3 && st_get(s, S_TZ_SENT) >= 1, "Tanzbaer sound first: %02x, sent %d", first_st, st_get(s, S_TZ_SENT));
         unsigned long during = s->out.sent + s->out.failed - before;
         CHECK(during > 200, "GEN-1: %lu messages in about 17 s", during);
         CHECK(loud > 100, "GEN-1: blip heard (%d loud frames)", loud);
@@ -191,6 +203,80 @@ int main(void)
             e->dispatcher(e, effSetChunk, 0, (intptr_t)strlen(saved), saved, 0.0f);
             e->processReplacing(e, NULL, out, 128);
         }
+        /* 0.4.1, playing: the Tanzbaer's sound on a style change (at once with Changes = Now; with Next bar, 10 ms
+         * before the bar line the new style plays from), and a restore that waits for a bar line */
+        {
+            const double ppf = 120.0 / (60.0 * 44100.0);
+            ti.flags = kVstTransportPlaying | kVstPpqPosValid | kVstTempoValid;
+            pos = 64.0;
+            for (int b = 0; b < 50; b++, pos += 128 * ppf) {
+                ti.ppqPos = pos;
+                e->processReplacing(e, NULL, out, 128);
+            }
+            int sent = st_get(s, S_TZ_SENT);
+            e->setParameter(e, P_STYLE, 12.0f / (float)(GEN_NSTYLES - 1));
+            ti.ppqPos = pos;
+            e->processReplacing(e, NULL, out, 128);
+            pos += 128 * ppf;
+            CHECK(br_get(F_STYLE) == 12 && st_get(s, S_TZ_SENT) == sent + 1 && s->last_n && s->ev[0].st == 0xB3,
+                  "Changes = Now: style %d, sent %d -> %d, first %02x", br_get(F_STYLE), sent, st_get(s, S_TZ_SENT),
+                  s->last_n ? s->ev[0].st : 0);
+            e->setParameter(e, P_QUANT, 0.5f);           /* Next bar */
+            ti.ppqPos = pos;
+            e->processReplacing(e, NULL, out, 128);
+            pos += 128 * ppf;
+            sent = st_get(s, S_TZ_SENT);
+            const int ahead = st_get(s, S_TZ_AHEAD);
+            e->setParameter(e, P_STYLE, 24.0f / (float)(GEN_NSTYLES - 1));
+            double at_q = -1.0;
+            for (int b = 0; b < 2000 && at_q < 0.0; b++, pos += 128 * ppf) {
+                ti.ppqPos = pos;
+                e->processReplacing(e, NULL, out, 128);
+                if (st_get(s, S_TZ_SENT) > sent)
+                    for (int i = 0; i < s->last_n; i++)
+                        if (s->ev[i].st == 0xB3) {
+                            at_q = pos + s->ev[i].frame * ppf;
+                            break;
+                        }
+            }
+            const double in_bar = at_q - 4.0 * (double)(long)(at_q / 4.0);
+            CHECK(at_q > 0.0 && in_bar > 3.95 && st_get(s, S_TZ_AHEAD) == ahead + 1 && br_get(F_STYLE) == 24,
+                  "Next bar: sent at %.4f (%.4f in the bar), ahead %d -> %d, style %d", at_q, in_bar, ahead,
+                  st_get(s, S_TZ_AHEAD), br_get(F_STYLE));
+            /* a restore while playing: the plugin's settings at once, GEN-1's at the next bar line */
+            void *data = NULL;
+            intptr_t n = e->dispatcher(e, effGetChunk, 0, 0, &data, 0.0f);
+            static char st2[16384];
+            if (n > 0 && n < (intptr_t)sizeof st2) {
+                memcpy(st2, data, (size_t)n);
+                st2[n] = 0;
+                const int ph = br_get(F_PHRASE), want = ph == 2 ? 1 : 2;
+                char *k = strstr(st2, "\nengine.PHRASE=");
+                CHECK(k != NULL, "PHRASE in the state");
+                if (k) {
+                    k[15] = (char)('0' + want);
+                    while (pos - 4.0 * (double)(long)(pos / 4.0) > 1.0) { /* (played on to early in a bar) */
+                        ti.ppqPos = pos;
+                        e->processReplacing(e, NULL, out, 128);
+                        pos += 128 * ppf;
+                    }
+                    ti.ppqPos = pos;
+                    e->dispatcher(e, effSetChunk, 0, n, st2, 0.0f);
+                    e->processReplacing(e, NULL, out, 128);
+                    pos += 128 * ppf;
+                    CHECK(br_get(F_PHRASE) == ph, "restore while playing waits: %d", br_get(F_PHRASE));
+                    for (int b = 0; b < 800; b++, pos += 128 * ppf) {
+                        ti.ppqPos = pos;
+                        e->processReplacing(e, NULL, out, 128);
+                    }
+                    CHECK(br_get(F_PHRASE) == want, "restore while playing landed: %d (want %d)", br_get(F_PHRASE), want);
+                }
+            }
+            e->setParameter(e, P_QUANT, 0.0f);
+            ti.flags = kVstPpqPosValid | kVstTempoValid; /* stop */
+            for (int b = 0; b < 5; b++)
+                e->processReplacing(e, NULL, out, 128);
+        }
         e->setParameter(e, P_SOURCE, 0.0f);    /* back to the test pattern: the engine's notes end */
         e->processReplacing(e, NULL, out, 128);
         CHECK(s->src == 0, "source switched back");
@@ -205,6 +291,16 @@ int main(void)
     e->dispatcher(e, effGetParamDisplay, P_CV, 0, buf, 0.0f);
     CHECK(!strcmp(buf, "Ramp"), "CV out text %s", buf);
 
+    /* 0.4.1: a copy opened while another has the engine (a project loaded before the last one closed) */
+    AEffect *e3 = VSTPluginMain(host);
+    e3->dispatcher(e3, effOpen, 0, 0, NULL, 0.0f);
+    e3->dispatcher(e3, effSetSampleRate, 0, 0, NULL, 44100.0f);
+    e3->setParameter(e3, P_SOURCE, 1.0f);
+    br_set(F_PHRASE, 2, 0);                               /* (left over by the first copy) */
+    ti.flags = kVstPpqPosValid | kVstTempoValid;
+    e3->processReplacing(e3, NULL, out, 128);
+    CHECK(!self(e3)->owner, "the new copy waits");
+
     char path[600];
     snprintf(path, sizeof path, "%s", s->report_path);
     e->dispatcher(e, effMainsChanged, 0, 0, NULL, 0.0f);
@@ -218,12 +314,33 @@ int main(void)
         size_t n = fread(text, 1, sizeof text - 1, f);
         text[n] = 0;
         fclose(f);
-        CHECK(strstr(text, "GEN-1 Port Test") && strstr(text, "starts 5, stops 5") && strstr(text, "CV out: Ramp"),
+        CHECK(strstr(text, "GEN-1 Port Test") && strstr(text, "starts 6, stops 6") && strstr(text, "CV out: Ramp"),
               "report contents:\n%s", text);
         CHECK(strstr(text, "Private") != NULL, "report says what it found of the Private port");
-        CHECK(strstr(text, "state: saved 2 times, restored 4 (1 not ours, 3 reached the engine)") &&
+        CHECK(strstr(text, "state: saved 3 times, restored 5 (1 not ours, 4 reached the engine)") &&
               strstr(text, "GEN-1 page: swing 10"), "report's state lines:\n%s", text);
         remove(path);
+    }
+    /* the first copy has closed: the new one takes the engine over, from its own state (here the defaults) */
+    {
+        Inst *s3 = self(e3);
+        e3->processReplacing(e3, NULL, out, 128);
+        CHECK(s3->owner && st_get(s3, S_TAKEOVER) == 1, "taken over: owner %d, %d", s3->owner, st_get(s3, S_TAKEOVER));
+        CHECK(br_get(F_PHRASE) == g_def[F_PHRASE] && br_get(F_PART(GP_DRUMS, PF_CHAN)) == 3 &&
+              br_get(F_PART(GP_RAND, PF_CHAN)) == 6, "nothing left over: phrase %d, drums ch %d",
+              br_get(F_PHRASE), br_get(F_PART(GP_DRUMS, PF_CHAN)));
+        e3->dispatcher(e3, effGetParamDisplay, P_STATUS, 0, buf, 0.0f);
+        CHECK(strcmp(buf, "One copy only") != 0, "status after the takeover '%s'", buf);
+        e3->dispatcher(e3, effGetParamDisplay, P_CH_CHORDS, 0, buf, 0.0f);
+        CHECK(!strcmp(buf, "13"), "Chords ch default %s", buf);
+        /* a mean's sum near the top: halved with its count, never wrapped */
+        st_set(s3, S_CB_SUM, INT32_MAX - 10);
+        st_set(s3, S_CB_N, 1000);
+        st_mean_add(s3, S_CB_SUM, S_CB_N, 500);
+        CHECK(st_get(s3, S_CB_SUM) > 0 && st_get(s3, S_CB_N) == 501, "mean halved: %d / %d", st_get(s3, S_CB_SUM),
+              st_get(s3, S_CB_N));
+        e3->dispatcher(e3, effClose, 0, 0, NULL, 0.0f);
+        CHECK(br_claim(&fails) && (br_release(&fails), 1), "the engine is free after the last copy");
     }
     if (fails) {
         printf("mpc plugin_test: %d failures\n", fails);

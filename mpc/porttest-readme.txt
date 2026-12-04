@@ -18,7 +18,14 @@ lead). Style, Key, Scale and Seed as in the app. From 0.4.0 the plugin page also
 settings (Swing, Feel, Mutate, Drum mode, the densities, Fill every, Space, Changes, Hold fill, Drop, the
 macro), and the project saves everything: the plugin page and every GEN-1 setting. The MPC's preset list
 (programs) picks a style each; "As saved" changes nothing. Source = Test gives the fixed test pattern below.
-Load ONE copy only: a second copy set to GEN-1 stays silent (Status: "One copy only").
+Load ONE copy only: a second copy set to GEN-1 stays silent (Status: "One copy only") until the first
+one closes; then it takes over, from its own settings (0.4.1).
+
+0.4.1 (review): GEN-1's parts now play on your rig's channels (0.3.0 and 0.4.0 sent every part on
+channel 1, the ST-224's: don't test GEN-1 with those). Seven new parameters at the end, Drums ch ..
+Marble ch, set them if you move an instrument. And the Tanzbaer gets its sound per style and key, as
+the app sends it: on Start, when GEN-1 starts, and on a style, key or scale change (10 ms before the
+bar line when Changes waits for one). The melodic-cowbell styles play their cowbell line.
 
 The pattern, per 4/4 bar, on your rig's channels (all changeable on the plugin page):
   Part A  ch 4   Tanzbaer Lite  kick (36) on every beat, closed hat (43) on every "and"
@@ -46,6 +53,8 @@ Plugin page
              mode, Drums/Bass/Chord/Lead dens, Fill every, Space, Changes (Now / Next bar / 4 bars: when
              a style change comes in while playing), Hold fill and Drop (On while held: map them to pads),
              Macro to (Velocity / Gate / Filter) and Macro (map it to a Q-Link)
+  Drums ch .. Marble ch   (0.4.1) GEN-1's channels: drums 4, chords 13, arp 2, bass 12, lead 3,
+             kick 8, Marble 7 (the app's rig)
   Report     On: the plugin writes "GEN-1 report.txt" into its own folder on the stick
              every 2 s (what it saw: ports, timing numbers, CV findings). Send me that file.
 
@@ -114,6 +123,12 @@ State and settings (0.4.0):
     Projects saved with 0.3.0 may come back with the plugin at its defaults: that's expected.
  9. Pick a preset (program) in the plugin's preset list: the style changes. Pick "As saved": nothing
     changes. Tell me what the MPC shows for the preset list (names, how many).
+10. (0.4.1) Change the style: the Tanzbaer's kick, snare and the rest change sound with it. Set Changes
+    to Next bar and change the style while playing: the new sound comes in with the new style's first
+    bar, not before. Try a melodic-cowbell style (Electro bell funk, Miami bass bell, Detroit bell
+    techno, Afro-funk bell): the cowbell plays a line.
+11. (0.4.1) Load a second project while one with the plugin is open: the new project's plugin plays
+    once the old one has closed (Status OK, not "One copy only").
 Note: the Routing setting doesn't apply to GEN-1 yet (everything on "GEN-1 Test All").
 
 Timing (10.2, after the checks above pass)

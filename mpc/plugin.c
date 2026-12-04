@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* GEN-1 MPC plugin, test build (work-order items 10.1 to 10.3): "GEN-1 Port Test".
+/* GEN-1 MPC plugin, test build (work-order items 10.1 to 10.4): "GEN-1 Port Test".
  *
  * A VST2 instrument for MPC OS 3.10.1+ (32-bit ARM on the Live II). MPC OS drops a plugin's VST MIDI output,
  * so, following Open MPC's route (poc/midiport.c in open-mpc/mpc-vst-plugins, MIT, (c) 2026 sd88me), the plugin
@@ -97,6 +97,7 @@ enum {
     P_SOURCE, P_STYLE, P_KEY, P_SCALE, P_SEED, P_BAND,                              /* 0.3.0: GEN-1 */
     P_SWING, P_FEEL, P_MUTATE, P_DMODE, P_DDENS, P_BDENS, P_CDENS, P_LDENS,         /* 0.4.0: GEN-1's own */
     P_FILL, P_SPACE, P_QUANT, P_HOLD, P_DROP, P_MACRO_TO, P_MACRO,
+    P_CH_DRUMS, P_CH_CHORDS, P_CH_ARP, P_CH_BASS, P_CH_LEAD, P_CH_KICK, P_CH_MARBLE,  /* 0.4.1: GEN-1's channels */
     NPAR
 };
 
@@ -105,7 +106,8 @@ static const char *const PAR_NAME[NPAR] = {
     "Timing", "Delay ms", "Pattern", "CV out", "CV slot", "CV level", "CV time", "Report",
     "Source", "Style", "Key", "Scale", "Seed", "Band",
     "Swing", "Feel", "Mutate", "Drum mode", "Drums dens", "Bass dens", "Chord dens", "Lead dens",
-    "Fill every", "Space", "Changes", "Hold fill", "Drop", "Macro to", "Macro"
+    "Fill every", "Space", "Changes", "Hold fill", "Drop", "Macro to", "Macro",
+    "Drums ch", "Chords ch", "Arp ch", "Bass ch", "Lead ch", "Kick ch", "Marble ch"
 };
 static const int PAR_STEPS[NPAR] = { 3, 2, 16, 16, 16, 16, 5, 1, 2, 41, 2, 3, 8, 3, 4, 2, 2, GEN_NSTYLES, 12, 2, 10000, 5,
                                      /* 0.4.0: from the engine's ranges at load (g_steps) */ };
@@ -119,6 +121,18 @@ static const EngMap EMAP[] = {
     { P_CDENS, F_PART(GP_CHORD, PF_DENS) }, { P_LDENS, F_PART(GP_LEAD, PF_DENS) },
     { P_FILL, F_FILL_EVERY }, { P_SPACE, F_SPACE }, { P_QUANT, F_QUANT }, { P_HOLD, F_HOLD_FILL }, { P_DROP, F_DROP },
     { P_MACRO_TO, F_MACRO_TGT }, { P_MACRO, F_MACRO },
+    /* 0.4.1: each part's channel (0..15). The engine's own default is channel 1 for every part (the app sets its
+     * rig from the screen's side), so these carry their own defaults: the app's rig (RIG_CHAN). */
+    { P_CH_DRUMS, F_PART(GP_DRUMS, PF_CHAN) }, { P_CH_CHORDS, F_PART(GP_CHORD, PF_CHAN) },
+    { P_CH_ARP, F_PART(GP_ARP, PF_CHAN) }, { P_CH_BASS, F_PART(GP_BASS, PF_CHAN) },
+    { P_CH_LEAD, F_PART(GP_LEAD, PF_CHAN) }, { P_CH_KICK, F_PART(GP_KICK, PF_CHAN) },
+    { P_CH_MARBLE, F_PART(GP_RAND, PF_CHAN) },
+};
+/* Grumo's rig as the app has it (Store.kt: INSTRUMENTS, DEFAULT_TARGET): Tanzbaer Lite 4, JV-1010 13, Volca FM 2,
+ * MB-33 12, Monologue 3, MBase 11 8, JV-1010 part 2 7 (1-based here). */
+static const struct { int par, chan; } RIG_CHAN[] = {
+    { P_CH_DRUMS, 4 }, { P_CH_CHORDS, 13 }, { P_CH_ARP, 2 }, { P_CH_BASS, 12 }, { P_CH_LEAD, 3 }, { P_CH_KICK, 8 },
+    { P_CH_MARBLE, 7 },
 };
 #define NEMAP ((int)(sizeof EMAP / sizeof *EMAP))
 static int g_steps[NPAR];       /* every parameter's step count */
@@ -181,6 +195,7 @@ enum {
     S_EV_MAX,                              /* most events in one block */
     S_CPU_N, S_CPU_SUM, S_CPU_MAX,         /* 0.3.0: time spent in a block, microseconds, since Start */
     S_CH_GET, S_CH_SET, S_CH_BAD, S_CH_APPLIED, S_PROG_SET, S_PROG_ASKED, /* 0.4.0: what the host does with state */
+    S_TZ_SENT, S_TZ_AHEAD, S_TAKEOVER,     /* 0.4.1: Tanzbaer sounds sent (of which ahead of a bar line), engine taken over */
     NSTAT
 };
 
@@ -210,6 +225,13 @@ typedef struct {
     int pend_flag;
     int program;
     char *chunk;                /* the last state handed to the host */
+    int fresh;                  /* 0.4.1: this copy has just taken the engine (atomic; the audio thread starts it) */
+    int last_n;                 /* events in the last block (tests) */
+    /* 0.4.1, audio thread: the Tanzbaer's sound per style and key, as the app sends it */
+    int tz_sig[7], tz_force, tz_pend;
+    double tz_q;                /* song position (quarter notes) to send a waiting sound at */
+    int tz_n, tz_ch;
+    uint8_t tz_cc[ENG_TANZ_MAX], tz_val[ENG_TANZ_MAX];
     /* worker */
     pthread_t thread;
     int thread_on, stop;
@@ -222,6 +244,18 @@ static void par_set(Inst *s, int i, int v) { __atomic_store_n(&s->par[i], v, __A
 static int32_t st_get(const Inst *s, int i) { return __atomic_load_n(&s->st[i], __ATOMIC_RELAXED); }
 static void st_set(Inst *s, int i, int32_t v) { __atomic_store_n(&s->st[i], v, __ATOMIC_RELAXED); }
 static void st_inc(Inst *s, int i) { st_set(s, i, st_get(s, i) + 1); }
+/* A sum and its count for a mean: both halved before the sum would overflow (0.4.1; it wrapped after ~25 min) */
+static void st_mean_add(Inst *s, int sum, int count, int32_t v)
+{
+    if (v < 0)
+        v = 0;
+    if ((int64_t)st_get(s, sum) + v > INT32_MAX || st_get(s, count) == INT32_MAX) {
+        st_set(s, sum, st_get(s, sum) / 2);
+        st_set(s, count, st_get(s, count) / 2);
+    }
+    st_set(s, sum, st_get(s, sum) + v);
+    st_inc(s, count);
+}
 static unsigned long count_get(const unsigned long *c) { return __atomic_load_n(c, __ATOMIC_RELAXED); }
 
 static void copy_str(void *dst, const char *src)
@@ -234,7 +268,7 @@ static void copy_str(void *dst, const char *src)
 static void all_off_now(Inst *s)
 {
     int n = tp_all_off(&s->tp, 0, s->ev, MAX_EV);
-    if (s->owner) {
+    if (__atomic_load_n(&s->owner, __ATOMIC_ACQUIRE)) {
         unsigned long dropped = 0;
         n += br_stop((int64_t)((double)s->samples * 1e9 / s->sr), s->sr, 0, s->ev + n, MAX_EV - n, &dropped);
     }
@@ -281,9 +315,9 @@ static void measure(Inst *s, const xp_time *t, int frames, int flags)
             double dt = (double)(now.tv_sec - s->last_ts.tv_sec) * 1e6 + (double)(now.tv_nsec - s->last_ts.tv_nsec) / 1e3;
             double want = s->last_blk / s->last_tempo * 60.0 * 1e6;
             double dev = dt - want;
-            int32_t a = (int32_t)(dev < 0 ? -dev : dev);
-            st_set(s, S_CB_SUM, st_get(s, S_CB_SUM) + a);
-            st_inc(s, S_CB_N);
+            double ad = dev < 0 ? -dev : dev;
+            int32_t a = ad > 1e9 ? 1000000000 : (int32_t)ad;
+            st_mean_add(s, S_CB_SUM, S_CB_N, a);
             if (a > st_get(s, S_CB_MAX)) st_set(s, S_CB_MAX, a);
         }
         s->last_ts = now;
@@ -295,6 +329,52 @@ static void measure(Inst *s, const xp_time *t, int frames, int flags)
         s->last_tempo = t->tempo;
         s->last_blk = (double)frames * t->tempo / (60.0 * s->sr);
     }
+}
+
+/* 0.4.1: the Tanzbaer's sound (tz_cc / tz_val, on the drums' channel) into the block at `frame`, after event
+ * `from` and before the block's own events at that frame, keeping the events in order. */
+static int tz_emit(Inst *s, int n, int frame, int from)
+{
+    if (s->tz_n <= 0)
+        return n;
+    if (n + s->tz_n > MAX_EV) {
+        __atomic_store_n(&s->out.dropped, count_get(&s->out.dropped) + (unsigned long)s->tz_n, __ATOMIC_RELAXED);
+        return n;
+    }
+    int at = from < n ? from : n;
+    while (at < n && s->ev[at].frame < frame)
+        at++;
+    memmove(&s->ev[at + s->tz_n], &s->ev[at], (size_t)(n - at) * sizeof *s->ev);
+    for (int i = 0; i < s->tz_n; i++) {
+        tp_ev *v = &s->ev[at + i];
+        v->frame = frame;
+        v->part = 0xFF;
+        v->port = 0;
+        v->st = (unsigned char)(0xB0 | (s->tz_ch & 15));
+        v->note = s->tz_cc[i];
+        v->vel = s->tz_val[i];
+    }
+    st_inc(s, S_TZ_SENT);
+    s->tz_pend = 0;
+    return n + s->tz_n;
+}
+
+/* The engine's settings from a whole set of values (a restored state, or the defaults for a copy that has just
+ * taken the engine), leaving out what the plugin's own parameters set and what is never saved. Audio thread. */
+static void engine_from(Inst *s, const int *vals, int64_t now_ns)
+{
+    static int ids[F_COUNT];
+    static int v[F_COUNT];
+    int m = 0;
+    for (int id = 0; id < F_COUNT; id++)
+        if (!not_saved(id) && !g_by_par[id]) {   /* (the plugin's own parameters follow, all sent again) */
+            ids[m] = id;
+            v[m++] = vals[id];
+        }
+    br_set_many(ids, v, m, now_ns);              /* while playing: at the next bar line, as the app's slots */
+    for (int i = 0; i < NPAR; i++)
+        s->applied[i] = -1;
+    s->tz_force = 1;
 }
 
 static void process_replacing(AEffect *e, float **in, float **out, int32_t frames)
@@ -327,7 +407,13 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
     const double ppf = t.tempo > 0.0 ? t.tempo / (60.0 * s->sr) : 1.0;
     const int64_t block_ns = (int64_t)((double)s->samples * 1e9 / s->sr);
     const int want = par_get(s, P_SOURCE) == 1;
-    const int src = want && s->owner;                   /* (a second copy set to GEN-1 stays silent) */
+    if (want && !__atomic_load_n(&s->owner, __ATOMIC_ACQUIRE) && br_claim(s)) {
+        /* 0.4.1: the engine was free (its copy closed, e.g. the last project's after this one opened): ours now */
+        __atomic_store_n(&s->owner, 1, __ATOMIC_RELEASE);
+        __atomic_store_n(&s->fresh, 1, __ATOMIC_RELEASE);
+        st_inc(s, S_TAKEOVER);
+    }
+    const int src = want && __atomic_load_n(&s->owner, __ATOMIC_ACQUIRE);   /* (a second copy stays silent) */
     int n = 0;
     if (src != s->src) {
         /* the source switched: the old one's notes end, the new one starts where the song is */
@@ -337,25 +423,19 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
             n += tp_all_off(&s->tp, 0, s->ev, MAX_EV);
         tp_reset(&s->tp);
         s->src = src;
+        s->tz_force = 1;                        /* (GEN-1 starts: the Tanzbaer's sound, as when the app's output opens) */
     }
     int blip[8], nblip = 0;
     if (src) {
         /* GEN-1 (10.4): a restored state first (0.4.0), then the plugin's own parameters where they changed,
          * then the spans through eng_render */
+        const int fresh = __atomic_exchange_n(&s->fresh, 0, __ATOMIC_ACQ_REL);
         if (__atomic_load_n(&s->pend_flag, __ATOMIC_ACQUIRE)) {
-            static int ids[F_COUNT];
-            static int vals[F_COUNT];
-            int m = 0;
-            for (int id = 0; id < F_COUNT; id++)
-                if (!not_saved(id) && !g_by_par[id]) {   /* the plugin's own parameters follow just below */
-                    ids[m] = id;
-                    vals[m++] = s->pend_vals[id];
-                }
-            br_set_many(ids, vals, m, block_ns);   /* while playing: at the next bar line, as the app's slots */
+            engine_from(s, s->pend_vals, block_ns);
             st_inc(s, S_CH_APPLIED);
-            for (int i = 0; i < NPAR; i++)
-                s->applied[i] = -1;
             __atomic_store_n(&s->pend_flag, 0, __ATOMIC_RELEASE);
+        } else if (fresh) {
+            engine_from(s, g_def, block_ns);    /* (0.4.1: nothing left over from the copy that had it before) */
         }
         if (par_get(s, P_STYLE) != s->applied[P_STYLE]) br_set(F_STYLE, s->applied[P_STYLE] = par_get(s, P_STYLE), block_ns);
         if (par_get(s, P_KEY) != s->applied[P_KEY]) br_set(F_ROOT, s->applied[P_KEY] = par_get(s, P_KEY), block_ns);
@@ -377,7 +457,57 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
             int bpm = (int)(t.tempo + 0.5);
             br_set(F_TEMPO, bpm < 40 ? 40 : bpm > 240 ? 240 : bpm, block_ns);
         }
+        /* 0.4.1: the Tanzbaer's sound, as the app sends it: on Start, when GEN-1 starts, after a restore, and when
+         * the style, key, scale or drums change (worked out before the block, so the cowbell's line follows) */
+        int sig[7];
+        br_tanz_sig(sig);
+        const int tz_now = s->tz_force || (flags & XP_START) || memcmp(sig, s->tz_sig, sizeof sig);
+        if (tz_now) {
+            s->tz_n = br_tanz(s->tz_cc, s->tz_val, &s->tz_ch, block_ns);
+            memcpy(s->tz_sig, sig, sizeof sig);
+            s->tz_force = 0;
+            s->tz_pend = 0;
+        }
+        const int before = n;
         n += br_block(sp, nsp, flags, t.tempo_ok ? t.tempo : 0.0, s->sr, block_ns, 0, s->ev + n, MAX_EV - n, &dropped);
+        if (tz_now) {
+            n = tz_emit(s, n, 0, before);   /* (at the block's start: after the last source's note-offs, before the notes) */
+        } else {
+            br_tanz_sig(sig);
+            if (memcmp(sig, s->tz_sig, sizeof sig)) {
+                /* The engine made a waiting change (Changes = Next bar / 4 bars, or a restore while playing): it
+                 * does so in the last beat before the bar line it plays from. Its sound goes 10 ms before that
+                 * line, as the app sends it. */
+                s->tz_n = br_tanz(s->tz_cc, s->tz_val, &s->tz_ch, block_ns);
+                memcpy(s->tz_sig, sig, sizeof sig);
+                uint32_t bar;
+                int step;
+                br_where(&bar, &step);
+                if (nsp && step >= 12) {
+                    s->tz_q = (double)(bar + 1u) * 4.0 - 0.010 * (t.tempo > 0.0 ? t.tempo : 120.0) / 60.0;
+                    s->tz_pend = 1;
+                } else {
+                    n = tz_emit(s, n, 0, 0);
+                }
+            }
+        }
+        if (s->tz_pend) {
+            if (!nsp || (flags & XP_CUT)) {
+                n = tz_emit(s, n, 0, 0);                              /* (stopped or moved: now) */
+            } else {
+                for (int i = 0; i < nsp && s->tz_pend; i++)
+                    if (s->tz_q < sp[i].b) {
+                        const double q = s->tz_q > sp[i].a ? s->tz_q : sp[i].a;
+                        const double f = (sp[i].at + (q - sp[i].a)) / ppf;
+                        st_inc(s, S_TZ_AHEAD);
+                        n = tz_emit(s, n, f <= 0.0 ? 0 : f >= (double)frames ? frames - 1 : (int)f, 0);
+                    }
+                if (s->tz_pend && (flags & XP_WRAP)) {             /* (the loop went back before the line) */
+                    const double f = sp[1].at / ppf;
+                    n = tz_emit(s, n, f <= 0.0 ? 0 : f >= (double)frames ? frames - 1 : (int)f, 0);
+                }
+            }
+        }
         /* the engine's settings as they are now, for the saved state (read on the host's thread) */
         for (int id = 0; id < F_COUNT; id++)
             __atomic_store_n(&s->snap[id], br_get(id), __ATOMIC_RELAXED);
@@ -410,6 +540,7 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
         __atomic_store_n(&s->out.dropped, count_get(&s->out.dropped) + dropped, __ATOMIC_RELAXED);
     if (n > st_get(s, S_EV_MAX))
         st_set(s, S_EV_MAX, n);
+    s->last_n = n;
     const int delay = (int)((double)par_get(s, P_DELAY) * s->sr / 1000.0 + 0.5);
     out_block(&s->out, s->ev, n, frames, s->sr, par_get(s, P_TIMING), delay);
 
@@ -445,8 +576,7 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
     struct timespec done;
     if (s->ts_ok && st_get(s, S_PLAYING) && clock_gettime(CLOCK_MONOTONIC, &done) == 0) {
         int32_t us = (int32_t)((done.tv_sec - s->last_ts.tv_sec) * 1000000L + (done.tv_nsec - s->last_ts.tv_nsec) / 1000L);
-        st_set(s, S_CPU_SUM, st_get(s, S_CPU_SUM) + us);
-        st_inc(s, S_CPU_N);
+        st_mean_add(s, S_CPU_SUM, S_CPU_N, us);
         if (us > st_get(s, S_CPU_MAX)) st_set(s, S_CPU_MAX, us);
     }
 }
@@ -519,7 +649,8 @@ static void write_report(Inst *s, worker_t *w, long uptime_ms)
     fprintf(f, "  sent %lu, failed %lu, dropped %lu, most waiting for the delay %lu\n", count_get(&o->sent),
             count_get(&o->failed), count_get(&o->dropped), count_get(&o->queued_max));
     fprintf(f, "source: %s%s; GEN-1 style %s, key %s %s, seed %d, band %s\n",
-            SOURCE_TXT[par_get(s, P_SOURCE) & 1], (par_get(s, P_SOURCE) == 1 && !s->owner) ? " (another copy has the engine: silent)" : "",
+            SOURCE_TXT[par_get(s, P_SOURCE) & 1],
+            (par_get(s, P_SOURCE) == 1 && !__atomic_load_n(&s->owner, __ATOMIC_ACQUIRE)) ? " (another copy has the engine: silent)" : "",
             gen_style_name(par_get(s, P_STYLE)), KEY_TXT[par_get(s, P_KEY) % 12], SCALE_TXT[par_get(s, P_SCALE) & 1],
             par_get(s, P_SEED), BAND_TXT[par_get(s, P_BAND) % 5]);
     fprintf(f, "settings: Timing %s, Delay %d ms, Pattern %s, Routing %s, Parts %s, channels A%d B%d C%d D%d\n",
@@ -529,6 +660,11 @@ static void write_report(Inst *s, worker_t *w, long uptime_ms)
     fprintf(f, "state: saved %d times, restored %d (%d not ours, %d reached the engine), program %s (picked %d "
                "times, last asked %d)\n", st_get(s, S_CH_GET), st_get(s, S_CH_SET), st_get(s, S_CH_BAD),
             st_get(s, S_CH_APPLIED), PROGRAMS[s->program], st_get(s, S_PROG_SET), st_get(s, S_PROG_ASKED));
+    fprintf(f, "GEN-1 channels: drums %d, chords %d, arp %d, bass %d, lead %d, kick %d, marble %d; Tanzbaer sound "
+               "sent %d times (%d ahead of a bar line); engine taken over %d times\n",
+            par_get(s, P_CH_DRUMS) + 1, par_get(s, P_CH_CHORDS) + 1, par_get(s, P_CH_ARP) + 1, par_get(s, P_CH_BASS) + 1,
+            par_get(s, P_CH_LEAD) + 1, par_get(s, P_CH_KICK) + 1, par_get(s, P_CH_MARBLE) + 1, st_get(s, S_TZ_SENT),
+            st_get(s, S_TZ_AHEAD), st_get(s, S_TAKEOVER));
     fprintf(f, "GEN-1 page: swing %d, feel %d, mutate %d, drum mode %s, density D%d B%d C%d L%d, fill %s, space %d, "
                "changes %s, macro to %s\n", par_get(s, P_SWING), par_get(s, P_FEEL), par_get(s, P_MUTATE),
             gen_mode_name(GP_DRUMS, g_lo[P_DMODE] + par_get(s, P_DMODE)), g_lo[P_DDENS] + par_get(s, P_DDENS),
@@ -743,7 +879,7 @@ static void param_text(Inst *s, int i, char *dst)
         unsigned long bad = count_get(&s->out.failed) + count_get(&s->out.dropped);
         if (!s->out.seq)
             snprintf(b, sizeof b, "No ALSA");
-        else if (par_get(s, P_SOURCE) == 1 && !s->owner)
+        else if (par_get(s, P_SOURCE) == 1 && !__atomic_load_n(&s->owner, __ATOMIC_ACQUIRE))
             snprintf(b, sizeof b, "One copy only");
         else if (bad)
             snprintf(b, sizeof b, "Lost %lu", bad > 9999 ? 9999UL : bad);
@@ -871,7 +1007,10 @@ static intptr_t dispatcher(AEffect *e, int32_t op, int32_t idx, intptr_t val, vo
     case effOpen:
         /* the MPC calls open twice; the second does nothing */
         out_open(&s->out, "GEN-1 Test", PORT_NAME);
-        s->owner = br_claim(s);   /* GEN-1's engine: the first copy only */
+        if (br_claim(s)) {        /* GEN-1's engine: one copy (another takes it over when this one closes) */
+            __atomic_store_n(&s->owner, 1, __ATOMIC_RELEASE);
+            __atomic_store_n(&s->fresh, 1, __ATOMIC_RELEASE);   /* (its own state, not the last owner's) */
+        }
         if (!s->thread_on && pthread_create(&s->thread, NULL, worker, s) == 0)
             s->thread_on = 1;
         return 0;
@@ -883,6 +1022,7 @@ static intptr_t dispatcher(AEffect *e, int32_t op, int32_t idx, intptr_t val, vo
         }
         all_off_now(s);
         out_close(&s->out);
+        __atomic_store_n(&s->owner, 0, __ATOMIC_RELEASE);
         br_release(s);
         e->object = NULL;
         free(s->chunk);
@@ -975,6 +1115,8 @@ __attribute__((visibility("default"))) AEffect *VSTPluginMain(audioMasterCallbac
     }
     for (int i = 0; i < NEMAP; i++)
         s->par[EMAP[i].par] = g_def[EMAP[i].id] - g_lo[EMAP[i].par];
+    for (unsigned i = 0; i < sizeof RIG_CHAN / sizeof *RIG_CHAN; i++)
+        s->par[RIG_CHAN[i].par] = RIG_CHAN[i].chan - 1;
     for (int i = 0; i < NPAR; i++)
         s->applied[i] = -1;
     s->par[P_STYLE] = g_def[F_STYLE];       /* (cached: reading a default touches the engine, which may be playing) */
