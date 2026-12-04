@@ -4,7 +4,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <alsa/asoundlib.h>
+
 #include "../cv.h"
+#include "../out.h"
 #include "../ring.h"
 #include "../testpat.h"
 #include "../xport.h"
@@ -104,8 +107,50 @@ static void test_sixteenths(void)
     CHECK(ons >= 64 && ons <= 65 && offs >= ons - 1 && other == 0 && !dropped, "16ths: %ld notes (%ld offs) in 4 bars, %ld others", ons, offs, other);
 }
 
+/* 0.4.3: every channel message as its ALSA event (0.3.0 sent CCs and bends as note-offs) */
+static void test_to_seq(void)
+{
+    struct { unsigned char st, d1, d2; int type, val; } T[] = {
+        { 0x93, 36, 100, SND_SEQ_EVENT_NOTEON, 100 },
+        { 0x83, 36, 64, SND_SEQ_EVENT_NOTEOFF, 64 },
+        { 0xA0, 49, 90, SND_SEQ_EVENT_KEYPRESS, 90 },
+        { 0xB3, 84, 77, SND_SEQ_EVENT_CONTROLLER, 77 },
+        { 0xCC, 5, 0, SND_SEQ_EVENT_PGMCHANGE, 5 },
+        { 0xD2, 33, 0, SND_SEQ_EVENT_CHANPRESS, 33 },
+        { 0xE2, 0, 64, SND_SEQ_EVENT_PITCHBEND, 0 },
+        { 0xE2, 0, 0, SND_SEQ_EVENT_PITCHBEND, -8192 },
+        { 0xE2, 127, 127, SND_SEQ_EVENT_PITCHBEND, 8191 },
+        { 0xE2, 1, 64, SND_SEQ_EVENT_PITCHBEND, 1 },
+    };
+    for (unsigned i = 0; i < sizeof T / sizeof *T; i++) {
+        tp_ev v = { 0, 0xFF, 0, T[i].st, T[i].d1, T[i].d2 };
+        snd_seq_event_t ev;
+        snd_seq_ev_clear(&ev);
+        CHECK(out_to_seq(&v, &ev) == 1 && ev.type == T[i].type, "message %02x: type %d", T[i].st, ev.type);
+        const int ch = T[i].st & 15;
+        switch (T[i].type) {
+        case SND_SEQ_EVENT_NOTEON: case SND_SEQ_EVENT_NOTEOFF: case SND_SEQ_EVENT_KEYPRESS:
+            CHECK(ev.data.note.channel == ch && ev.data.note.note == T[i].d1 && ev.data.note.velocity == T[i].val,
+                  "note %02x", T[i].st);
+            break;
+        case SND_SEQ_EVENT_CONTROLLER:
+            CHECK(ev.data.control.channel == ch && ev.data.control.param == T[i].d1 && ev.data.control.value == T[i].val,
+                  "controller %02x", T[i].st);
+            break;
+        default:
+            CHECK(ev.data.control.channel == ch && ev.data.control.value == T[i].val, "%02x %d %d: value %d", T[i].st,
+                  T[i].d1, T[i].d2, ev.data.control.value);
+        }
+    }
+    tp_ev clock = { 0, 0xFF, 0, 0xF8, 0, 0 };
+    snd_seq_event_t ev;
+    snd_seq_ev_clear(&ev);
+    CHECK(out_to_seq(&clock, &ev) == 0, "system bytes not sent");
+}
+
 int main(void)
 {
+    test_to_seq();
     test_ring();
     test_cv();
     test_sixteenths();

@@ -33,6 +33,8 @@ void br_set(int id, int value, int64_t now_ns);
 int br_get(int id);
 /* Several at once, as a preset slot: at once while stopped, at the next bar line while playing (eng_set_many). */
 void br_set_many(const int *ids, const int *vals, int n, int64_t now_ns);
+/* 0.4.3: 1 while such a set still waits for its bar line (eng_many_waiting). */
+int br_many_waiting(void);
 /* 0.4.2: where each channel's messages go when br_block / br_stop / br_panic get port -1 (0 All, 1-4 A-D); any
  * other port puts them all on that port. Audio thread. */
 void br_route(const uint8_t map[16]);

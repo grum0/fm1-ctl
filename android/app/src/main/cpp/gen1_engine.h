@@ -136,6 +136,7 @@ int eng_prof_tempo(int p, int bpm, int *out, int max);    /* (cc, value) pairs t
  * estimate from the tempo; 0: nothing waiting), and the Tanzbär sound it will bring, to send just before it */
 int64_t eng_quant_when(int64_t now);
 int eng_quant_tanz(int kick_key, int melodic, uint8_t *cc, uint8_t *val);
+int eng_many_waiting(void);                      /* 1 while a set from eng_set_many waits for its bar line */
 void eng_send_at(uint8_t st, uint8_t d1, uint8_t d2, int64_t when);   /* a message from the screen, timed */
 /* 0.6.1, preset slots: many settings at once. Stopped, now; playing, together at the next bar line (the next 4
  * bars with Changes happen at "next 4 bars"), made like a quantised change. Unknown ids are skipped. */

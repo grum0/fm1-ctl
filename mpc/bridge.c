@@ -74,6 +74,7 @@ void br_set(int id, int value, int64_t now_ns)
 
 int br_get(int id) { return eng_get(id); }
 void br_set_many(const int *ids, const int *vals, int n, int64_t now_ns) { eng_set_many(ids, vals, n, now_ns); }
+int br_many_waiting(void) { return eng_many_waiting(); }
 const char *br_name(int id) { return eng_field_name(id); }
 int br_find(const char *name) { return eng_field_find(name); }
 int br_default(int id) { return eng_default(id); }

@@ -44,6 +44,22 @@ int out_open(out_t *o, const char *client_name, const char *const port_names[OUT
     return 0;
 }
 
+int out_to_seq(const tp_ev *v, void *seq_ev)
+{
+    snd_seq_event_t *ev = (snd_seq_event_t *)seq_ev;
+    const int ch = v->st & 15;
+    switch (v->st & 0xF0) {                 /* 0.4.0: every channel message GEN-1 sends (CCs, bends, programs) */
+    case 0x90: snd_seq_ev_set_noteon(ev, ch, v->note & 127, v->vel & 127); return 1;
+    case 0x80: snd_seq_ev_set_noteoff(ev, ch, v->note & 127, v->vel & 127); return 1;
+    case 0xA0: snd_seq_ev_set_keypress(ev, ch, v->note & 127, v->vel & 127); return 1;
+    case 0xB0: snd_seq_ev_set_controller(ev, ch, v->note & 127, v->vel & 127); return 1;
+    case 0xC0: snd_seq_ev_set_pgmchange(ev, ch, v->note & 127); return 1;
+    case 0xD0: snd_seq_ev_set_chanpress(ev, ch, v->note & 127); return 1;
+    case 0xE0: snd_seq_ev_set_pitchbend(ev, ch, ((v->vel & 127) << 7 | (v->note & 127)) - 8192); return 1;
+    default: return 0;
+    }
+}
+
 static int send_one(out_t *o, const tp_ev *v, int queued, double when)
 {
     snd_seq_t *seq = (snd_seq_t *)o->seq;
@@ -63,17 +79,8 @@ static int send_one(out_t *o, const tp_ev *v, int queued, double when)
     } else {
         snd_seq_ev_set_direct(&ev);
     }
-    const int ch = v->st & 15;
-    switch (v->st & 0xF0) {                 /* 0.4.0: every channel message GEN-1 sends (CCs, bends, programs) */
-    case 0x90: snd_seq_ev_set_noteon(&ev, ch, v->note, v->vel); break;
-    case 0x80: snd_seq_ev_set_noteoff(&ev, ch, v->note, v->vel); break;
-    case 0xA0: snd_seq_ev_set_keypress(&ev, ch, v->note, v->vel); break;
-    case 0xB0: snd_seq_ev_set_controller(&ev, ch, v->note, v->vel); break;
-    case 0xC0: snd_seq_ev_set_pgmchange(&ev, ch, v->note); break;
-    case 0xD0: snd_seq_ev_set_chanpress(&ev, ch, v->note); break;
-    case 0xE0: snd_seq_ev_set_pitchbend(&ev, ch, (v->vel << 7 | v->note) - 8192); break;
-    default: return 1;                      /* system bytes: never placed by the bridge */
-    }
+    if (!out_to_seq(v, &ev))
+        return 1;                           /* system bytes: never placed by the bridge */
     return snd_seq_event_output_direct(seq, &ev) >= 0;
 }
 

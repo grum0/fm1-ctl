@@ -9,7 +9,7 @@ CC=${CC:-cc}
 FLAGS="-std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined"
 $CC $FLAGS -o build/xport_test xport_test.c ../xport.c ../testpat.c
 ./build/xport_test
-$CC $FLAGS -D_GNU_SOURCE -o build/unit_test unit_test.c ../testpat.c ../xport.c ../cv.c -lasound
+$CC $FLAGS -D_GNU_SOURCE -pthread -o build/unit_test unit_test.c ../testpat.c ../xport.c ../cv.c ../out.c -lasound
 ./build/unit_test
 CORE="-DGEN_STANDALONE -I../../app -I../../android/app/src/main/cpp ../../app/gen.c ../../android/app/src/main/cpp/gen1_engine.c"
 $CC $FLAGS $CORE -o build/bridge_test bridge_test.c ../bridge.c ../xport.c ../testpat.c

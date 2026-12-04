@@ -35,6 +35,9 @@ int out_open(out_t *o, const char *client_name, const char *const port_names[OUT
 /* Suspend or close: queued note-ons are dropped, note-offs kept, then `n` offs sent at once. Non-RT. */
 void out_flush_now(out_t *o, const tp_ev *offs, int n);
 void out_close(out_t *o);                                                                    /* non-RT */
+/* 0.4.3: one message as an ALSA sequencer event (`seq_ev`: a cleared snd_seq_event_t; its type and data are set,
+ * not its source, port or timing). 0 for what isn't sent (system bytes). For the tests too. */
+int out_to_seq(const tp_ev *v, void *seq_ev);
 
 /* Audio thread. One block: send `ev[0..n)` (frames inside this block of `frames` at `sr`), by `queue_mode`,
  * `delay` frames late. Then advances the sample clock. */

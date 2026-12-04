@@ -277,6 +277,18 @@ int main(void)
                     e->processReplacing(e, NULL, out, 128);
                     pos += 128 * ppf;
                     CHECK(br_get(F_PHRASE) == ph, "restore while playing waits: %d", br_get(F_PHRASE));
+                    {   /* 0.4.3: a save before that bar line keeps what was restored */
+                        void *d2 = NULL;
+                        intptr_t n2 = e->dispatcher(e, effGetChunk, 0, 0, &d2, 0.0f);
+                        char key[32];
+                        snprintf(key, sizeof key, "\nengine.PHRASE=%d\n", want);
+                        static char got[16384];
+                        if (n2 > 0 && n2 < (intptr_t)sizeof got) {
+                            memcpy(got, d2, (size_t)n2);
+                            got[n2] = 0;
+                        }
+                        CHECK(n2 > 0 && strstr(got, key) != NULL, "saved while the restore waits: %s", key + 1);
+                    }
                     for (int b = 0; b < 800; b++, pos += 128 * ppf) {
                         ti.ppqPos = pos;
                         e->processReplacing(e, NULL, out, 128);
@@ -372,7 +384,7 @@ int main(void)
         CHECK(strstr(text, "GEN-1 Port Test") && strstr(text, "starts 6, stops 6") && strstr(text, "CV out: Ramp"),
               "report contents:\n%s", text);
         CHECK(strstr(text, "Private") != NULL, "report says what it found of the Private port");
-        CHECK(strstr(text, "state: saved 3 times, restored 5 (1 not ours, 4 reached the engine)") &&
+        CHECK(strstr(text, "state: saved 4 times, restored 5 (1 not ours, 4 reached the engine)") &&
               strstr(text, "GEN-1 page: swing 10"), "report's state lines:\n%s", text);
         remove(path);
     }

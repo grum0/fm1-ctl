@@ -239,6 +239,8 @@ typedef struct {
     int tz_n, tz_ch;
     uint8_t tz_cc[ENG_TANZ_MAX], tz_val[ENG_TANZ_MAX];
     int panic_was;              /* 0.4.2, audio thread: Panic as last seen (it acts when pressed) */
+    int wait_vals[F_COUNT];     /* 0.4.3, audio thread: a set given to the engine that waits for its bar line */
+    int waiting;
     uint8_t route[16];          /* 0.4.2, audio thread: each channel's port with Routing = 4 ports */
     /* worker */
     pthread_t thread;
@@ -422,6 +424,8 @@ static void engine_from(Inst *s, const int *vals, int64_t now_ns)
             v[m++] = vals[id];
         }
     br_set_many(ids, v, m, now_ns);              /* while playing: at the next bar line, as the app's slots */
+    memcpy(s->wait_vals, vals, sizeof s->wait_vals);
+    s->waiting = 1;
     for (int i = 0; i < NPAR; i++)
         s->applied[i] = -1;
     s->tz_force = 1;
@@ -568,9 +572,13 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
                 }
             }
         }
-        /* the engine's settings as they are now, for the saved state (read on the host's thread) */
+        /* the engine's settings as they are now, for the saved state (read on the host's thread); a restored set
+         * still waiting for its bar line counts as there (0.4.3: a save in that bar kept the settings before it) */
+        if (s->waiting && !br_many_waiting())
+            s->waiting = 0;
         for (int id = 0; id < F_COUNT; id++)
-            __atomic_store_n(&s->snap[id], br_get(id), __ATOMIC_RELAXED);
+            __atomic_store_n(&s->snap[id], s->waiting && !not_saved(id) && !g_by_par[id] ? s->wait_vals[id] : br_get(id),
+                             __ATOMIC_RELAXED);
         __atomic_store_n(&s->snap_ok, 1, __ATOMIC_RELEASE);
         /* the blip on every beat */
         for (int i = 0; i < nsp; i++) {

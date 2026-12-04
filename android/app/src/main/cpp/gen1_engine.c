@@ -1248,6 +1248,7 @@ void eng_set_many(const int *ids, const int *vals, int n, int64_t now)
     E.pend_many = 1;
     E.pm_bar = E.c.quant == 2 ? (gen_song_bar() / 4u + 1u) * 4u : gen_song_bar() + 1u;
 }
+int eng_many_waiting(void) { return E.pend_many; }
 const char *eng_field_name(int id) { return id >= 0 && id < F_COUNT ? FIELD_NAMES[id] : ""; }
 int eng_field_find(const char *name)
 {
