@@ -29,7 +29,7 @@ echo "== host tests on this CPU (no sanitizers under emulation)"
 mkdir -p build
 gcc -std=c11 -O2 -Wall -Wextra -Werror -o build/xport_test test/xport_test.c xport.c testpat.c
 ./build/xport_test
-gcc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -o build/unit_test test/unit_test.c testpat.c xport.c cv.c -lasound
+gcc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -pthread -o build/unit_test test/unit_test.c testpat.c xport.c cv.c out.c -lasound
 ./build/unit_test
 CORE="-DGEN_STANDALONE -I../app -I../android/app/src/main/cpp ../app/gen.c ../android/app/src/main/cpp/gen1_engine.c"
 gcc -std=c11 -O2 -Wall -Wextra -Werror $CORE -o build/bridge_test test/bridge_test.c bridge.c xport.c testpat.c
