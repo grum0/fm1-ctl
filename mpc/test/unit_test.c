@@ -2,12 +2,15 @@
 /* Host test for the MPC plugin's small pieces: the output delay ring, the CV helpers (ramp, message bytes, the
  * /proc byte counter) and the 16ths timing pattern. */
 #include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
 #include <string.h>
 
 #include <alsa/asoundlib.h>
 
 #include "../cv.h"
 #include "../out.h"
+#include "../presets.h"
 #include "../ring.h"
 #include "../testpat.h"
 #include "../xport.h"
@@ -148,8 +151,107 @@ static void test_to_seq(void)
     CHECK(out_to_seq(&clock, &ev) == 0, "system bytes not sent");
 }
 
+/* 0.5.0: the app's preset files */
+static int fake_find(const char *name)
+{
+    static const char *const N[] = { "STYLE", "SEED", "PART0+13", "SWING", "ROOT" };
+    for (int i = 0; i < 5; i++)
+        if (!strcmp(name, N[i]))
+            return 10 + i;
+    return -1;
+}
+
+static int has(const ps_slot *ps, int id, int32_t v)
+{
+    for (int k = 0; k < ps->n; k++)
+        if (ps->id[k] == id)
+            return ps->val[k] == v;
+    return 0;
+}
+
+static void test_presets(void)
+{
+    static ps_slot ps;
+    /* as the app writes it (org.json, indented), with an accent, unknown names and the rig's extra objects */
+    static const char APP[] =
+        "{\n  \"name\": \"Mi canci\xc3\xb3n\",\n  \"kind\": \"all\",\n  \"app\": \"0.7.5 (1a2b3c4)\",\n"
+        "  \"settings\": {\n    \"STYLE\": 12,\n    \"SEED\": 43210,\n    \"PART0+13\": -5,\n    \"NEWER\": 3,\n"
+        "    \"SWING\": 1.5e0,\n    \"ROOT\": 2,\n    \"ROOT\": 9\n  },\n"
+        "  \"chan\": {\"tanzbar\": 4, \"mb33\": 12},\n  \"target\": {\"0\": \"tanzbar\", \"1\": [1, {\"x\": \"}\"}]},\n"
+        "  \"keys\": \"jv1010\",\n  \"seq\": null\n}\n";
+    const size_t len = sizeof APP - 1;
+    CHECK(ps_parse(APP, len, fake_find, "file", &ps) == 1, "app slot read");
+    CHECK(!strcmp(ps.name, "Mi cancion"), "name '%s'", ps.name);
+    CHECK(ps.n == 5 && has(&ps, 10, 12) && has(&ps, 11, 43210) && has(&ps, 12, -5) && has(&ps, 13, 1) && has(&ps, 14, 9),
+          "settings: %d", ps.n);
+    /* cut anywhere: never read past the end, never taken as a slot */
+    int taken = 0;
+    for (size_t l = 0; l < len - 2; l++)
+        taken += ps_parse(APP, l, fake_find, "file", &ps);
+    CHECK(taken == 0, "%d cut copies taken as slots", taken);
+    /* escapes, a long name cut to fit, no name */
+    static const char ESC[] = "{\"name\":\"A \\\"q\\\" \\u00e9\\u4e2d \\u00d1and\\/0123456789abcdef\",\"settings\":{}}";
+    CHECK(ps_parse(ESC, sizeof ESC - 1, fake_find, "file", &ps) == 1 && !strcmp(ps.name, "A \"q\" e? Nand/0123456789"),
+          "escaped name '%s'", ps.name);
+    static const char NONAME[] = "{\"settings\":{\"STYLE\":3},\"name\":\"   \"}";
+    CHECK(ps_parse(NONAME, sizeof NONAME - 1, fake_find, "from file", &ps) == 1 && !strcmp(ps.name, "from file") &&
+          has(&ps, 10, 3), "no name: '%s'", ps.name);
+    /* not slots */
+    static const char *const NOT[] = { "", "[]", "{}", "{\"name\":\"x\"}", "{\"settings\":[]}", "{\"settings\":{\"STYLE\":}}",
+                                      "{\"settings\":{\"STYLE\" 3}}", "{\"settings\":{}} x", "\"settings\"", "{\"settings\":{},}" };
+    for (unsigned i = 0; i < sizeof NOT / sizeof *NOT; i++)
+        CHECK(ps_parse(NOT[i], strlen(NOT[i]), fake_find, "f", &ps) == 0, "not a slot: %s", NOT[i]);
+    /* a string or object where a number would be: skipped */
+    static const char ODD[] = "{\"settings\":{\"STYLE\":\"7\",\"SEED\":{\"a\":1},\"ROOT\":99999999999,\"SWING\":true}}";
+    CHECK(ps_parse(ODD, sizeof ODD - 1, fake_find, "f", &ps) == 1 && ps.n == 1 && has(&ps, 14, INT32_MAX), "odd values %d", ps.n);
+    /* random bytes and damaged copies: no crash, nothing past the end (the sanitizers watch) */
+    static char buf[sizeof APP];
+    uint32_t r = 12345;
+    for (int t = 0; t < 20000; t++) {
+        memcpy(buf, APP, len);
+        for (int k = 0; k < 1 + t % 8; k++) {
+            r = r * 1664525u + 1013904223u;
+            buf[(r >> 8) % len] = (char)(r >> 3);
+        }
+        r = r * 1664525u + 1013904223u;
+        ps_parse(buf, (r >> 8) % (len + 1), fake_find, "f", &ps);
+        CHECK(ps.n >= 0 && ps.n <= UPS_VALS && memchr(ps.name, 0, UPS_NAME), "damaged copy %d", t);
+    }
+    /* a folder: .json files only, hidden ones (macOS's "._") skipped, sorted by name, the file name for a slot
+     * without one */
+    char dir[] = "/tmp/gen1_presets_XXXXXX";
+    CHECK(mkdtemp(dir) != NULL, "temp folder");
+    static const char *const FILES[][2] = {
+        { "b slot.JSON", "{\"name\":\"Bravo\",\"settings\":{\"STYLE\":2}}" },
+        { "a.json", "{\"settings\":{\"STYLE\":1}}" },
+        { "._a.json", "\x00\x05\x16\x07garbage" },
+        { "c.txt", "{\"name\":\"Text\",\"settings\":{}}" },
+        { "d.json", "{\"name\":\"Broken\",\"settings\":{\"STYLE\":" },
+    };
+    char path[256];
+    for (unsigned i = 0; i < sizeof FILES / sizeof *FILES; i++) {
+        snprintf(path, sizeof path, "%s/%s", dir, FILES[i][0]);
+        FILE *f = fopen(path, "w");
+        if (f) {
+            fputs(FILES[i][1], f);
+            fclose(f);
+        }
+    }
+    static ps_slot list[UPS_MAX];
+    int n = ps_scan(dir, fake_find, list, UPS_MAX);
+    CHECK(n == 2 && !strcmp(list[0].name, "a") && !strcmp(list[1].name, "Bravo") && has(&list[1], 10, 2), "scan: %d %s %s", n,
+          n > 0 ? list[0].name : "", n > 1 ? list[1].name : "");
+    CHECK(ps_scan(dir, fake_find, list, 1) == 1 && ps_scan("/no/such/folder", fake_find, list, UPS_MAX) == 0, "scan limits");
+    for (unsigned i = 0; i < sizeof FILES / sizeof *FILES; i++) {
+        snprintf(path, sizeof path, "%s/%s", dir, FILES[i][0]);
+        remove(path);
+    }
+    rmdir(dir);
+}
+
 int main(void)
 {
+    test_presets();
     test_to_seq();
     test_ring();
     test_cv();

@@ -29,17 +29,17 @@ echo "== host tests on this CPU (no sanitizers under emulation)"
 mkdir -p build
 gcc -std=c11 -O2 -Wall -Wextra -Werror -o build/xport_test test/xport_test.c xport.c testpat.c
 ./build/xport_test
-gcc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -pthread -o build/unit_test test/unit_test.c testpat.c xport.c cv.c out.c -lasound
+gcc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -pthread -o build/unit_test test/unit_test.c testpat.c xport.c cv.c out.c presets.c -lasound
 ./build/unit_test
 CORE="-DGEN_STANDALONE -I../app -I../android/app/src/main/cpp ../app/gen.c ../android/app/src/main/cpp/gen1_engine.c"
-gcc -std=c11 -O2 -Wall -Wextra -Werror $CORE -o build/bridge_test test/bridge_test.c bridge.c xport.c testpat.c
+gcc -std=c11 -O2 -Wall -Wextra -Werror $CORE -o build/bridge_test test/bridge_test.c bridge.c presets.c xport.c testpat.c
 ./build/bridge_test
 gcc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -pthread $CORE -o build/plugin_test test/plugin_test.c xport.c testpat.c \
-    out.c cv.c bridge.c -lasound
+    out.c cv.c bridge.c presets.c -lasound
 ./build/plugin_test
 # (0.4.5: the random host once on the ARM CPU too: 32-bit long, its float conversions)
 gcc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -pthread $CORE -o build/fuzz_test test/fuzz_test.c xport.c testpat.c \
-    out.c cv.c bridge.c -lasound
+    out.c cv.c bridge.c presets.c -lasound
 FUZZ_STEPS=6000 ./build/fuzz_test 2>/dev/null
 
 echo "== plugin $VERSION"
@@ -47,7 +47,7 @@ rm -rf out
 mkdir -p "$DIR/VST"
 gcc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -fPIC -shared -fvisibility=hidden -pthread -Wl,-z,defs \
     -DPT_VERSION="$NUM" -DPT_VERSION_TEXT="\"$VERSION ($COMMIT)\"" \
-    $CORE -o "$DIR/VST/$SO" plugin.c xport.c testpat.c out.c cv.c bridge.c -lasound
+    $CORE -o "$DIR/VST/$SO" plugin.c xport.c testpat.c out.c cv.c bridge.c presets.c -lasound
 strip --strip-unneeded "$DIR/VST/$SO"
 
 # What the MPC needs from the library: only VSTPluginMain exported, libasound linked, an old enough glibc.
@@ -78,4 +78,9 @@ cat > "$DIR/plugin.json" <<JSON
 }
 JSON
 cp porttest-readme.txt "out/$NAME - read me.txt"
+# 0.5.0: where the app's exported preset slots go (read when the plugin loads)
+mkdir -p "$DIR/GEN-1 presets"
+printf '%s\n' "Put preset slots exported from the GEN-1 app (Rig > Preset slots > Export) in this folder." \
+    "They appear in the plugin's preset list, after the built-in ones, next time the plugin loads." \
+    > "$DIR/GEN-1 presets/put app presets here.txt"
 ls -lR out

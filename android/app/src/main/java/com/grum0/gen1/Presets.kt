@@ -7,6 +7,9 @@ package com.grum0.gen1
 // setting) and "all". Loading goes to the core in one call (Native.nSetMany): while playing it is made at the next
 // bar line (the next 4 bars with Changes happen on "next 4 bars"). The autosave goes on as before.
 
+import android.content.ContentResolver
+import android.net.Uri
+import android.provider.DocumentsContract
 import org.json.JSONObject
 import java.io.File
 
@@ -113,4 +116,38 @@ class Presets(private val s: Store, dir: File) {
     }
 
     fun delete(name: String): String = if (file(name).delete()) "Deleted \"$name\"." else "Couldn't delete it."
+
+    // 0.7.5: export for the MPC plugin (plugin 0.5.0 lists these files in its preset list). The file is the slot
+    // exactly as kept here; the plugin reads its name and settings by name and skips what it doesn't know.
+
+    /** The file name a slot is exported as. */
+    fun exportName(name: String): String = file(name).name
+
+    /** The slot's file as kept, or null if it can't be read. */
+    fun exportBytes(name: String): ByteArray? = runCatching { file(name).readBytes() }.getOrNull()
+
+    /** Every slot into a folder the player picked (e.g. "GEN-1 presets" beside the plugin on a stick plugged into
+     *  the phone), replacing files of the same name there. */
+    fun exportAll(cr: ContentResolver, tree: Uri): String {
+        val names = list().map { it.name }
+        if (names.isEmpty()) return "No slots to export."
+        return runCatching {
+            val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+            val existing = HashMap<String, String>()
+            cr.query(children, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { c ->
+                while (c.moveToNext()) existing[c.getString(0)] = c.getString(1)
+            }
+            var done = 0
+            for (n in names) {
+                val bytes = exportBytes(n) ?: continue
+                val fileName = exportName(n)
+                existing[fileName]?.let { DocumentsContract.deleteDocument(cr, DocumentsContract.buildDocumentUriUsingTree(tree, it)) }
+                val doc = DocumentsContract.createDocument(cr, parent, "application/json", fileName) ?: continue
+                cr.openOutputStream(doc)?.use { it.write(bytes) } ?: continue
+                done++
+            }
+            "Exported $done of ${names.size} slots."
+        }.getOrElse { "Couldn't export: ${it.message}" }
+    }
 }

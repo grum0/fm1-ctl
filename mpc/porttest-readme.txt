@@ -98,6 +98,12 @@ G12. Routing = 4 ports (ports by instrument: A drums and melodic kick, B bass, C
 G13. Band = All 7 with the three extra tracks: arp, melodic kick and Marble play too.
 G14. The report's "time spent per block" (worst): tell me the number; above a few ms the MPC may
      crackle.
+G15. App presets (0.5.0, needs app 0.7.5): in the app, Rig > Preset slots, save a slot and press Export
+     (or "Export all to a folder" with the stick plugged into the phone). Put the .json file in
+     "GEN-1 presets" inside the plugin's folder on the stick. Reload the plugin (or the project): the
+     slot is in the plugin's preset list after the built-in ones. Pick it: it should sound like the
+     app with that slot (style, seed, parts, densities...). Save the project, load it again: same
+     sound, and the preset list shows the slot's name.
 
 Timing (10.2, after parts T and G)
 -----------------------------------
@@ -159,7 +165,16 @@ Plugin page
   Panic      On: the app's panic (all notes off, all sound off, controllers reset except the
              Tanzbaer's and the ST-224's, pitch bend centred, on every channel). Not saved.
 The project saves the whole plugin page and every GEN-1 setting (Hold fill, Drop, Macro and Panic
-excepted). Load ONE copy only: a second copy set to GEN-1 stays silent until the first one closes,
+excepted).
+
+App presets (0.5.0): slots exported from the app (app 0.7.5: Rig > Preset slots > Export) go in the
+folder "GEN-1 presets" inside the plugin's folder on the stick ("VST2 Plugins/grumo - VST - GEN-1 Port
+Test/GEN-1 presets"). The plugin reads them when it loads (after all its copies have closed: reopen the
+project or restart the MPC to see new ones) and lists them after its built-in presets, sorted by name.
+Picking one sets what the slot holds, like the app (at the next bar line while playing); everything else
+stays as it is. Its style, key, seed, parts, densities and channels show on the plugin page; parts no Band
+choice plays exactly stay as the slot has them until you move Band. Seeds above 9999 play exactly but the
+page shows the last four digits. Load ONE copy only: a second copy set to GEN-1 stays silent until the first one closes,
 then takes over with its own settings.
 
 Versions
@@ -168,7 +183,8 @@ Versions
 use); 0.4.0 GEN-1's settings, saving, presets (wrong channel, don't use); 0.4.1 rig channels, the
 Tanzbaer's sound per style, takeover by a second copy; 0.4.2 ports by instrument, Panic, All Notes
 Off at a stop; 0.4.3 saving right after a load while playing; 0.4.4 this read-me in test order;
-0.4.5 crash-proofing: odd host values ignored, notes always ended on the port they went to.
+0.4.5 crash-proofing: odd host values ignored, notes always ended on the port they went to;
+0.5.0 the app's presets in the preset list.
 
 Remove
 ------

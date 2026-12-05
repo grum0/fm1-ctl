@@ -288,6 +288,23 @@ private fun ExportMidi(s: Store) {
  *  rename or delete it; two built-in templates. Up to PRESET_MAX slots; the autosave goes on as before. */
 @Composable
 private fun PresetSlots(s: Store) {
+    val ctx = LocalContext.current
+    var exporting by remember { mutableStateOf<String?>(null) }
+    val exportOne = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val n = exporting
+        exporting = null
+        if (uri == null || n == null) return@rememberLauncherForActivityResult
+        val bytes = s.presets.exportBytes(n)
+        s.presetNote = if (bytes == null) "Couldn't read \"$n\"." else try {
+            ctx.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+            "Exported \"$n\"."
+        } catch (e: Exception) {
+            "Couldn't export: ${e.message}"
+        }
+    }
+    val exportAll = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) s.presetNote = s.presets.exportAll(ctx.contentResolver, tree)
+    }
     var name by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf("all") }
     var renaming by remember { mutableStateOf<String?>(null) }
@@ -309,14 +326,18 @@ private fun PresetSlots(s: Store) {
         name = ""
     }
     for (p in list) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("${p.name}  (${p.kind})", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Text("${p.name}  (${p.kind})", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium)
+        Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             SmallButton("Load") { done(s.presets.load(p.name)) }
             SmallButton("Rename") {
                 renaming = p.name
                 newName = p.name
             }
             SmallButton("Delete") { done(s.presets.delete(p.name)) }
+            SmallButton("Export") {
+                exporting = p.name
+                exportOne.launch(s.presets.exportName(p.name))
+            }
         }
         if (renaming == p.name) {
             OutlinedTextField(newName, { newName = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("New name") }, singleLine = true)
@@ -329,6 +350,13 @@ private fun PresetSlots(s: Store) {
             }
         }
     }
+    Text(
+        "For the MPC plugin (GEN-1 Port Test 0.5.0 or later): put exported slots in the folder \"GEN-1 presets\" beside " +
+            "the plugin on the stick. They appear in its preset list, after the built-in ones, next time the plugin loads.",
+        Modifier.padding(top = 6.dp),
+        style = MaterialTheme.typography.bodySmall,
+    )
+    CapButton("Export all to a folder…", enabled = list.isNotEmpty()) { exportAll.launch(null) }
     Text("Templates", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
     for (t in TEMPLATES.keys) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

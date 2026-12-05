@@ -4,6 +4,7 @@
  * both timings and with a delay, CV Watch and Ramp (no `Private` port here), stop, suspend, close, and the report
  * file. ALSA may be missing here (no sequencer device); the plugin must carry on without it. */
 #include "../plugin.c"
+#include <unistd.h>
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -16,8 +17,53 @@ static intptr_t host(AEffect *e, int32_t op, int32_t idx, intptr_t val, void *pt
     return op == audioMasterGetTime ? (intptr_t)&ti : 0;
 }
 
+/* 0.5.0: two app presets in a folder of their own, written as the app writes them */
+static char preset_dir[] = "/tmp/gen1_plugin_presets_XXXXXX";
+static int swing_lo;
+
+static void write_presets(void)
+{
+    br_open();
+    int hi;
+    br_range(F_SWING, &swing_lo, &hi);
+    if (!mkdtemp(preset_dir))
+        return;
+    char path[256];
+    snprintf(path, sizeof path, "%s/Test slot A.json", preset_dir);
+    FILE *f = fopen(path, "w");
+    if (f) {
+        /* drums and lead only (no Band plays just those), a seed past 9999, the lead on channel 6, a setting the
+         * plugin has no parameter for, one it doesn't know */
+        fprintf(f, "{\n  \"name\": \"Test slot A\",\n  \"kind\": \"all\",\n  \"app\": \"0.7.5\",\n  \"settings\": {\n");
+        fprintf(f, "    \"%s\": 7,\n    \"%s\": 43210,\n    \"%s\": 2,\n    \"%s\": %d,\n", br_name(F_STYLE),
+                br_name(F_SEED), br_name(F_PHRASE), br_name(F_SWING), swing_lo + 6);
+        for (int p = 0; p < GEN_NPARTS; p++)
+            fprintf(f, "    \"%s\": %d,\n", br_name(F_PART(p, PF_ON)), p == GP_DRUMS || p == GP_LEAD);
+        fprintf(f, "    \"%s\": 5,\n    \"NOT_A_SETTING\": 9\n  },\n", br_name(F_PART(GP_LEAD, PF_CHAN)));
+        fprintf(f, "  \"chan\": {\"tanzbar\": 4},\n  \"target\": {\"0\": \"tanzbar\"}\n}\n");
+        fclose(f);
+    }
+    snprintf(path, sizeof path, "%s/zeta.json", preset_dir);
+    if ((f = fopen(path, "w"))) {
+        fprintf(f, "{\"name\": \"Zeta\", \"kind\": \"song\", \"settings\": {\"%s\": 24}}", br_name(F_STYLE));
+        fclose(f);
+    }
+    g_preset_dir = preset_dir;
+}
+
+static void remove_presets(void)
+{
+    char path[256];
+    snprintf(path, sizeof path, "%s/Test slot A.json", preset_dir);
+    remove(path);
+    snprintf(path, sizeof path, "%s/zeta.json", preset_dir);
+    remove(path);
+    rmdir(preset_dir);
+}
+
 int main(void)
 {
+    write_presets();
     AEffect *e = VSTPluginMain(host);
     CHECK(e && e->magic == kEffectMagic && e->object && e->resvd2 == 0, "identity");
     if (!e)
@@ -198,7 +244,7 @@ int main(void)
             CHECK(par_get(s, P_STYLE) == 7, "junk ignored");
             /* programs: names, a style each, and picking the same one again changes nothing */
             CHECK(e->dispatcher(e, effGetProgramNameIndexed, 2, 0, buf, 0.0f) == 1 && !strcmp(buf, "Boom Bap"), "program 2 '%s'", buf);
-            CHECK(e->dispatcher(e, effGetProgramNameIndexed, NPROG, 0, buf, 0.0f) == 0, "no program past the end");
+            CHECK(e->dispatcher(e, effGetProgramNameIndexed, prog_count(), 0, buf, 0.0f) == 0, "no program past the end");
             e->dispatcher(e, effSetProgram, 0, 2, NULL, 0.0f);
             CHECK(!strcmp(gen_style_name(par_get(s, P_STYLE)), "Boom Bap") && e->dispatcher(e, effGetProgram, 0, 0, NULL, 0.0f) == 2,
                   "program 2 picks its style");
@@ -346,6 +392,87 @@ int main(void)
                 e->processReplacing(e, NULL, out, 128);
             e->setParameter(e, P_ROUTING, 0.0f);
         }
+        /* 0.5.0: the app's presets, after the built-in programs */
+        {
+            const double ppf = 120.0 / (60.0 * 44100.0);
+            CHECK(g_nuser == 2 && e->numPrograms == NPROG + 2, "presets listed: %d of %d", g_nuser, e->numPrograms);
+            CHECK(e->dispatcher(e, effGetProgramNameIndexed, NPROG, 0, buf, 0.0f) == 1 && !strcmp(buf, "Test slot A") &&
+                  e->dispatcher(e, effGetProgramNameIndexed, NPROG + 1, 0, buf, 0.0f) == 1 && !strcmp(buf, "Zeta") &&
+                  e->dispatcher(e, effGetProgramNameIndexed, NPROG + 2, 0, buf, 0.0f) == 0, "preset names");
+            static char before[16384];
+            void *d0 = NULL;
+            const intptr_t n0 = e->dispatcher(e, effGetChunk, 0, 0, &d0, 0.0f);
+            if (n0 > 0 && n0 < (intptr_t)sizeof before)
+                memcpy(before, d0, (size_t)n0);
+            ti.flags = kVstPpqPosValid | kVstTempoValid;
+            e->setParameter(e, P_BAND, 1.0f);    /* All 7 */
+            e->processReplacing(e, NULL, out, 128);
+            const int feel = br_get(F_FEEL), slots = st_get(s, S_SLOT);
+            e->dispatcher(e, effSetProgram, 0, NPROG, NULL, 0.0f);
+            e->processReplacing(e, NULL, out, 128);
+            unsigned on = 0;
+            for (int p = 0; p < GEN_NPARTS; p++)
+                on |= (unsigned)(br_get(F_PART(p, PF_ON)) == 1) << p;
+            CHECK(st_get(s, S_SLOT) == slots + 1 && br_get(F_STYLE) == 7 && br_get(F_SEED) == 43210 && br_get(F_PHRASE) == 2 &&
+                  br_get(F_SWING) == swing_lo + 6 && br_get(F_PART(GP_LEAD, PF_CHAN)) == 5 && br_get(F_FEEL) == feel,
+                  "preset: style %d seed %d phrase %d swing %d lead ch %d", br_get(F_STYLE), br_get(F_SEED), br_get(F_PHRASE),
+                  br_get(F_SWING), br_get(F_PART(GP_LEAD, PF_CHAN)));
+            CHECK(on == (1u << GP_DRUMS | 1u << GP_LEAD) && par_get(s, P_BAND) == 3 && par_get(s, P_STYLE) == 7 &&
+                  par_get(s, P_SEED) == 3210 && par_get(s, P_CH_LEAD) == 5 && par_get(s, P_SWING) == 6,
+                  "preset's parts %02x, band %d, page: style %d seed %d lead ch %d", on, par_get(s, P_BAND),
+                  par_get(s, P_STYLE), par_get(s, P_SEED), par_get(s, P_CH_LEAD));
+            e->processReplacing(e, NULL, out, 128);
+            CHECK(br_get(F_SEED) == 43210 && on == (1u << GP_DRUMS | 1u << GP_LEAD), "the page doesn't undo it");
+            /* the project keeps it exactly (seed past 9999, parts no Band plays), and the preset by name */
+            void *data = NULL;
+            intptr_t n = e->dispatcher(e, effGetChunk, 0, 0, &data, 0.0f);
+            static char kept[16384];
+            if (n > 0 && n < (intptr_t)sizeof kept) {
+                memcpy(kept, data, (size_t)n);
+                kept[n] = 0;
+            }
+            CHECK(n > 0 && strstr(kept, "\nprogram.name=Test slot A\n"), "preset's name saved");
+            e->dispatcher(e, effSetProgram, 0, 0, NULL, 0.0f);
+            e->setParameter(e, P_SEED, 0.0f);
+            e->setParameter(e, P_BAND, 1.0f);
+            e->processReplacing(e, NULL, out, 128);
+            CHECK(br_get(F_SEED) == 0 && br_get(F_PART(GP_BASS, PF_ON)) == 1, "changed before reload");
+            e->dispatcher(e, effSetChunk, 0, n, kept, 0.0f);
+            e->processReplacing(e, NULL, out, 128);
+            on = 0;
+            for (int p = 0; p < GEN_NPARTS; p++)
+                on |= (unsigned)(br_get(F_PART(p, PF_ON)) == 1) << p;
+            CHECK(br_get(F_SEED) == 43210 && on == (1u << GP_DRUMS | 1u << GP_LEAD) && e->dispatcher(e, effGetProgram, 0, 0, NULL, 0.0f) == NPROG,
+                  "reloaded: seed %d parts %02x program %ld", br_get(F_SEED), on, (long)e->dispatcher(e, effGetProgram, 0, 0, NULL, 0.0f));
+            /* the page moved after: the page wins (Band sends its parts) */
+            e->setParameter(e, P_BAND, 1.0f);
+            e->processReplacing(e, NULL, out, 128);
+            CHECK(br_get(F_PART(GP_BASS, PF_ON)) == 1 && br_get(F_PART(GP_RAND, PF_ON)) == 1, "Band after a preset");
+            /* while playing: at the next bar line, like the app's slots; what the preset lacks stays */
+            ti.flags = kVstTransportPlaying | kVstPpqPosValid | kVstTempoValid;
+            pos = 128.0;
+            for (int b = 0; b < 60; b++, pos += 128 * ppf) {
+                ti.ppqPos = pos;
+                e->processReplacing(e, NULL, out, 128);
+            }
+            const int seed = br_get(F_SEED);
+            e->dispatcher(e, effSetProgram, 0, NPROG + 1, NULL, 0.0f);
+            ti.ppqPos = pos;
+            e->processReplacing(e, NULL, out, 128);
+            pos += 128 * ppf;
+            CHECK(br_get(F_STYLE) == 7, "Zeta waits for the bar line: style %d", br_get(F_STYLE));
+            for (int b = 0; b < 800; b++, pos += 128 * ppf) {
+                ti.ppqPos = pos;
+                e->processReplacing(e, NULL, out, 128);
+            }
+            CHECK(br_get(F_STYLE) == 24 && br_get(F_SEED) == seed && par_get(s, P_STYLE) == 24,
+                  "Zeta landed: style %d (page %d), seed %d (was %d)", br_get(F_STYLE), par_get(s, P_STYLE), br_get(F_SEED), seed);
+            ti.flags = kVstPpqPosValid | kVstTempoValid;
+            for (int b = 0; b < 3; b++)
+                e->processReplacing(e, NULL, out, 128);
+            e->dispatcher(e, effSetChunk, 0, n0, before, 0.0f);  /* (the state from before, for the checks below) */
+            e->processReplacing(e, NULL, out, 128);
+        }
         e->setParameter(e, P_SOURCE, 0.0f);    /* back to the test pattern: the engine's notes end */
         e->processReplacing(e, NULL, out, 128);
         CHECK(s->src == 0, "source switched back");
@@ -383,10 +510,10 @@ int main(void)
         size_t n = fread(text, 1, sizeof text - 1, f);
         text[n] = 0;
         fclose(f);
-        CHECK(strstr(text, "GEN-1 Port Test") && strstr(text, "starts 6, stops 6") && strstr(text, "CV out: Ramp"),
+        CHECK(strstr(text, "GEN-1 Port Test") && strstr(text, "starts 7, stops 7") && strstr(text, "CV out: Ramp"),
               "report contents:\n%s", text);
         CHECK(strstr(text, "Private") != NULL, "report says what it found of the Private port");
-        CHECK(strstr(text, "state: saved 4 times, restored 5 (1 not ours, 4 reached the engine)") &&
+        CHECK(strstr(text, "state: saved 6 times, restored 7 (1 not ours, 6 reached the engine)") &&
               strstr(text, "GEN-1 page: swing 10"), "report's state lines:\n%s", text);
         remove(path);
     }
@@ -411,6 +538,7 @@ int main(void)
         e3->dispatcher(e3, effClose, 0, 0, NULL, 0.0f);
         CHECK(br_claim(&fails) && (br_release(&fails), 1), "the engine is free after the last copy");
     }
+    remove_presets();
     if (fails) {
         printf("mpc plugin_test: %d failures\n", fails);
         return 1;

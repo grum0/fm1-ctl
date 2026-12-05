@@ -14,6 +14,7 @@
  * runs a few seeds. A failure prints its seed and step so it can be replayed; FUZZ_TRACE=<step> then prints every
  * event and parameter change from that step on, FUZZ_DEBUG=1 the blocks out of order and the copies' state. */
 #include "../plugin.c"
+#include <unistd.h>
 
 static int fails;
 #define CHECK(c, ...)                                                                                          \
@@ -320,8 +321,50 @@ static void fuzz_chunk(AEffect *e)
     e->dispatcher(e, effSetChunk, index, give, ptr, 0.0f);
 }
 
+/* 0.5.0: app presets on the "stick": random settings by name (in and out of range, unknown names), and files
+ * that are no presets at all */
+static char preset_dir[] = "/tmp/gen1_fuzz_presets_XXXXXX";
+static int npreset_files;
+
+static void write_presets(void)
+{
+    if (!mkdtemp(preset_dir))
+        return;
+    char path[256];
+    for (int i = 0; i < 8; i++) {
+        snprintf(path, sizeof path, "%s/slot %d.json", preset_dir, i);
+        FILE *f = fopen(path, "w");
+        if (!f)
+            continue;
+        npreset_files++;
+        if (i == 6) {                           /* bytes, not JSON */
+            for (int k = 0; k < 500; k++)
+                fputc((int)(rnd() & 255u), f);
+        } else {
+            fprintf(f, "{\"name\": \"Fuzz %d\", \"kind\": \"all\", \"settings\": {", i);
+            for (int k = rn(300); k > 0; k--)
+                fprintf(f, "\"%s\": %d, ", chance(90) ? br_name(rn(F_COUNT)) : "NOT_A_SETTING",
+                        chance(80) ? rn(130) - 2 : (int)(rnd() ^ 0x80000000u));
+            fprintf(f, "\"%s\": 1}%s}", br_name(F_STYLE), i == 7 ? ", " : "");   /* (7: damaged) */
+        }
+        fclose(f);
+    }
+    g_preset_dir = preset_dir;
+}
+
+static void remove_presets(void)
+{
+    char path[256];
+    for (int i = 0; i < 8; i++) {
+        snprintf(path, sizeof path, "%s/slot %d.json", preset_dir, i);
+        remove(path);
+    }
+    rmdir(preset_dir);
+}
+
 static void phase_plugin(long steps)
 {
+    write_presets();
     open_copy(0);
     for (step = 0; step < steps; step++) {
         int i = rn(NCOPY);
@@ -363,14 +406,14 @@ static void phase_plugin(long steps)
             break;
         }
         case 4: {                                               /* programs */
-            const int p = chance(80) ? rn(NPROG) : chance(50) ? rn(2000001) - 1000000 : rn(2) ? INT32_MIN : INT32_MAX;
+            const int p = chance(80) ? rn(prog_count() + 1) : chance(50) ? rn(2000001) - 1000000 : rn(2) ? INT32_MIN : INT32_MAX;
             if (rn(2))
                 e->dispatcher(e, effSetProgram, 0, p, NULL, 0.0f);
             memset(buf, 0x7F, sizeof buf);
             if (e->dispatcher(e, effGetProgramNameIndexed, p, 0, buf, 0.0f))
-                CHECK(p >= 0 && p < NPROG && memchr(buf, 0, 64) != NULL, "program name %d not ended", p);
+                CHECK(p >= 0 && p < prog_count() && memchr(buf, 0, 64) != NULL, "program name %d not ended", p);
             const intptr_t cur = e->dispatcher(e, effGetProgram, 0, 0, NULL, 0.0f);
-            CHECK(cur >= 0 && cur < NPROG, "program %ld", (long)cur);
+            CHECK(cur >= 0 && cur < prog_count(), "program %ld", (long)cur);
             break;
         }
         case 5: case 6:                                         /* saved states */
@@ -480,6 +523,8 @@ static void phase_plugin(long steps)
     for (int i = 0; i < NCOPY; i++)
         if (copy[i])
             close_copy(i);
+    CHECK(g_nuser == 6, "presets read: %d of %d files (6 are presets)", g_nuser, npreset_files);
+    remove_presets();
 }
 
 int main(void)
