@@ -309,8 +309,23 @@ int ps_scan(const char *dir, ps_find_fn find, ps_slot *slots, int max)
                 fclose(f);
                 char fallback[UPS_NAME];
                 snprintf(fallback, sizeof fallback, "%.*s", (int)(strlen(names[i]) - 5), names[i]);
-                if (len < BIG && ps_parse(buf, len, find, fallback, &slots[n]))
+                if (len < BIG && ps_parse(buf, len, find, fallback, &slots[n])) {
+                    /* (0.5.1: two slots of the same name get " 2", " 3"...: the saved state finds presets by name) */
+                    char base[UPS_NAME];
+                    snprintf(base, sizeof base, "%s", slots[n].name);
+                    for (int dup = 2, again = 1; again && dup < 100; ) {
+                        again = 0;
+                        for (int k = 0; k < n; k++)
+                            if (!strcmp(slots[k].name, slots[n].name))
+                                again = 1;
+                        if (again) {
+                            char tail[8];
+                            const int tl = snprintf(tail, sizeof tail, " %d", dup++);
+                            snprintf(slots[n].name, UPS_NAME, "%.*s%s", (int)(UPS_NAME - 1 - tl), base, tail);
+                        }
+                    }
                     n++;
+                }
             }
         }
         free(names[i]);

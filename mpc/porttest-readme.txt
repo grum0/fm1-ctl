@@ -100,8 +100,9 @@ G14. The report's "time spent per block" (worst): tell me the number; above a fe
      crackle.
 G15. App presets (0.5.0, needs app 0.7.5): in the app, Rig > Preset slots, save a slot and press Export
      (or "Export all to a folder" with the stick plugged into the phone). Put the .json file in
-     "GEN-1 presets" inside the plugin's folder on the stick. Reload the plugin (or the project): the
-     slot is in the plugin's preset list after the built-in ones. Pick it: it should sound like the
+     "GEN-1 presets" inside the plugin's folder on the stick. Reopen the project (or load the plugin
+     again): the slot is in the plugin's preset list after the built-in ones, and the page shows its
+     style, seed etc. as soon as you pick it. Pick it: it should sound like the
      app with that slot (style, seed, parts, densities...). Save the project, load it again: same
      sound, and the preset list shows the slot's name.
 
@@ -169,8 +170,9 @@ excepted).
 
 App presets (0.5.0): slots exported from the app (app 0.7.5: Rig > Preset slots > Export) go in the
 folder "GEN-1 presets" inside the plugin's folder on the stick ("VST2 Plugins/grumo - VST - GEN-1 Port
-Test/GEN-1 presets"). The plugin reads them when it loads (after all its copies have closed: reopen the
-project or restart the MPC to see new ones) and lists them after its built-in presets, sorted by name.
+Test/GEN-1 presets"). Each copy of the plugin reads the folder when it is created (0.5.1: reopen the
+project or load the plugin again to see new files) and lists them after its built-in presets, sorted by
+name; two with the same name get " 2", " 3".
 Picking one sets what the slot holds, like the app (at the next bar line while playing); everything else
 stays as it is. Its style, key, seed, parts, densities and channels show on the plugin page; parts no Band
 choice plays exactly stay as the slot has them until you move Band. Seeds above 9999 play exactly but the
@@ -184,7 +186,8 @@ use); 0.4.0 GEN-1's settings, saving, presets (wrong channel, don't use); 0.4.1 
 Tanzbaer's sound per style, takeover by a second copy; 0.4.2 ports by instrument, Panic, All Notes
 Off at a stop; 0.4.3 saving right after a load while playing; 0.4.4 this read-me in test order;
 0.4.5 crash-proofing: odd host values ignored, notes always ended on the port they went to;
-0.5.0 the app's presets in the preset list.
+0.5.0 the app's presets in the preset list; 0.5.1 presets reviewed (new files in any new copy, the
+page shows a picked preset at once, same names numbered).
 
 Remove
 ------

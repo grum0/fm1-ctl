@@ -227,6 +227,7 @@ static void test_presets(void)
         { "._a.json", "\x00\x05\x16\x07garbage" },
         { "c.txt", "{\"name\":\"Text\",\"settings\":{}}" },
         { "d.json", "{\"name\":\"Broken\",\"settings\":{\"STYLE\":" },
+        { "e.json", "{\"name\":\"Bravo\",\"settings\":{\"STYLE\":5}}" },
     };
     char path[256];
     for (unsigned i = 0; i < sizeof FILES / sizeof *FILES; i++) {
@@ -239,8 +240,9 @@ static void test_presets(void)
     }
     static ps_slot list[UPS_MAX];
     int n = ps_scan(dir, fake_find, list, UPS_MAX);
-    CHECK(n == 2 && !strcmp(list[0].name, "a") && !strcmp(list[1].name, "Bravo") && has(&list[1], 10, 2), "scan: %d %s %s", n,
-          n > 0 ? list[0].name : "", n > 1 ? list[1].name : "");
+    CHECK(n == 3 && !strcmp(list[0].name, "a") && !strcmp(list[1].name, "Bravo") && has(&list[1], 10, 2) &&
+          !strcmp(list[2].name, "Bravo 2") && has(&list[2], 10, 5), "scan: %d %s %s %s", n, n > 0 ? list[0].name : "",
+          n > 1 ? list[1].name : "", n > 2 ? list[2].name : "");
     CHECK(ps_scan(dir, fake_find, list, 1) == 1 && ps_scan("/no/such/folder", fake_find, list, UPS_MAX) == 0, "scan limits");
     for (unsigned i = 0; i < sizeof FILES / sizeof *FILES; i++) {
         snprintf(path, sizeof path, "%s/%s", dir, FILES[i][0]);

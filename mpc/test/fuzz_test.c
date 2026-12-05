@@ -162,6 +162,7 @@ static intptr_t host(AEffect *e, int32_t op, int32_t idx, intptr_t val, void *pt
 
 #define NCOPY 3
 static AEffect *copy[NCOPY];
+static int npreset_files;           /* (phase 2's preset folder, written below) */
 
 /* what is sounding on the MIDI side: [port][channel][note] */
 static unsigned char held[5][16][128];
@@ -249,6 +250,8 @@ static void open_copy(int i)
     copy[i]->dispatcher(copy[i], effOpen, 0, 0, NULL, 0.0f);
     if (rn(2))
         copy[i]->dispatcher(copy[i], effOpen, 0, 0, NULL, 0.0f);    /* (the MPC opens twice) */
+    CHECK(prog_count(self(copy[i])) == NPROG + 6, "presets read: %d of %d files (6 are presets)",
+          prog_count(self(copy[i])) - NPROG, npreset_files);
 }
 
 static void close_copy(int i)
@@ -324,7 +327,6 @@ static void fuzz_chunk(AEffect *e)
 /* 0.5.0: app presets on the "stick": random settings by name (in and out of range, unknown names), and files
  * that are no presets at all */
 static char preset_dir[] = "/tmp/gen1_fuzz_presets_XXXXXX";
-static int npreset_files;
 
 static void write_presets(void)
 {
@@ -406,14 +408,14 @@ static void phase_plugin(long steps)
             break;
         }
         case 4: {                                               /* programs */
-            const int p = chance(80) ? rn(prog_count() + 1) : chance(50) ? rn(2000001) - 1000000 : rn(2) ? INT32_MIN : INT32_MAX;
+            const int p = chance(80) ? rn(prog_count(self(e)) + 1) : chance(50) ? rn(2000001) - 1000000 : rn(2) ? INT32_MIN : INT32_MAX;
             if (rn(2))
                 e->dispatcher(e, effSetProgram, 0, p, NULL, 0.0f);
             memset(buf, 0x7F, sizeof buf);
             if (e->dispatcher(e, effGetProgramNameIndexed, p, 0, buf, 0.0f))
-                CHECK(p >= 0 && p < prog_count() && memchr(buf, 0, 64) != NULL, "program name %d not ended", p);
+                CHECK(p >= 0 && p < prog_count(self(e)) && memchr(buf, 0, 64) != NULL, "program name %d not ended", p);
             const intptr_t cur = e->dispatcher(e, effGetProgram, 0, 0, NULL, 0.0f);
-            CHECK(cur >= 0 && cur < prog_count(), "program %ld", (long)cur);
+            CHECK(cur >= 0 && cur < prog_count(self(e)), "program %ld", (long)cur);
             break;
         }
         case 5: case 6:                                         /* saved states */
@@ -523,7 +525,6 @@ static void phase_plugin(long steps)
     for (int i = 0; i < NCOPY; i++)
         if (copy[i])
             close_copy(i);
-    CHECK(g_nuser == 6, "presets read: %d of %d files (6 are presets)", g_nuser, npreset_files);
     remove_presets();
 }
 

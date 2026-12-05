@@ -12,7 +12,7 @@ not for sharing** (the licence question for a GPL plugin inside the MPC app is o
 | 10.1 | Test plugin "GEN-1 Port Test": own ALSA ports, a fixed four-part pattern from the MPC's transport | built (0.1.0); waits for Grumo's Live II test |
 | 10.2 | Timing: timestamped queue vs direct output, output delay, a 16ths pattern, measurements in the report | tools built (0.2.0); waits for the test |
 | 10.3 | CV through the `Private` port: Watch (read-only byte counters) and a slow Ramp, off by default | tools built (0.2.0); waits for the test |
-| 10.4 | GEN-1 on the skeleton (`eng_render` from the MPC transport) | part 1 built (0.3.0): Source = GEN-1, Style / Key / Scale / Seed / Band; part 2 built (0.4.0): the Play page settings as parameters, the saved state, presets; reviewed in 0.4.1 (the rig's channels, the Tanzbaer's sound per style, a copy takes the engine over when its owner closes); hardened in 0.4.2 (ports by instrument, Panic, All Notes Off at a stop); 0.4.3: a save right after a restore made while playing keeps it, the ALSA event conversion tested; 0.4.4: the read-me as one ordered checklist (parts T, G, timing, CV); 0.4.5: crash-proofing (`test/fuzz_test.c`: a random host under ASan / UBSan; fixes below); 0.5.0: the app's presets in the preset list (`presets.c`) |
+| 10.4 | GEN-1 on the skeleton (`eng_render` from the MPC transport) | part 1 built (0.3.0): Source = GEN-1, Style / Key / Scale / Seed / Band; part 2 built (0.4.0): the Play page settings as parameters, the saved state, presets; reviewed in 0.4.1 (the rig's channels, the Tanzbaer's sound per style, a copy takes the engine over when its owner closes); hardened in 0.4.2 (ports by instrument, Panic, All Notes Off at a stop); 0.4.3: a save right after a restore made while playing keeps it, the ALSA event conversion tested; 0.4.4: the read-me as one ordered checklist (parts T, G, timing, CV); 0.4.5: crash-proofing (`test/fuzz_test.c`: a random host under ASan / UBSan; fixes below); 0.5.0: the app's presets in the preset list (`presets.c`), reviewed in 0.5.1 |
 
 ## Files
 
@@ -29,7 +29,9 @@ not for sharing** (the licence question for a GPL plugin inside the MPC app is o
   host's thread when the first copy loads; a small JSON reader that rejects anything malformed and never reads past
   the end. Picking one hands its settings to the audio thread (no parsing there), like the app's slots: at once
   while stopped, at the next bar line while playing. Settings a plugin parameter drives move the parameter; an exact
-  seed past 9999 or parts no Band choice plays are kept, also across a project's reload.
+  seed past 9999 or parts no Band choice plays are kept, also across a project's reload. From 0.5.1 each copy reads the
+  folder into a table of its own when it is created (new files show in any new copy), picking a preset sets the
+  page at once on the host's thread (the audio thread loads the settings next), and same names are numbered.
 - `test/fuzz_test.c` (0.4.5): crash-proofing. A random host drives the core through the bridge and the plugin's VST2
   shell (odd block sizes and rates, jumps, count-in, broken loops, tempos of 0 / NaN / 10^9, missing time info,
   out-of-range parameters, damaged chunks, unknown programs, copies opened and closed in any order, panic), checking

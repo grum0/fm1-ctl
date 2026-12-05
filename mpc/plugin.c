@@ -188,17 +188,14 @@ static const char *const PROGRAMS[] = {
     "Acid techno", "Jungle", "Afrobeat", "Dub techno", "Punk-funk",
 };
 #define NPROG ((int)(sizeof PROGRAMS / sizeof *PROGRAMS))
-/* 0.5.0: the app's presets ("GEN-1 presets" beside the report on the stick), after the built-in programs. Read when
- * the first copy loads (no copy is reading the table then); read-only afterwards. */
-static ps_slot g_user[UPS_MAX];
-static int g_nuser;
-static int g_live;                      /* copies alive (atomic) */
+/* 0.5.0: the app's presets ("GEN-1 presets" beside the report on the stick), after the built-in programs. 0.5.1:
+ * each copy reads the folder when it is created, into a table of its own (read-only afterwards, freed when the copy
+ * closes), so new files show in any copy made after them, whatever other copies are open. */
+typedef struct {
+    int n;
+    ps_slot slot[UPS_MAX];
+} PresetTable;
 static const char *g_preset_dir;        /* (tests: another folder) */
-static int prog_count(void) { return NPROG + g_nuser; }
-static const char *prog_name(int i)
-{
-    return i >= 0 && i < NPROG ? PROGRAMS[i] : i >= NPROG && i < prog_count() ? g_user[i - NPROG].name : "";
-}
 /* Defaults: blip low, one port, Grumo's rig (Tanzbaer Lite 4, MB-33 12, Monologue 3, JV-1010 part 1 13), all
  * parts, direct, no delay, the test pattern, CV off (slot 1, 50 %, 4 s), report on. */
 static const int PAR_DEF[NPAR] = { 1, 0, 3, 11, 2, 12, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1,
@@ -306,7 +303,14 @@ typedef struct {
     int thread_on, stop;
     char report_path[512];
     char preset_dir[512];       /* 0.5.0: where the app's presets were looked for */
+    PresetTable *presets;       /* 0.5.1: this copy's (NULL: none could be read) */
 } Inst;
+
+static int prog_count(const Inst *s) { return NPROG + (s->presets ? s->presets->n : 0); }
+static const char *prog_name(const Inst *s, int i)
+{
+    return i >= 0 && i < NPROG ? PROGRAMS[i] : i >= NPROG && i < prog_count(s) ? s->presets->slot[i - NPROG].name : "";
+}
 
 static Inst *self(AEffect *e) { return (Inst *)e->object; }
 static int par_get(const Inst *s, int i) { return __atomic_load_n(&s->par[i], __ATOMIC_RELAXED); }
@@ -563,11 +567,8 @@ static void engine_from(Inst *s, const int *vals, const char *has, int slot, int
         s->wait_has[id] = 1;
     }
     if (on_has) {
-        unsigned mask = on;
-        for (int p = 0; p < GEN_NPARTS; p++)
-            if (!(on_has >> p & 1u) && br_get(F_PART(p, PF_ON)) == 1)
-                mask |= 1u << p;
-        const int band = best_band(mask);
+        /* (parts the set doesn't hold: as the page's Band has them, the same sum set_program makes) */
+        const int band = best_band(on | (BAND_PARTS[par_get(s, P_BAND) % 5] & ~on_has));
         if (slot)
             par_set(s, P_BAND, band);
         if (par_get(s, P_BAND) == band) {
@@ -663,11 +664,13 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
         } else if (fresh) {
             engine_from(s, g_def, NULL, 0, block_ns);    /* (0.4.1: nothing left over from the copy that had it before) */
         }
-        const int pr = __atomic_exchange_n(&s->prog_req, 0, __ATOMIC_ACQ_REL);
-        if (pr >= NPROG && pr < prog_count()) {  /* 0.5.0: an app preset (its table is read-only by now) */
+        int pr = __atomic_load_n(&s->prog_req, __ATOMIC_ACQUIRE);
+        if (pr <= 0 || !__atomic_compare_exchange_n(&s->prog_req, &pr, 0, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+            pr = 0;                              /* (none, or the page is still being set: next block) */
+        if (pr >= NPROG && pr < prog_count(s)) { /* 0.5.0: an app preset (its table is read-only by now) */
             static int sv[F_COUNT];
             static char sh[F_COUNT];
-            const ps_slot *ps = &g_user[pr - NPROG];
+            const ps_slot *ps = &s->presets->slot[pr - NPROG];
             memset(sh, 0, sizeof sh);
             for (int k = 0; k < ps->n; k++)
                 if (ps->id[k] >= 0 && ps->id[k] < F_COUNT) {
@@ -677,20 +680,24 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
             engine_from(s, sv, sh, 1, block_ns);
             st_inc(s, S_SLOT);
         }
-        if (par_get(s, P_STYLE) != s->applied[P_STYLE]) br_set(F_STYLE, s->applied[P_STYLE] = par_get(s, P_STYLE), block_ns);
-        if (par_get(s, P_KEY) != s->applied[P_KEY]) br_set(F_ROOT, s->applied[P_KEY] = par_get(s, P_KEY), block_ns);
-        if (par_get(s, P_SCALE) != s->applied[P_SCALE]) br_set(F_MINOR, (s->applied[P_SCALE] = par_get(s, P_SCALE)) == 0, block_ns);
-        if (par_get(s, P_SEED) != s->applied[P_SEED]) br_set(F_SEED, s->applied[P_SEED] = par_get(s, P_SEED), block_ns);
-        if (par_get(s, P_BAND) != s->applied[P_BAND]) {
-            const unsigned parts = BAND_PARTS[(s->applied[P_BAND] = par_get(s, P_BAND)) % 5];
-            for (int p = 0; p < GEN_NPARTS; p++)
-                br_set(F_PART(p, PF_ON), (int)(parts >> p & 1u), block_ns);
-        }
-        for (int i = 0; i < NEMAP; i++) {
-            const int k = par_get(s, EMAP[i].par);
-            if (k != s->applied[EMAP[i].par]) {
-                s->applied[EMAP[i].par] = k;
-                br_set(EMAP[i].id, g_lo[EMAP[i].par] + k, block_ns);
+        /* the page's changes; not in a block where a preset was picked meanwhile (0.5.1: the host's thread sets the
+         * preset's page at once, and the preset itself comes in with the next block, at its bar line) */
+        if (!__atomic_load_n(&s->prog_req, __ATOMIC_ACQUIRE)) {
+            if (par_get(s, P_STYLE) != s->applied[P_STYLE]) br_set(F_STYLE, s->applied[P_STYLE] = par_get(s, P_STYLE), block_ns);
+            if (par_get(s, P_KEY) != s->applied[P_KEY]) br_set(F_ROOT, s->applied[P_KEY] = par_get(s, P_KEY), block_ns);
+            if (par_get(s, P_SCALE) != s->applied[P_SCALE]) br_set(F_MINOR, (s->applied[P_SCALE] = par_get(s, P_SCALE)) == 0, block_ns);
+            if (par_get(s, P_SEED) != s->applied[P_SEED]) br_set(F_SEED, s->applied[P_SEED] = par_get(s, P_SEED), block_ns);
+            if (par_get(s, P_BAND) != s->applied[P_BAND]) {
+                const unsigned parts = BAND_PARTS[(s->applied[P_BAND] = par_get(s, P_BAND)) % 5];
+                for (int p = 0; p < GEN_NPARTS; p++)
+                    br_set(F_PART(p, PF_ON), (int)(parts >> p & 1u), block_ns);
+            }
+            for (int i = 0; i < NEMAP; i++) {
+                const int k = par_get(s, EMAP[i].par);
+                if (k != s->applied[EMAP[i].par]) {
+                    s->applied[EMAP[i].par] = k;
+                    br_set(EMAP[i].id, g_lo[EMAP[i].par] + k, block_ns);
+                }
             }
         }
         if (t.tempo_ok && t.tempo > 0.0) {
@@ -947,8 +954,8 @@ static void write_report(Inst *s, worker_t *w, long uptime_ms)
             par_get(s, P_CH_B) + 1, par_get(s, P_CH_C) + 1, par_get(s, P_CH_D) + 1);
     fprintf(f, "state: saved %d times, restored %d (%d not ours, %d reached the engine), program %s (picked %d "
                "times, last asked %d)\n", st_get(s, S_CH_GET), st_get(s, S_CH_SET), st_get(s, S_CH_BAD),
-            st_get(s, S_CH_APPLIED), prog_name(s->program), st_get(s, S_PROG_SET), st_get(s, S_PROG_ASKED));
-    fprintf(f, "app presets: %d in \"%s\" (%d loaded here)\n", g_nuser, s->preset_dir, st_get(s, S_SLOT));
+            st_get(s, S_CH_APPLIED), prog_name(s, s->program), st_get(s, S_PROG_SET), st_get(s, S_PROG_ASKED));
+    fprintf(f, "app presets: %d in \"%s\" (%d loaded here)\n", prog_count(s) - NPROG, s->preset_dir, st_get(s, S_SLOT));
     fprintf(f, "GEN-1 channels: drums %d, chords %d, arp %d, bass %d, lead %d, kick %d, marble %d (%s); Tanzbaer "
                "sound sent %d times (%d ahead of a bar line); engine taken over %d times; panics %d\n",
             par_get(s, P_CH_DRUMS) + 1, par_get(s, P_CH_CHORDS) + 1, par_get(s, P_CH_ARP) + 1, par_get(s, P_CH_BASS) + 1,
@@ -1202,7 +1209,7 @@ static intptr_t get_chunk(Inst *s, void **out)
         return 0;
     st_inc(s, S_CH_GET);
     len += (size_t)snprintf(buf + len, cap - len, "%s", CHUNK_HEAD);
-    len += (size_t)snprintf(buf + len, cap - len, "program=%d\nprogram.name=%s\n", s->program, prog_name(s->program));
+    len += (size_t)snprintf(buf + len, cap - len, "program=%d\nprogram.name=%s\n", s->program, prog_name(s, s->program));
     for (int i = 0; i < NPAR && len < cap; i++)
         if (i != P_STATUS && i != P_HOLD && i != P_DROP && i != P_MACRO && i != P_PANIC)
             len += (size_t)snprintf(buf + len, cap - len, "plugin.%s=%d\n", PAR_NAME[i], par_get(s, i));
@@ -1266,8 +1273,8 @@ static void set_chunk(Inst *s, const char *data, intptr_t size)
         } else if (!strcmp(line, "program.name")) {
             /* 0.5.0: by name, so an app preset is found again even if the folder changed (else "As saved") */
             int found = 0;
-            for (int i = 0; i < prog_count() && !found; i++)
-                if (!strcmp(prog_name(i), eq + 1)) {
+            for (int i = 0; i < prog_count(s) && !found; i++)
+                if (!strcmp(prog_name(s, i), eq + 1)) {
                     s->program = i;
                     found = 1;
                 }
@@ -1295,13 +1302,32 @@ static void set_chunk(Inst *s, const char *data, intptr_t size)
 static void set_program(Inst *s, int idx)
 {
     st_set(s, S_PROG_ASKED, idx);
-    if (idx < 0 || idx >= prog_count() || idx == s->program)
+    if (idx < 0 || idx >= prog_count(s) || idx == s->program)
         return;
     s->program = idx;
     st_inc(s, S_PROG_SET);
     if (idx == 0)
         return;
     if (idx >= NPROG) {
+        /* 0.5.1: the page shows the preset at once (hosts read the parameters again after a program change); the
+         * audio thread sets the same values when it loads the preset. -1 while the page is being set: the audio
+         * thread neither loads the preset nor sends the page's changes until it is done. */
+        __atomic_store_n(&s->prog_req, -1, __ATOMIC_RELEASE);
+        const ps_slot *ps = &s->presets->slot[idx - NPROG];
+        unsigned on = 0, on_has = 0;
+        for (int k = 0; k < ps->n; k++) {
+            const int id = ps->id[k];
+            int par, pk;
+            for (int p = 0; p < GEN_NPARTS; p++)
+                if (id == F_PART(p, PF_ON)) {
+                    on_has |= 1u << p;
+                    on |= (unsigned)(ps->val[k] == 1) << p;
+                }
+            if (id >= 0 && id < F_COUNT && g_by_par[id] && !not_saved(id) && par_for(id, ps->val[k], &par, &pk))
+                par_set(s, par, pk);
+        }
+        if (on_has)
+            par_set(s, P_BAND, best_band(on | (BAND_PARTS[par_get(s, P_BAND) % 5] & ~on_has)));
         __atomic_store_n(&s->prog_req, idx, __ATOMIC_RELEASE);
         return;
     }
@@ -1342,8 +1368,8 @@ static intptr_t dispatcher(AEffect *e, int32_t op, int32_t idx, intptr_t val, vo
         br_release(s);
         e->object = NULL;
         free(s->chunk);
+        free(s->presets);
         free(s);
-        __atomic_sub_fetch(&g_live, 1, __ATOMIC_ACQ_REL);
         return 0;
     case effSetSampleRate:
         if (opt >= 1000.0f && opt <= 1e6f)  /* (0.4.5: a rate a host could mean; 0, NaN or 10^30 kept out) */
@@ -1355,11 +1381,11 @@ static intptr_t dispatcher(AEffect *e, int32_t op, int32_t idx, intptr_t val, vo
         return 0;
     case effSetProgram: set_program(s, (int)val); return 0;
     case effGetProgram: return s->program;
-    case effGetProgramName: copy_str(ptr, prog_name(s->program)); return 0;
+    case effGetProgramName: copy_str(ptr, prog_name(s, s->program)); return 0;
     case effGetProgramNameIndexed:
-        if (idx < 0 || idx >= prog_count())
+        if (idx < 0 || idx >= prog_count(s))
             return 0;
-        copy_str(ptr, prog_name(idx));
+        copy_str(ptr, prog_name(s, idx));
         return 1;
     case effGetChunk:
         return ptr ? get_chunk(s, (void **)ptr) : 0;
@@ -1450,8 +1476,8 @@ __attribute__((visibility("default"))) AEffect *VSTPluginMain(audioMasterCallbac
     find_report_path(s);
     if (g_preset_dir)
         snprintf(s->preset_dir, sizeof s->preset_dir, "%s", g_preset_dir);
-    if (__atomic_add_fetch(&g_live, 1, __ATOMIC_ACQ_REL) == 1)   /* (no other copy reads the table now) */
-        g_nuser = ps_scan(s->preset_dir, br_find, g_user, UPS_MAX);
+    if ((s->presets = (PresetTable *)calloc(1, sizeof *s->presets)))
+        s->presets->n = ps_scan(s->preset_dir, br_find, s->presets->slot, UPS_MAX);
 
     AEffect *e = &s->fx;
     e->magic = kEffectMagic;
@@ -1459,7 +1485,7 @@ __attribute__((visibility("default"))) AEffect *VSTPluginMain(audioMasterCallbac
     e->process = process_acc;
     e->setParameter = set_parameter;
     e->getParameter = get_parameter;
-    e->numPrograms = prog_count();
+    e->numPrograms = prog_count(s);
     e->numParams = NPAR;
     e->numInputs = 0;
     e->numOutputs = 2;

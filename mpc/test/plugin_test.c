@@ -244,7 +244,7 @@ int main(void)
             CHECK(par_get(s, P_STYLE) == 7, "junk ignored");
             /* programs: names, a style each, and picking the same one again changes nothing */
             CHECK(e->dispatcher(e, effGetProgramNameIndexed, 2, 0, buf, 0.0f) == 1 && !strcmp(buf, "Boom Bap"), "program 2 '%s'", buf);
-            CHECK(e->dispatcher(e, effGetProgramNameIndexed, prog_count(), 0, buf, 0.0f) == 0, "no program past the end");
+            CHECK(e->dispatcher(e, effGetProgramNameIndexed, prog_count(s), 0, buf, 0.0f) == 0, "no program past the end");
             e->dispatcher(e, effSetProgram, 0, 2, NULL, 0.0f);
             CHECK(!strcmp(gen_style_name(par_get(s, P_STYLE)), "Boom Bap") && e->dispatcher(e, effGetProgram, 0, 0, NULL, 0.0f) == 2,
                   "program 2 picks its style");
@@ -395,7 +395,7 @@ int main(void)
         /* 0.5.0: the app's presets, after the built-in programs */
         {
             const double ppf = 120.0 / (60.0 * 44100.0);
-            CHECK(g_nuser == 2 && e->numPrograms == NPROG + 2, "presets listed: %d of %d", g_nuser, e->numPrograms);
+            CHECK(prog_count(s) == NPROG + 2 && e->numPrograms == NPROG + 2, "presets listed: %d", e->numPrograms);
             CHECK(e->dispatcher(e, effGetProgramNameIndexed, NPROG, 0, buf, 0.0f) == 1 && !strcmp(buf, "Test slot A") &&
                   e->dispatcher(e, effGetProgramNameIndexed, NPROG + 1, 0, buf, 0.0f) == 1 && !strcmp(buf, "Zeta") &&
                   e->dispatcher(e, effGetProgramNameIndexed, NPROG + 2, 0, buf, 0.0f) == 0, "preset names");
@@ -409,6 +409,8 @@ int main(void)
             e->processReplacing(e, NULL, out, 128);
             const int feel = br_get(F_FEEL), slots = st_get(s, S_SLOT);
             e->dispatcher(e, effSetProgram, 0, NPROG, NULL, 0.0f);
+            CHECK(par_get(s, P_STYLE) == 7 && par_get(s, P_SEED) == 3210 && par_get(s, P_BAND) == 3 && s->prog_req == NPROG,
+                  "the page shows the preset at once (0.5.1): style %d", par_get(s, P_STYLE));
             e->processReplacing(e, NULL, out, 128);
             unsigned on = 0;
             for (int p = 0; p < GEN_NPARTS; p++)
@@ -457,6 +459,7 @@ int main(void)
             }
             const int seed = br_get(F_SEED);
             e->dispatcher(e, effSetProgram, 0, NPROG + 1, NULL, 0.0f);
+            CHECK(par_get(s, P_STYLE) == 24, "Zeta on the page at once");
             ti.ppqPos = pos;
             e->processReplacing(e, NULL, out, 128);
             pos += 128 * ppf;
@@ -471,6 +474,21 @@ int main(void)
             for (int b = 0; b < 3; b++)
                 e->processReplacing(e, NULL, out, 128);
             e->dispatcher(e, effSetChunk, 0, n0, before, 0.0f);  /* (the state from before, for the checks below) */
+            /* 0.5.1: a file added while this copy is open shows in the next copy made, not in this one */
+            char path[300];
+            snprintf(path, sizeof path, "%s/middle.json", preset_dir);
+            FILE *f = fopen(path, "w");
+            if (f) {
+                fputs("{\"name\": \"Test slot A\", \"settings\": {}}", f);
+                fclose(f);
+            }
+            AEffect *e4 = VSTPluginMain(host);
+            CHECK(prog_count(self(e4)) == NPROG + 3 && prog_count(s) == NPROG + 2, "new file: %d here, %d in a new copy",
+                  prog_count(s) - NPROG, prog_count(self(e4)) - NPROG);
+            CHECK(e4->dispatcher(e4, effGetProgramNameIndexed, NPROG + 1, 0, buf, 0.0f) == 1 && !strcmp(buf, "Test slot A 2"),
+                  "same name numbered: '%s'", buf);
+            e4->dispatcher(e4, effClose, 0, 0, NULL, 0.0f);
+            remove(path);
             e->processReplacing(e, NULL, out, 128);
         }
         e->setParameter(e, P_SOURCE, 0.0f);    /* back to the test pattern: the engine's notes end */
