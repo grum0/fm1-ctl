@@ -1,67 +1,18 @@
-GEN-1 PORT TEST (MPC plugin test build, work-order items 10.1 to 10.4 part 2)
-==============================================================================
+GEN-1 PORT TEST - MPC plugin test build (work-order items 10.1 to 10.4)
+========================================================================
 
 What it is
 ----------
-An instrument plugin for the MPC Live II (MPC OS 3.10.1 or later) that plays a fixed
-four-part pattern, from the MPC's transport, out of its own MIDI ports. MPC tracks can
-pick those ports as MIDI input and send them to your gear. It is a test: GEN-1 itself
-goes in later (item 10.4). Unofficial route (from Open MPC); an MPC OS update can break it.
-It also has the tools for the timing test (10.2) and the CV test (10.3), see below.
+An instrument plugin for the MPC Live II (MPC OS 3.10.1 or later). It plays GEN-1, the app's
+generator, from the MPC's transport (play, stop, loop, position) out of its own MIDI ports;
+MPC tracks pick those ports as MIDI input and send them to your gear. It also has a fixed
+four-part test pattern (Source = Test) and tools for the timing (10.2) and CV (10.3) tests.
+Unofficial route (from Open MPC): an MPC OS update can break it.
 
-From 0.3.0 it plays GEN-1 itself (Source = GEN-1, the default): the app's generator, following the MPC's
-play, stop, loop and position, on your rig's channels as in the app:
-  drums Tanzbaer 4, bass MB-33 12, chords JV-1010 13, lead Monologue 3,
-  arp Volca FM 2, melodic kick MBase 11 8, Marble JV-1010 part 2 7.
-Band picks which parts play (Drums / + Bass / + Chords / + Lead / All 7; default: drums, bass, chords,
-lead). Style, Key, Scale and Seed as in the app. From 0.4.0 the plugin page also has the app's Play page
-settings (Swing, Feel, Mutate, Drum mode, the densities, Fill every, Space, Changes, Hold fill, Drop, the
-macro), and the project saves everything: the plugin page and every GEN-1 setting. The MPC's preset list
-(programs) picks a style each; "As saved" changes nothing. Source = Test gives the fixed test pattern below.
-Load ONE copy only: a second copy set to GEN-1 stays silent (Status: "One copy only") until the first
-one closes; then it takes over, from its own settings (0.4.1).
+Use 0.4.1 or later for GEN-1: 0.3.0 and 0.4.0 sent every GEN-1 part on channel 1 (the ST-224).
 
-0.4.1 (review): GEN-1's parts now play on your rig's channels (0.3.0 and 0.4.0 sent every part on
-channel 1, the ST-224's: don't test GEN-1 with those). Seven new parameters at the end, Drums ch ..
-Marble ch, set them if you move an instrument. And the Tanzbaer gets its sound per style and key, as
-the app sends it: on Start, when GEN-1 starts, and on a style, key or scale change (10 ms before the
-bar line when Changes waits for one). The melodic-cowbell styles play their cowbell line.
-
-The pattern, per 4/4 bar, on your rig's channels (all changeable on the plugin page):
-  Part A  ch 4   Tanzbaer Lite  kick (36) on every beat, closed hat (43) on every "and"
-  Part B  ch 12  MB-33          8ths: 36 on the beat, 48 on the "and"  (no accents, no slides)
-  Part C  ch 3   Monologue      60 on beats 2 and 4
-  Part D  ch 13  JV-1010 pt 1   one note held 3 beats from beat 1: 60 in odd bars, 67 in even bars
-Nothing on channel 1, so the ST-224 stays quiet. A quiet blip on the plugin's own audio at
-every kick lets you hear its timing against the MPC.
-
-Plugin page
-  Blip       Off / Low / High
-  Routing    "1 port": every part on the port "All"; "4 ports": part A on port "A", B on "B"...
-             With GEN-1 (0.4.2), "4 ports" goes by instrument: A drums and melodic kick (Tanzbaer,
-             MBase), B bass (MB-33), C chords and Marble (JV-1010), D lead and arp (Monologue,
-             Volca FM); the channels stay as set
-  Part A..D ch   the channel each part plays on
-  Parts      All, or one part alone (the MPC's track mute does not stop a plugin's ports)
-  Status     OK / Lost n (notes the port refused) / No ALSA (the ports could not be opened)
-  Timing     Direct (notes leave at the start of each audio block, about 3 ms steps) or
-             Queue (each note timed to its place inside the block by ALSA). Change it while stopped.
-  Delay ms   0..40: sends the notes that much later, to line them up with the MPC's own tracks
-  Pattern    Test (the four parts above) or 16ths (part A's kick on every 16th, for timing)
-  CV out     Off / Watch / Ramp (see "CV" below). Off unless you choose it.
-  CV slot    1..8, CV level 25/50/100 %, CV time 2/4/8/16 s: the ramp's slot, height and length
-  Source     GEN-1 (the generator) or Test (the fixed pattern)
-  Style, Key, Scale, Seed, Band   GEN-1's (see above); ignored by the test pattern
-  Swing .. Macro   (0.4.0) the app's: Swing (Style or 50..75 %), Feel (8 = as written), Mutate, Drum
-             mode, Drums/Bass/Chord/Lead dens, Fill every, Space, Changes (Now / Next bar / 4 bars: when
-             a style change comes in while playing), Hold fill and Drop (On while held: map them to pads),
-             Macro to (Velocity / Gate / Filter) and Macro (map it to a Q-Link)
-  Drums ch .. Marble ch   (0.4.1) GEN-1's channels: drums 4, chords 13, arp 2, bass 12, lead 3,
-             kick 8, Marble 7 (the app's rig)
-  Panic      (0.4.2) On: the app's panic (all notes off, all sound off, controllers reset except the
-             Tanzbaer's and the ST-224's, pitch bend centred, on every channel). Not saved
-  Report     On: the plugin writes "GEN-1 report.txt" into its own folder on the stick
-             every 2 s (what it saw: ports, timing numbers, CV findings). Send me that file.
+The test goes in four parts, in this order: T (test pattern: do the ports work at all?),
+G (GEN-1 itself), timing, and CV (optional). Note where something stops working.
 
 Before you start
 ----------------
@@ -80,69 +31,78 @@ Set up (new empty project, saved as "gen1 port test")
 ------------------------------------------------------
 1. Add a plugin track, load "GEN-1 Port Test" from External Plugins. ONE copy only.
    Leave that track's MIDI output unset and don't play its pads.
-2. Preferences > MIDI / Sync, input ports: find the plugin's ports (named like
-   "GEN-1 Test All", "GEN-1 Test A".."D"). Turn on Track for "GEN-1 Test All" only.
-   Leave Global, Control and Sync off. Output ports: Track on for MPC A (and B, USB if used).
-3. One MIDI track per instrument, all with MIDI input "GEN-1 Test All":
-     Tanzbaer: input channel 4  -> output MPC A, channel 4
-     MB-33:    input channel 12 -> output channel 12
-     Monologue: input channel 3 -> output channel 3
-     JV-1010:  input channel 13 -> output channel 13
+2. Preferences > MIDI / Sync, input ports: find the plugin's ports ("GEN-1 Test All",
+   "GEN-1 Test A".."D"). Turn on Track for "GEN-1 Test All" only. Leave Global, Control and
+   Sync off. Output ports: Track on for MPC A (and B, USB if used).
+3. One MIDI track per instrument, all with MIDI input "GEN-1 Test All", output MPC A, the same
+   channel in and out:
+     Tanzbaer Lite   channel 4        (drums)
+     MB-33           channel 12       (bass)
+     JV-1010         channel 13       (chords)
+     Monologue       channel 3        (lead)
+   With Band = All 7 (part G), three more: Volca FM channel 2 (arp), MBase 11 channel 8
+   (melodic kick), JV-1010 part 2 channel 7 (Marble).
    Monitor In on each (or arm them). Start with the Tanzbaer track alone, then add the rest.
+4. On the plugin page set Source = Test for part T (it starts on GEN-1).
 
-Check (note where it stops working)
+Part T: the test pattern (Source = Test)
+----------------------------------------
+Per 4/4 bar, on your rig's channels (changeable with Part A..D ch):
+  Part A  ch 4   Tanzbaer Lite  kick (36) on every beat, closed hat (43) on every "and"
+  Part B  ch 12  MB-33          8ths: 36 on the beat, 48 on the "and"  (no accents, no slides)
+  Part C  ch 3   Monologue      60 on beats 2 and 4
+  Part D  ch 13  JV-1010 pt 1   one note held 3 beats from beat 1: 60 in odd bars, 67 in even bars
+Nothing on channel 1, so the ST-224 stays quiet. A quiet blip on the plugin's own audio at every
+kick lets you hear its timing against the MPC.
+ T1. The plugin loads; with Play you hear the blip in time with the MPC.
+ T2. The five ports are listed in Preferences.
+ T3. The Tanzbaer plays kick and hats from its track.
+ T4. Each instrument plays only its own part (one port, split by channel on the tracks).
+ T5. Stop: everything stops, no hung notes (listen to the JV's long note).
+ T6. Start in the middle of a bar; loop 2 bars; jump around while playing; change the tempo
+     while playing. No doubled or missing notes, nothing left hanging.
+ T7. Record 2 bars on the Tanzbaer track: 8 notes per bar on the grid. Note any offset.
+ T8. Routing = 4 ports: turn on Track for "GEN-1 Test A".."D", set each track's input to its
+     part's port (A Tanzbaer, B MB-33, C Monologue, D JV-1010). Same result? Then back to 1 port.
+ T9. If you have a USB-MIDI synth: send one track to it.
+T10. Status on the plugin page: OK, Lost n (notes the port refused) or No ALSA (the ports could
+     not be opened). It may only refresh when you reopen the page.
+T11. Panic (last parameter) while playing: the notes stop, the pattern goes on.
+
+Part G: GEN-1 (Source = GEN-1, after part T works)
+--------------------------------------------------
+Same tracks. Band picks the parts (Drums / + Bass / + Chords / + Lead / All 7; default up to Lead).
+ G1. Play: the style sounds like the app's with the same style, key and seed (drums, bass, chords,
+     lead). The Tanzbaer gets the style's sound (its kick, snare etc. change with the style).
+ G2. Change Style, Key, Seed and Band while playing: the change comes in.
+ G3. Stop: nothing hangs (each part's channel also gets All Notes Off). Loop 4 bars: the loop
+     repeats the same bars. Start mid-song: the parts come in at the right bar.
+ G4. Record a few bars on the MPC tracks: the notes sit on the grid like the test pattern's.
+ G5. Change Swing, Feel, a density and Drum mode while playing: each comes in.
+ G6. Changes = Next bar, then change the style while playing: the new style and the Tanzbaer's new
+     sound come in together on the next bar, not before.
+ G7. A melodic-cowbell style (Electro bell funk, Miami bass bell, Detroit bell techno, Afro-funk
+     bell): the cowbell plays a line.
+ G8. Map Hold fill, Drop and Panic to pads, and Macro to a Q-Link (the plugin's parameters in the
+     MPC's Q-Link / automation pages). Hold fill or Drop: hold it and the fill holds or the drums
+     drop; let go and it ends. Panic: everything cuts, the song plays on.
+ G9. Save the project, load another, load this one back: the plugin page and the sound come back
+     as saved.
+G10. The plugin's preset list (programs): each picks a style; "As saved" changes nothing. Tell me
+     what the MPC shows there (names, how many).
+G11. Load a second project while this one is open: the new project's plugin plays once the old
+     one has closed (Status OK, not "One copy only").
+G12. Routing = 4 ports (ports by instrument: A drums and melodic kick, B bass, C chords and Marble,
+     D lead and arp): point each track at its instrument's port instead of "All", same channel.
+     Use whichever works better.
+G13. Band = All 7 with the three extra tracks: arp, melodic kick and Marble play too.
+G14. The report's "time spent per block" (worst): tell me the number; above a few ms the MPC may
+     crackle.
+
+Timing (10.2, after parts T and G)
 -----------------------------------
- 1. The plugin loads; with Play you hear the blip in time with the MPC.
- 2. The five ports are listed in Preferences.
- 3. The Tanzbaer plays kick and hats from its track.
- 4. Each instrument plays only its own part (one port, split by channel on the tracks).
- 5. Stop: everything stops, no hung notes (listen to the JV's long note).
- 6. Start in the middle of a bar; loop 2 bars; jump around while playing; change the tempo
-    while playing. No doubled or missing notes, nothing left hanging.
- 7. Record 2 bars on the Tanzbaer track: 8 notes per bar on the grid. Note any offset.
- 8. Routing = 4 ports: turn on Track for "GEN-1 Test A".."D", set each track's input to its
-    part's port. Same result?
- 9. If you have a USB-MIDI synth: send one track to it.
-10. Status on the plugin page (it may only refresh when you reopen the page).
-
-Send back: the OS version, the last step that worked, DIN and/or USB results, the Status
-text, anything odd (timing, doubled notes at the loop point, hung notes), and the file
-"GEN-1 report.txt" from the plugin's folder on the stick (stop the MPC first).
-
-GEN-1 (10.4, after the checks above pass with Source = Test)
--------------------------------------------------------------
-Source = GEN-1. One MIDI track per instrument as above, input "GEN-1 Test All" with the instrument's
-channel, output MPC A on the same channel (drums 4, bass 12, chords 13, lead 3). Play:
- 1. The style sounds like the app's (same style, key and seed): drums, bass, chords, lead.
- 2. Change Style, Key, Seed and Band while playing: the change comes in.
- 3. Stop: nothing hangs. Loop 4 bars: the loop repeats the same bars. Start mid-song: the parts come in
-    at the right bar.
- 4. Record a few bars on the MPC tracks: the notes sit on the grid like the test pattern's.
- 5. The report's "time spent per block" (worst): tell me the number; above a few ms the MPC may crackle.
-State and settings (0.4.0):
- 6. Change Swing, Feel, a density and Drum mode while playing: each comes in (style-wide ones at the next
-    bar when Changes = Next bar).
- 7. Map Hold fill or Drop to a pad (the plugin's parameters in the MPC's Q-Link / automation pages): hold
-    it and the fill holds or the drums drop; let go and it ends.
- 8. Save the project, load another, load it back: the plugin page and the sound come back as saved.
-    Projects saved with 0.3.0 may come back with the plugin at its defaults: that's expected.
- 9. Pick a preset (program) in the plugin's preset list: the style changes. Pick "As saved": nothing
-    changes. Tell me what the MPC shows for the preset list (names, how many).
-10. (0.4.1) Change the style: the Tanzbaer's kick, snare and the rest change sound with it. Set Changes
-    to Next bar and change the style while playing: the new sound comes in with the new style's first
-    bar, not before. Try a melodic-cowbell style (Electro bell funk, Miami bass bell, Detroit bell
-    techno, Afro-funk bell): the cowbell plays a line.
-11. (0.4.1) Load a second project while one with the plugin is open: the new project's plugin plays
-    once the old one has closed (Status OK, not "One copy only").
-12. (0.4.2) Routing = 4 ports with GEN-1: point each MPC track at its instrument's port (above)
-    instead of "All", with the same channel. Use whichever works better on the Live II.
-13. (0.4.2) Panic (last parameter, map it to a pad): every note off on every channel, then the
-    Tanzbaer's sound again; the song plays on. Stop the MPC: besides the note-offs, each part's
-    channel gets All Notes Off, so nothing hangs.
-
-Timing (10.2, after the checks above pass)
-------------------------------------------
-Pattern = 16ths, Parts = All, Delay 0. On the Tanzbaer track (input ch 4), record 2 bars four times:
+Source = Test, Pattern = 16ths, Parts = All, Delay 0. On the Tanzbaer track (input ch 4), record
+2 bars four times:
   a) Timing Direct     b) Timing Queue     c) Queue with a Delay you like by ear     d) Direct, same Delay
 Each time, open the recorded notes in the MPC's list / step edit and note how far the notes sit off the
 16th grid (in ticks: the MPC counts 960 per beat, so at 120 BPM one tick is about 0.5 ms), the earliest
@@ -163,6 +123,51 @@ the MPC's own panel and LED traffic. Nobody has written to it from a plugin befo
    If LEDs, pads or screen act oddly: Stop, set CV out = Off; if needed power-cycle the MPC.
    Slot 1 uses the message format seen on a Live III; slots 2..8 are guesses.
 
+Send back
+---------
+The OS version; the last T and G step that worked (and what happened at the first that didn't);
+DIN and/or USB results; the Status text; anything odd (timing, doubled notes at the loop point, hung
+notes); the timing numbers; and the file "GEN-1 report.txt" from the plugin's folder on the stick
+(Report = On, the default; stop the MPC first).
+
+Plugin page
+-----------
+  Blip       Off / Low / High: a quiet click on the plugin's own audio on every beat
+  Routing    "1 port": everything on the port "All". "4 ports": the test pattern's part A on port
+             "A", B on "B"...; GEN-1 by instrument: A drums and melodic kick, B bass, C chords and
+             Marble, D lead and arp. The channels stay as set.
+  Part A..D ch   the test pattern's channel for each part
+  Parts      the test pattern: All, or one part alone (the MPC's track mute does not stop a
+             plugin's ports)
+  Status     OK / Lost n / No ALSA (see T10); "One copy only" for a second copy set to GEN-1
+  Timing     Direct (notes leave at the start of each audio block, about 3 ms steps) or
+             Queue (each note timed to its place inside the block by ALSA). Change it while stopped.
+  Delay ms   0..40: sends the notes that much later, to line them up with the MPC's own tracks
+  Pattern    Test (the four parts above) or 16ths (part A's kick on every 16th, for timing)
+  CV out     Off / Watch / Ramp (see "CV"). Off unless you choose it.
+  CV slot    1..8, CV level 25/50/100 %, CV time 2/4/8/16 s: the ramp's slot, height and length
+  Report     On: the plugin writes "GEN-1 report.txt" into its own folder on the stick every 2 s
+             (ports, timing numbers, CV findings, what the MPC did with saving and presets)
+  Source     GEN-1 (the generator, the default) or Test (the fixed pattern)
+  Style, Key, Scale, Seed, Band   GEN-1's, as in the app
+  Swing .. Macro   the app's Play page: Swing (Style or 50..75 %), Feel (8 = as written), Mutate,
+             Drum mode, Drums / Bass / Chord / Lead dens, Fill every, Space, Changes (Now / Next bar
+             / 4 bars: when a style change comes in while playing), Hold fill and Drop (On while
+             held), Macro to (Velocity / Gate / Filter) and Macro
+  Drums ch .. Marble ch   GEN-1's channels: drums 4, chords 13, arp 2, bass 12, lead 3, kick 8,
+             Marble 7 (the app's rig); set them if you move an instrument
+  Panic      On: the app's panic (all notes off, all sound off, controllers reset except the
+             Tanzbaer's and the ST-224's, pitch bend centred, on every channel). Not saved.
+The project saves the whole plugin page and every GEN-1 setting (Hold fill, Drop, Macro and Panic
+excepted). Load ONE copy only: a second copy set to GEN-1 stays silent until the first one closes,
+then takes over with its own settings.
+
+Versions
+--------
+0.1.0 ports and test pattern; 0.2.0 timing and CV tools, report; 0.3.0 GEN-1 (wrong channel, don't
+use); 0.4.0 GEN-1's settings, saving, presets (wrong channel, don't use); 0.4.1 rig channels, the
+Tanzbaer's sound per style, takeover by a second copy; 0.4.2 ports by instrument, Panic, All Notes
+Off at a stop; 0.4.3 saving right after a load while playing; 0.4.4 this read-me in test order.
 
 Remove
 ------
