@@ -5,6 +5,9 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
+/* 64-bit directory offsets on the 32-bit MPC: without them glibc's readdir gives up (EOVERFLOW) on file systems
+ * with large offsets, as the ARM build's test showed under emulation */
+#define _FILE_OFFSET_BITS 64
 #include "presets.h"
 
 #include <dirent.h>
