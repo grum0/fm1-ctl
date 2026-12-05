@@ -28,9 +28,9 @@ static void sink(void *ud, int64_t when_ns, const uint8_t *msg, int len)
     }
     double f = (double)(when_ns - sk.block_ns) * sk.frames_per_ns;
     tp_ev *e = &sk.out[sk.n++];
-    e->frame = f <= 0.0 ? 0 : f > 1e6 ? 1000000 : (int)(f + 0.5);
+    e->frame = !(f > 0.0) ? 0 : f > 1e6 ? 1000000 : (int)(f + 0.5);   /* (0.4.5: NaN from a broken rate: 0) */
     e->part = 0xFF;                              /* (not a test-pattern part) */
-    e->port = (unsigned char)(sk.port >= 0 ? sk.port : chan_port[msg[0] & 15]);
+    e->port = (unsigned char)(sk.port >= 0 && sk.port <= 4 ? sk.port : chan_port[msg[0] & 15]);
     e->st = msg[0];
     e->note = msg[1];
     e->vel = len > 2 ? msg[2] : 0;
@@ -124,12 +124,15 @@ static int end(unsigned long *dropped)
     return sk.n;
 }
 
-/* First subtick at or after song position x (quarter notes). */
+/* First subtick at or after song position x (quarter notes). Before the song (count-in) or NaN: 0; past the
+ * engine's range: its end (0.4.5: converting those was undefined). */
 static uint32_t sub_at(double x)
 {
     double y = x * 96.0 - 1e-6;
-    if (y <= 0.0)
+    if (!(y > 0.0))
         return 0u;
+    if (y >= 4294967295.0)
+        return 0xFFFFFFFFu;
     uint32_t s = (uint32_t)y;
     if ((double)s < y)
         s++;
@@ -142,15 +145,23 @@ int br_block(const xp_span *sp, int nsp, int flags, double tempo, double sr, int
     begin(out, max, port, block_ns, sr);
     if (flags & XP_STOP)
         eng_render(0, 0u, 1u, block_ns, 1);      /* stops the song: its notes end */
-    if (tempo > 0.0) {
+    /* 0.4.5: only a tempo a host could mean (1..1000 BPM; 0, NaN or 10^9 play nothing), and never more than 64
+     * quarter notes in one span (a span that long is a broken position; its last 64 are played, so the engine
+     * still ends up where the song is) */
+    if (tempo >= 1.0 && tempo <= 1000.0) {
         const double ns_per_q = 60e9 / tempo;
         const int64_t per = (int64_t)(ns_per_q / 96.0 + 0.5);
         for (int i = 0; i < nsp; i++) {
-            const uint32_t s0 = sub_at(sp[i].a), s1 = sub_at(sp[i].b);
+            uint32_t s0 = sub_at(sp[i].a);
+            const uint32_t s1 = sub_at(sp[i].b);
             if (s1 <= s0)
                 continue;
+            if (s1 - s0 > 64u * 96u)
+                s0 = s1 - 64u * 96u;
             /* subtick s0 sounds where it falls in the block: `at` places the span's start a, s0 is a little after */
-            const double beats = sp[i].at + ((double)s0 / 96.0 - sp[i].a);
+            double beats = sp[i].at + ((double)s0 / 96.0 - sp[i].a);
+            if (!(beats > -64.0 && beats < 64.0))
+                beats = 0.0;
             eng_render(1, s0, s1 - s0, block_ns + (int64_t)(beats * ns_per_q), per);
         }
     }

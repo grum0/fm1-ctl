@@ -12,7 +12,7 @@ not for sharing** (the licence question for a GPL plugin inside the MPC app is o
 | 10.1 | Test plugin "GEN-1 Port Test": own ALSA ports, a fixed four-part pattern from the MPC's transport | built (0.1.0); waits for Grumo's Live II test |
 | 10.2 | Timing: timestamped queue vs direct output, output delay, a 16ths pattern, measurements in the report | tools built (0.2.0); waits for the test |
 | 10.3 | CV through the `Private` port: Watch (read-only byte counters) and a slow Ramp, off by default | tools built (0.2.0); waits for the test |
-| 10.4 | GEN-1 on the skeleton (`eng_render` from the MPC transport) | part 1 built (0.3.0): Source = GEN-1, Style / Key / Scale / Seed / Band; part 2 built (0.4.0): the Play page settings as parameters, the saved state, presets; reviewed in 0.4.1 (the rig's channels, the Tanzbaer's sound per style, a copy takes the engine over when its owner closes); hardened in 0.4.2 (ports by instrument, Panic, All Notes Off at a stop); 0.4.3: a save right after a restore made while playing keeps it, the ALSA event conversion tested; 0.4.4: the read-me as one ordered checklist (parts T, G, timing, CV) |
+| 10.4 | GEN-1 on the skeleton (`eng_render` from the MPC transport) | part 1 built (0.3.0): Source = GEN-1, Style / Key / Scale / Seed / Band; part 2 built (0.4.0): the Play page settings as parameters, the saved state, presets; reviewed in 0.4.1 (the rig's channels, the Tanzbaer's sound per style, a copy takes the engine over when its owner closes); hardened in 0.4.2 (ports by instrument, Panic, All Notes Off at a stop); 0.4.3: a save right after a restore made while playing keeps it, the ALSA event conversion tested; 0.4.4: the read-me as one ordered checklist (parts T, G, timing, CV); 0.4.5: crash-proofing (`test/fuzz_test.c`: a random host under ASan / UBSan; fixes below) |
 
 ## Files
 
@@ -25,6 +25,11 @@ not for sharing** (the licence question for a GPL plugin inside the MPC app is o
 - `out.c`, `out.h`, `ring.h`: MIDI out through the plugin's ALSA client: direct or on its own queue, output delay.
 - `cv.c`, `cv.h`: the `Private` port: found by name, its byte counter from `/proc/asound`, the ramp writer (worker
   thread only).
+- `test/fuzz_test.c` (0.4.5): crash-proofing. A random host drives the core through the bridge and the plugin's VST2
+  shell (odd block sizes and rates, jumps, count-in, broken loops, tempos of 0 / NaN / 10^9, missing time info,
+  out-of-range parameters, damaged chunks, unknown programs, copies opened and closed in any order, panic), checking
+  event frames, order, ports, and that every note ends after a stop. `run.sh` runs three seeds under ASan / UBSan
+  (with float-to-int conversion checks); `FUZZ_SEED`, `FUZZ_STEPS`, `FUZZ_TRACE` and `FUZZ_DEBUG` replay a failure.
 - `plugin.c`: the VST2 shell (hand-written ABI declarations, no Steinberg header), parameters, blip, measurements,
   and a worker thread for CV and the report file (`GEN-1 report.txt` in the plugin's folder). From 0.4.0: GEN-1's
   Play page settings as parameters (ranges from `eng_range`), the saved state as a text chunk (`effGetChunk` /

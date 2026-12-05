@@ -221,14 +221,17 @@ typedef struct {
     struct timespec last_ts;
     int ts_ok;
     tp_ev ev[MAX_EV];
-    int64_t samples;            /* frames processed: the plugin's own clock for the engine */
+    int64_t samples;            /* frames processed */
+    int64_t clock_ns;           /* 0.4.5: the plugin's own clock for the engine, block by block at the rate of each
+                                 * (from samples / rate, a rate change moved all of time and sent notes far ahead) */
     int src;                    /* the source playing last block: 0 test pattern, 1 GEN-1 */
     int owner;                  /* this copy has the engine (one per process) */
     int applied[NPAR];          /* audio thread: the value last sent to the engine for a GEN-1 parameter (-1: none) */
     int32_t snap[F_COUNT];      /* the engine's settings, copied by the audio thread each block, for the saved state */
     int snap_ok;
     int pend_vals[F_COUNT];     /* a restored state, waiting for the audio thread (pend_flag) */
-    int pend_flag;
+    int pend_flag;              /* 0.4.5: 0 none, 1 ready, 2 the audio thread is taking it, 3 the host's thread is
+                                 * writing it (a restore no longer waits for a copy that isn't playing GEN-1) */
     int program;
     char *chunk;                /* the last state handed to the host */
     int fresh;                  /* 0.4.1: this copy has just taken the engine (atomic; the audio thread starts it) */
@@ -242,6 +245,9 @@ typedef struct {
     int wait_vals[F_COUNT];     /* 0.4.3, audio thread: a set given to the engine that waits for its bar line */
     int waiting;
     uint8_t route[16];          /* 0.4.2, audio thread: each channel's port with Routing = 4 ports */
+    uint8_t held[5][16][16];    /* 0.4.5, audio thread: notes sounding, per port and channel (a bit per note) */
+    uint32_t route_key;         /* 0.4.5: Routing and the channel ports as last sent (route_ok: there is one) */
+    int route_ok;
     /* worker */
     pthread_t thread;
     int thread_on, stop;
@@ -313,6 +319,44 @@ static int notes_off_cc(Inst *s, int n, int port)
     return n;
 }
 
+/* 0.4.5: a ledger of the notes that went out, port by port, so each note-on gets its note-off where it went: a
+ * routing change or a stop ends whatever is left, whichever source or setting started it. */
+static void ledger_note(Inst *s, const tp_ev *v)
+{
+    if (v->port > 4)
+        return;
+    const int ch = v->st & 15, ty = v->st & 0xF0, k = v->note & 127;
+    uint8_t *row = s->held[v->port][ch];
+    if (ty == 0x90 && v->vel)
+        row[k >> 3] |= (uint8_t)(1u << (k & 7));
+    else if (ty == 0x80 || ty == 0x90)
+        row[k >> 3] &= (uint8_t)~(1u << (k & 7));
+    else if (ty == 0xB0 && (v->note == 123 || v->note == 120))
+        memset(row, 0, 16);
+}
+
+/* A note-off for every note still sounding, at `frame`, appended; the ledger empties. */
+static int ledger_off(Inst *s, int n, int frame)
+{
+    for (int p = 0; p < 5; p++)
+        for (int ch = 0; ch < 16; ch++)
+            for (int b = 0; b < 16; b++)
+                for (int bit = 0; bit < 8 && s->held[p][ch][b]; bit++)
+                    if (s->held[p][ch][b] >> bit & 1u) {
+                        s->held[p][ch][b] &= (uint8_t)~(1u << bit);
+                        if (n >= MAX_EV)
+                            continue;
+                        tp_ev *v = &s->ev[n++];
+                        v->frame = frame;
+                        v->part = 0xFF;
+                        v->port = (unsigned char)p;
+                        v->st = (unsigned char)(0x80 | ch);
+                        v->note = (unsigned char)(b * 8 + bit);
+                        v->vel = 0;
+                    }
+    return n;
+}
+
 /* Every held note off, now. For suspend and close (the host has stopped processing by then). */
 static void all_off_now(Inst *s)
 {
@@ -320,10 +364,14 @@ static void all_off_now(Inst *s)
     if (__atomic_load_n(&s->owner, __ATOMIC_ACQUIRE)) {
         unsigned long dropped = 0;
         const int port = par_get(s, P_ROUTING) == 1 ? -1 : 0;
-        n += br_stop((int64_t)((double)s->samples * 1e9 / s->sr), s->sr, port, s->ev + n, MAX_EV - n, &dropped);
+        n += br_stop(s->clock_ns, s->sr, port, s->ev + n, MAX_EV - n, &dropped);
         if (s->src)
             n = notes_off_cc(s, n, port);
     }
+    for (int i = 0; i < n; i++)
+        ledger_note(s, &s->ev[i]);
+    n = ledger_off(s, n, 0);            /* (0.4.5: anything else still sounding, on the port it went to) */
+    s->last_n = n;
     out_flush_now(&s->out, s->ev, n);
     xp_reset(&s->xp);
     st_set(s, S_PLAYING, 0);
@@ -331,13 +379,19 @@ static void all_off_now(Inst *s)
 
 /* ---- audio thread ---- */
 
+/* 0.4.5: a host's number as an int32 for the report: NaN 0, the rest clamped (converting out-of-range is undefined) */
+static int32_t to_i32(double v)
+{
+    return !(v > -2e9) ? (v == v ? -2000000000 : 0) : v >= 2e9 ? 2000000000 : (int32_t)v;
+}
+
 static void measure(Inst *s, const xp_time *t, int frames, int flags)
 {
     st_inc(s, S_BLOCKS);
     if (st_get(s, S_FR_MIN) == 0 || frames < st_get(s, S_FR_MIN)) st_set(s, S_FR_MIN, frames);
     if (frames > st_get(s, S_FR_MAX)) st_set(s, S_FR_MAX, frames);
-    st_set(s, S_SR, (int32_t)s->sr);
-    st_set(s, S_TEMPO100, (int32_t)(t->tempo * 100.0 + 0.5));
+    st_set(s, S_SR, to_i32(s->sr));
+    st_set(s, S_TEMPO100, to_i32(t->tempo * 100.0 + 0.5));
     if (flags & XP_START) {
         st_inc(s, S_STARTS);
         st_set(s, S_PLAYING, 1);
@@ -368,7 +422,7 @@ static void measure(Inst *s, const xp_time *t, int frames, int flags)
             double want = s->last_blk / s->last_tempo * 60.0 * 1e6;
             double dev = dt - want;
             double ad = dev < 0 ? -dev : dev;
-            int32_t a = ad > 1e9 ? 1000000000 : (int32_t)ad;
+            const int32_t a = to_i32(ad > 1e9 ? 1e9 : ad);   /* (0.4.5: NaN from an odd tempo: 0) */
             st_mean_add(s, S_CB_SUM, S_CB_N, a);
             if (a > st_get(s, S_CB_MAX)) st_set(s, S_CB_MAX, a);
         }
@@ -459,7 +513,7 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
 
     unsigned long dropped = 0;
     const double ppf = t.tempo > 0.0 ? t.tempo / (60.0 * s->sr) : 1.0;
-    const int64_t block_ns = (int64_t)((double)s->samples * 1e9 / s->sr);
+    const int64_t block_ns = s->clock_ns;
     const int want = par_get(s, P_SOURCE) == 1;
     if (want && !__atomic_load_n(&s->owner, __ATOMIC_ACQUIRE) && br_claim(s)) {
         /* 0.4.1: the engine was free (its copy closed, e.g. the last project's after this one opened): ours now */
@@ -472,12 +526,23 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
     const int pz = par_get(s, P_PANIC), panic = pz && !s->panic_was;
     s->panic_was = pz;
     int n = 0;
+    /* 0.4.5: Routing, or a channel's port, changed: what sounds ends where it went (its note-offs would follow
+     * the new routing, and a track listening to the old port would hold the note for good) */
+    uint32_t key = (uint32_t)par_get(s, P_ROUTING);
+    for (int c = 0; c < 16 && key; c++)
+        key = key * 31u + s->route[c] + 1u;     /* (a hash is enough: a false change only ends notes early) */
+    if (!s->route_ok || key != s->route_key) {
+        if (s->route_ok)
+            n = ledger_off(s, n, 0);
+        s->route_key = key;
+        s->route_ok = 1;
+    }
     if (src != s->src) {
         /* the source switched: the old one's notes end, the new one starts where the song is */
         if (s->src)
-            n += br_stop(block_ns, s->sr, bport, s->ev, MAX_EV, &dropped);
+            n += br_stop(block_ns, s->sr, bport, s->ev + n, MAX_EV - n, &dropped);
         else
-            n += tp_all_off(&s->tp, 0, s->ev, MAX_EV);
+            n += tp_all_off(&s->tp, 0, s->ev + n, MAX_EV - n);
         tp_reset(&s->tp);
         s->src = src;
         s->tz_force = 1;                        /* (GEN-1 starts: the Tanzbaer's sound, as when the app's output opens) */
@@ -487,7 +552,8 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
         /* GEN-1 (10.4): a restored state first (0.4.0), then the plugin's own parameters where they changed,
          * then the spans through eng_render */
         const int fresh = __atomic_exchange_n(&s->fresh, 0, __ATOMIC_ACQ_REL);
-        if (__atomic_load_n(&s->pend_flag, __ATOMIC_ACQUIRE)) {
+        int ready = 1;
+        if (__atomic_compare_exchange_n(&s->pend_flag, &ready, 2, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
             engine_from(s, s->pend_vals, block_ns);
             st_inc(s, S_CH_APPLIED);
             __atomic_store_n(&s->pend_flag, 0, __ATOMIC_RELEASE);
@@ -511,7 +577,7 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
             }
         }
         if (t.tempo_ok && t.tempo > 0.0) {
-            int bpm = (int)(t.tempo + 0.5);
+            int bpm = t.tempo < 1000.0 ? (int)(t.tempo + 0.5) : 1000;
             br_set(F_TEMPO, bpm < 40 ? 40 : bpm > 240 ? 240 : bpm, block_ns);
         }
         if (panic) {                            /* 0.4.2: the app's panic; the Tanzbaer's sound again after it */
@@ -564,11 +630,11 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
                         const double q = s->tz_q > sp[i].a ? s->tz_q : sp[i].a;
                         const double f = (sp[i].at + (q - sp[i].a)) / ppf;
                         st_inc(s, S_TZ_AHEAD);
-                        n = tz_emit(s, n, f <= 0.0 ? 0 : f >= (double)frames ? frames - 1 : (int)f, 0);
+                        n = tz_emit(s, n, !(f > 0.0) ? 0 : f >= (double)frames ? frames - 1 : (int)f, 0);
                     }
                 if (s->tz_pend && (flags & XP_WRAP)) {             /* (the loop went back before the line) */
                     const double f = sp[1].at / ppf;
-                    n = tz_emit(s, n, f <= 0.0 ? 0 : f >= (double)frames ? frames - 1 : (int)f, 0);
+                    n = tz_emit(s, n, !(f > 0.0) ? 0 : f >= (double)frames ? frames - 1 : (int)f, 0);
                 }
             }
         }
@@ -582,12 +648,14 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
         __atomic_store_n(&s->snap_ok, 1, __ATOMIC_RELEASE);
         /* the blip on every beat */
         for (int i = 0; i < nsp; i++) {
-            double q0 = (double)(long)sp[i].a;
+            if (!(sp[i].a > -1e9 && sp[i].a < 1e9))
+                continue;                   /* (0.4.5: no position a host could mean) */
+            double q0 = (double)(int64_t)sp[i].a;
             if (q0 < sp[i].a - 1e-9)
                 q0 += 1.0;
             for (double q = q0; q < sp[i].b && nblip < 8; q += 1.0) {
                 double f = (sp[i].at + (q - sp[i].a)) / ppf;
-                blip[nblip++] = f <= 0.0 ? 0 : (int)f;
+                blip[nblip++] = !(f > 0.0) ? 0 : f >= (double)frames ? frames - 1 : (int)f;
             }
         }
     } else if (!want) {
@@ -622,6 +690,26 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
         __atomic_store_n(&s->out.dropped, count_get(&s->out.dropped) + dropped, __ATOMIC_RELAXED);
     if (n > st_get(s, S_EV_MAX))
         st_set(s, S_EV_MAX, n);
+    /* 0.4.5: in time order, inside the block. The engine times a stop's or a panic's note-offs from its own last
+     * time, which can fall after this block's start (or past its end, after an odd rate): those go to the end, and
+     * the rest keep their order (the output's delay line sends strictly in order). Nearly sorted: cheap. */
+    for (int i = 0; i < n; i++)
+        if (s->ev[i].frame >= frames)
+            s->ev[i].frame = frames - 1;
+    for (int i = 1; i < n; i++)
+        if (s->ev[i].frame < s->ev[i - 1].frame) {
+            const tp_ev v = s->ev[i];
+            int j = i;
+            while (j > 0 && s->ev[j - 1].frame > v.frame) {
+                s->ev[j] = s->ev[j - 1];
+                j--;
+            }
+            s->ev[j] = v;
+        }
+    for (int i = 0; i < n; i++)
+        ledger_note(s, &s->ev[i]);
+    if (flags & XP_STOP)                        /* (0.4.5: whatever the stop's own note-offs missed) */
+        n = ledger_off(s, n, frames - 1);
     s->last_n = n;
     const int delay = (int)((double)par_get(s, P_DELAY) * s->sr / 1000.0 + 0.5);
     out_block(&s->out, s->ev, n, frames, s->sr, par_get(s, P_TIMING), delay);
@@ -655,6 +743,7 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
         out[1][f] = x;
     }
     s->samples += frames;
+    s->clock_ns += (int64_t)((double)frames * 1e9 / s->sr);
     struct timespec done;
     if (s->ts_ok && st_get(s, S_PLAYING) && clock_gettime(CLOCK_MONOTONIC, &done) == 0) {
         int32_t us = (int32_t)((done.tv_sec - s->last_ts.tv_sec) * 1000000L + (done.tv_nsec - s->last_ts.tv_nsec) / 1000L);
@@ -914,7 +1003,7 @@ static void set_parameter(AEffect *e, int32_t i, float v)
     if (!s || i < 0 || i >= NPAR || i == P_STATUS)
         return;
     int n = g_steps[i];
-    if (v < 0.0f) v = 0.0f;
+    if (!(v > 0.0f)) v = 0.0f;          /* (0.4.5: and NaN) */
     if (v > 1.0f) v = 1.0f;
     int k = (int)(v * (float)(n - 1) + 0.5f);
     par_set(s, i, k < 0 ? 0 : k >= n ? n - 1 : k);
@@ -986,7 +1075,7 @@ static const char CHUNK_HEAD[] = "GEN-1 plugin state 1\n";
 
 static intptr_t get_chunk(Inst *s, void **out)
 {
-    const int pending = __atomic_load_n(&s->pend_flag, __ATOMIC_ACQUIRE);
+    const int pending = __atomic_load_n(&s->pend_flag, __ATOMIC_ACQUIRE) == 1;
     const int snap = __atomic_load_n(&s->snap_ok, __ATOMIC_ACQUIRE);
     size_t cap = 64 + (size_t)NPAR * 48 + (size_t)F_COUNT * 40, len = 0;
     char *buf = (char *)malloc(cap);
@@ -1019,9 +1108,17 @@ static void set_chunk(Inst *s, const char *data, intptr_t size)
         st_inc(s, S_CH_BAD);
         return;
     }
-    /* the last restore not taken yet by the audio thread: wait for it (a few blocks at most) */
-    for (int w = 0; w < 200 && __atomic_load_n(&s->pend_flag, __ATOMIC_ACQUIRE); w++) {
-        struct timespec t = { 0, 1000000L };
+    /* take the restore buffer (a restore the audio thread hasn't taken yet is replaced; while it is taking one,
+     * a few microseconds, wait) */
+    for (int w = 0;; w++) {
+        int v = __atomic_load_n(&s->pend_flag, __ATOMIC_ACQUIRE);
+        if (v != 2 && v != 3 && __atomic_compare_exchange_n(&s->pend_flag, &v, 3, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+            break;
+        if (w > 2000) {                 /* (never: but a host thread must not hang on it) */
+            st_inc(s, S_CH_BAD);
+            return;
+        }
+        struct timespec t = { 0, 100000L };
         nanosleep(&t, NULL);
     }
     for (int id = 0; id < F_COUNT; id++)
@@ -1113,7 +1210,7 @@ static intptr_t dispatcher(AEffect *e, int32_t op, int32_t idx, intptr_t val, vo
         free(s);
         return 0;
     case effSetSampleRate:
-        if (opt > 0.0f)
+        if (opt >= 1000.0f && opt <= 1e6f)  /* (0.4.5: a rate a host could mean; 0, NaN or 10^30 kept out) */
             s->sr = opt;
         return 0;
     case effMainsChanged:

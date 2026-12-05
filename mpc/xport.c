@@ -13,7 +13,10 @@ static double dabs(double x) { return x < 0.0 ? -x : x; }
 int xp_block(xp_state *s, const xp_time *t, int frames, double sr, xp_span sp[2], int *flags)
 {
     *flags = 0;
-    if (!t->playing || !t->ppq_ok || !t->tempo_ok || t->tempo <= 0.0 || frames <= 0 || sr <= 0.0) {
+    /* (0.4.5: a position, tempo or rate no host could mean, NaN included, counts as not playing) */
+    const int sane = t->ppq > -1e9 && t->ppq < 1e9 && t->tempo >= 1.0 && t->tempo <= 1000.0 && sr >= 1000.0 &&
+                     sr <= 1e6;
+    if (!t->playing || !t->ppq_ok || !t->tempo_ok || !sane || frames <= 0) {
         if (s->playing) {
             *flags = XP_STOP | XP_CUT;
             s->playing = 0;
@@ -21,7 +24,7 @@ int xp_block(xp_state *s, const xp_time *t, int frames, double sr, xp_span sp[2]
         return 0;
     }
 
-    const int loop = t->cycle_ok && t->cycle_end > t->cycle_start;
+    const int loop = t->cycle_ok && t->cycle_end > t->cycle_start && t->cycle_start > -1e9 && t->cycle_end < 1e9;
     const double cs = t->cycle_start, ce = t->cycle_end, len = ce - cs;
     const double blk = (double)frames * t->tempo / (60.0 * sr);
     double p = t->ppq;

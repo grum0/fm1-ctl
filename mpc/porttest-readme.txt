@@ -167,7 +167,8 @@ Versions
 0.1.0 ports and test pattern; 0.2.0 timing and CV tools, report; 0.3.0 GEN-1 (wrong channel, don't
 use); 0.4.0 GEN-1's settings, saving, presets (wrong channel, don't use); 0.4.1 rig channels, the
 Tanzbaer's sound per style, takeover by a second copy; 0.4.2 ports by instrument, Panic, All Notes
-Off at a stop; 0.4.3 saving right after a load while playing; 0.4.4 this read-me in test order.
+Off at a stop; 0.4.3 saving right after a load while playing; 0.4.4 this read-me in test order;
+0.4.5 crash-proofing: odd host values ignored, notes always ended on the port they went to.
 
 Remove
 ------

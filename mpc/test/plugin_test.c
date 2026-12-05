@@ -304,6 +304,8 @@ int main(void)
                 ti.ppqPos = pos;
                 e->processReplacing(e, NULL, out, 128);
                 for (int i = 0; i < s->last_n; i++) {
+                    if ((s->ev[i].st & 0xF0) == 0x80 && b == 0)
+                        continue;   /* (0.4.5: the switch ends what sounded, on the port it went to) */
                     int want_port = 0;
                     for (int p = 0; p < GEN_NPARTS; p++)
                         if (par_get(s, P_CH_DRUMS + p) == (s->ev[i].st & 15))

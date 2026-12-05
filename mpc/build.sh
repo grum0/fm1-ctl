@@ -37,6 +37,10 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror $CORE -o build/bridge_test test/bridge_te
 gcc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -pthread $CORE -o build/plugin_test test/plugin_test.c xport.c testpat.c \
     out.c cv.c bridge.c -lasound
 ./build/plugin_test
+# (0.4.5: the random host once on the ARM CPU too: 32-bit long, its float conversions)
+gcc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -pthread $CORE -o build/fuzz_test test/fuzz_test.c xport.c testpat.c \
+    out.c cv.c bridge.c -lasound
+FUZZ_STEPS=6000 ./build/fuzz_test 2>/dev/null
 
 echo "== plugin $VERSION"
 rm -rf out

@@ -25,7 +25,7 @@ static long first_k(double x)
 static int frame_of(double beats_after_block_start, double ppf, int frames)
 {
     double f = beats_after_block_start / ppf;
-    if (f <= 0.0)
+    if (!(f > 0.0))                     /* (0.4.5: and NaN) */
         return 0;
     if (f >= (double)(frames - 1))
         return frames - 1;

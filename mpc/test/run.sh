@@ -18,3 +18,9 @@ $CC $FLAGS -D_GNU_SOURCE -pthread $CORE -o build/plugin_test plugin_test.c ../xp
     ../bridge.c -lasound
 # alsa-lib keeps its parsed configuration for the life of the process: not a leak of ours
 ASAN_OPTIONS=detect_leaks=0 ./build/plugin_test
+# crash-proofing (0.4.5): a random host, three seeds; also float-to-int conversions out of range (undefined)
+$CC $FLAGS -fsanitize=float-cast-overflow,float-divide-by-zero -D_GNU_SOURCE -pthread $CORE -o build/fuzz_test fuzz_test.c \
+    ../xport.c ../testpat.c ../out.c ../cv.c ../bridge.c -lasound
+for seed in 1 2 3; do
+    FUZZ_SEED=$seed FUZZ_STEPS=${FUZZ_STEPS:-20000} ASAN_OPTIONS=detect_leaks=0 ./build/fuzz_test 2>/dev/null
+done
