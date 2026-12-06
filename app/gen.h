@@ -176,6 +176,7 @@ unsigned gen_state_size(void);
 void gen_state_save(void *buf);
 void gen_state_load(const void *buf);
 const char *gen_style_name(int s);
+const char *gen_style_short(int s);      /* 12 characters at most, for small screens (the MPC plugin's page) */
 int gen_style_cat(int s);                /* CAT_* */
 void gen_style_bpm(int s, int *lo, int *hi);   /* the tempos it sits at, as set on the MPC (half-time styles counted fast) */
 int gen_style_tanz(int s);               /* 1: suits the Tanzbär Lite (not built on sampled breaks or a live kit) */

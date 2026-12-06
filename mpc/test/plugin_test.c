@@ -144,6 +144,22 @@ int main(void)
         CHECK(s->out.sent + s->out.failed > before + 100, "run %d: events went out", run);
         CHECK(s->out.dropped == 0, "run %d: dropped %lu", run, s->out.dropped);
     }
+    /* 0.5.2: the Style parameter shows the short names (12 characters at most) */
+    {
+        int longest = 0;
+        for (int st = 0; st < GEN_NSTYLES; st++) {
+            e->setParameter(e, P_STYLE, (float)st / (float)(GEN_NSTYLES - 1));
+            e->dispatcher(e, effGetParamDisplay, P_STYLE, 0, buf, 0.0f);
+            if ((int)strlen(buf) > longest)
+                longest = (int)strlen(buf);
+            if (st == GS_NEP_CLICK)
+                CHECK(!strcmp(buf, "Nep. T-click"), "Neptunes Tongue-click shows '%s'", buf);
+        }
+        CHECK(longest <= 12, "longest style text %d", longest);
+        for (int i = 0; i < NPROG; i++)
+            CHECK(strlen(PROGRAMS[i]) <= 12, "program '%s'", PROGRAMS[i]);
+        e->setParameter(e, P_STYLE, 0.0f);
+    }
     /* 0.4.2: Panic on the test pattern: held notes off, all notes off and all sound off on each part's channel */
     {
         const int pan = st_get(s, S_PANIC);
@@ -240,6 +256,11 @@ int main(void)
             e->processReplacing(e, NULL, out, 128);
             CHECK(br_get(F_STYLE) == 7 && br_get(F_PHRASE) == g_def[F_PHRASE] && par_get(s, P_SWING) == g_pdef[P_SWING] &&
                   br_get(F_SWING) == g_def[F_SWING], "older state: the rest at defaults");
+            static const char named[] = "GEN-1 plugin state 1\nplugin.Style=7\nprogram.name=Detroit techno\n";
+            e->dispatcher(e, effSetChunk, 0, (intptr_t)(sizeof named - 1), (void *)named, 0.0f);
+            CHECK(e->dispatcher(e, effGetProgram, 0, 0, NULL, 0.0f) == 7, "a 0.5.1 state's full style name finds its program");
+            e->dispatcher(e, effSetChunk, 0, (intptr_t)(sizeof old - 1), (void *)old, 0.0f);
+            e->processReplacing(e, NULL, out, 128);
             e->dispatcher(e, effSetChunk, 0, 5, (void *)"junk\n", 0.0f);
             CHECK(par_get(s, P_STYLE) == 7, "junk ignored");
             /* programs: names, a style each, and picking the same one again changes nothing */
@@ -254,7 +275,7 @@ int main(void)
             for (int i = 1; i < NPROG; i++) {
                 int found = 0;
                 for (int st = 0; st < GEN_NSTYLES; st++)
-                    found |= !strcmp(gen_style_name(st), PROGRAMS[i]);
+                    found |= !strcmp(gen_style_short(st), PROGRAMS[i]);
                 CHECK(found, "program %d '%s' is a style", i, PROGRAMS[i]);
             }
             /* the first state back (its Delay, CV and Report settings are checked below) */
@@ -531,7 +552,7 @@ int main(void)
         CHECK(strstr(text, "GEN-1 Port Test") && strstr(text, "starts 7, stops 7") && strstr(text, "CV out: Ramp"),
               "report contents:\n%s", text);
         CHECK(strstr(text, "Private") != NULL, "report says what it found of the Private port");
-        CHECK(strstr(text, "state: saved 6 times, restored 7 (1 not ours, 6 reached the engine)") &&
+        CHECK(strstr(text, "state: saved 6 times, restored 9 (1 not ours, 7 reached the engine)") &&
               strstr(text, "GEN-1 page: swing 10"), "report's state lines:\n%s", text);
         remove(path);
     }

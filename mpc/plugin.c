@@ -184,9 +184,9 @@ static int not_saved(int id)
 
 /* 0.4.0: built-in programs (the MPC's preset list): a style each; 0 changes nothing. */
 static const char *const PROGRAMS[] = {
-    "As saved", "Dilla", "Boom Bap", "G-Funk", "Electro", "Miami bass", "French touch", "Detroit techno",
+    "As saved", "Dilla", "Boom Bap", "G-Funk", "Electro", "Miami bass", "French touch", "Detroit tech",
     "Acid techno", "Jungle", "Afrobeat", "Dub techno", "Punk-funk",
-};
+};                                      /* (0.5.2: the styles' short names, gen_style_short) */
 #define NPROG ((int)(sizeof PROGRAMS / sizeof *PROGRAMS))
 /* 0.5.0: the app's presets ("GEN-1 presets" beside the report on the stick), after the built-in programs. 0.5.1:
  * each copy reads the folder when it is created, into a table of its own (read-only afterwards, freed when the copy
@@ -1159,7 +1159,7 @@ static void param_text(Inst *s, int i, char *dst)
     case P_CV_TIME: snprintf(b, sizeof b, "%s", TIME_TXT[k & 3]); break;
     case P_REPORT: snprintf(b, sizeof b, "%s", k ? "On" : "Off"); break;
     case P_SOURCE: snprintf(b, sizeof b, "%s", SOURCE_TXT[k & 1]); break;
-    case P_STYLE: snprintf(b, sizeof b, "%s", gen_style_name(k)); break;
+    case P_STYLE: snprintf(b, sizeof b, "%s", gen_style_short(k)); break;   /* (0.5.2: 12 characters at most) */
     case P_KEY: snprintf(b, sizeof b, "%s", KEY_TXT[k % 12]); break;
     case P_SCALE: snprintf(b, sizeof b, "%s", SCALE_TXT[k & 1]); break;
     case P_SEED: snprintf(b, sizeof b, "%d", k); break;
@@ -1278,6 +1278,13 @@ static void set_chunk(Inst *s, const char *data, intptr_t size)
                     s->program = i;
                     found = 1;
                 }
+            for (int st = 0; st < GEN_NSTYLES && !found; st++)  /* (a 0.5.0-0.5.1 state: a style's full name) */
+                if (!strcmp(gen_style_name(st), eq + 1))
+                    for (int i = 1; i < NPROG && !found; i++)
+                        if (!strcmp(PROGRAMS[i], gen_style_short(st))) {
+                            s->program = i;
+                            found = 1;
+                        }
             if (!found)
                 s->program = 0;
         } else if (!strncmp(line, "plugin.", 7)) {
@@ -1332,7 +1339,7 @@ static void set_program(Inst *s, int idx)
         return;
     }
     for (int st = 0; st < GEN_NSTYLES; st++)
-        if (!strcmp(gen_style_name(st), PROGRAMS[idx])) {
+        if (!strcmp(gen_style_short(st), PROGRAMS[idx])) {
             par_set(s, P_STYLE, st);
             break;
         }

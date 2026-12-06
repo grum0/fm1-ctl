@@ -81,8 +81,8 @@ Same tracks. Band picks the parts (Drums / + Bass / + Chords / + Lead / All 7; d
  G5. Change Swing, Feel, a density and Drum mode while playing: each comes in.
  G6. Changes = Next bar, then change the style while playing: the new style and the Tanzbaer's new
      sound come in together on the next bar, not before.
- G7. A melodic-cowbell style (Electro bell funk, Miami bass bell, Detroit bell techno, Afro-funk
-     bell): the cowbell plays a line.
+ G7. A melodic-cowbell style (on the page: Electro bell, Miami bell, Detroit bell, Afro bell): the
+     cowbell plays a line.
  G8. Map Hold fill, Drop and Panic to pads, and Macro to a Q-Link (the plugin's parameters in the
      MPC's Q-Link / automation pages). Hold fill or Drop: hold it and the fill holds or the drums
      drop; let go and it ends. Panic: everything cuts, the song plays on.
@@ -156,7 +156,8 @@ Plugin page
   Report     On: the plugin writes "GEN-1 report.txt" into its own folder on the stick every 2 s
              (ports, timing numbers, CV findings, what the MPC did with saving and presets)
   Source     GEN-1 (the generator, the default) or Test (the fixed pattern)
-  Style, Key, Scale, Seed, Band   GEN-1's, as in the app
+  Style, Key, Scale, Seed, Band   GEN-1's, as in the app (0.5.2: styles by a short name of 12
+             characters at most, e.g. "Nep. T-click" for Neptunes Tongue-click; the report uses the full ones)
   Swing .. Macro   the app's Play page: Swing (Style or 50..75 %), Feel (8 = as written), Mutate,
              Drum mode, Drums / Bass / Chord / Lead dens, Fill every, Space, Changes (Now / Next bar
              / 4 bars: when a style change comes in while playing), Hold fill and Drop (On while
@@ -187,7 +188,8 @@ Tanzbaer's sound per style, takeover by a second copy; 0.4.2 ports by instrument
 Off at a stop; 0.4.3 saving right after a load while playing; 0.4.4 this read-me in test order;
 0.4.5 crash-proofing: odd host values ignored, notes always ended on the port they went to;
 0.5.0 the app's presets in the preset list; 0.5.1 presets reviewed (new files in any new copy, the
-page shows a picked preset at once, same names numbered).
+page shows a picked preset at once, same names numbered); 0.5.2 short style names on the page and in the
+preset list.
 
 Remove
 ------

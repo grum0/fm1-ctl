@@ -3309,6 +3309,26 @@ void gen_init(gen_cfg_t *c, gen_out_t out)
     g.man_pc = -1;
 }
 const char *gen_style_name(int s) { return STYLE[s % GEN_NSTYLES].name; }
+
+/* Short names (12 characters at most) for small screens: the MPC plugin's Style and preset list, later the FM-1's.
+ * A style without one here is short already. (Grumo can correct any of them: they are only shown.) */
+static const char *const STYLE_SHORT[GEN_NSTYLES] = {
+    [GS_MPLS] = "Mpls 80s", [GS_NPG] = "Prince 90s", [GS_NJS] = "New jack", [GS_ELECTRO2] = "Mod. electro",
+    [GS_DETROIT] = "Detroit tech", [GS_NEP_MIN] = "Nep. minimal", [GS_NEP_CLICK] = "Nep. T-click",
+    [GS_NEP_CLUB] = "Nep. club", [GS_NEP_SYNTH] = "Nep. S-funk", [GS_NEP_DARK] = "Nep. dark", [GS_NEP_STOMP] = "Nep. stomp",
+    [GS_NERD] = "N.E.R.D.", [GS_NATIVE] = "Native Tong.", [GS_BOUNCE] = "NOLA bounce", [GS_CHOPPED] = "Chop & screw",
+    [GS_BELLFUNK] = "Electro bell", [GS_MIAMIBELL] = "Miami bell", [GS_DETBELL] = "Detroit bell", [GS_AFROBELL] = "Afro bell",
+    [GS_MODBOOGIE] = "Mod. boogie", [GS_BLAX] = "Blaxploit.", [GS_GATED] = "Gated 80s", [GS_MONTREAL] = "MTL bounce",
+    [GS_UKG] = "UKG 2-step", [GS_REGGAETON] = "Rgtn classic", [GS_REGGAETON2] = "Rgtn modern", [GS_DNB] = "Drum & bass",
+    [GS_JUKE] = "Ghetto/juke", [GS_APHEX] = "Aphex acid", [GS_BOC] = "BoC haze", [GS_AUTECHRE] = "Autechre",
+    [GS_WARP] = "Warp ambient", [GS_BALLROOM] = "Ballroom", [GS_TRIBAL] = "Guarachero", [GS_GHETTOTECH] = "Ghettotech",
+    [GS_FREESTYLE] = "Freestyle", [GS_DISCO] = "Disco",
+};
+const char *gen_style_short(int s)
+{
+    const char *n = STYLE_SHORT[s % GEN_NSTYLES];
+    return n ? n : STYLE[s % GEN_NSTYLES].name;
+}
 int gen_style_cat(int s) { return STYLE_META[s % GEN_NSTYLES].cat; }
 void gen_style_bpm(int s, int *lo, int *hi)
 {

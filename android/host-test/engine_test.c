@@ -519,6 +519,11 @@ static void test_new_controls(void)
         gen_style_bpm(m, &lo, &hi);
         CHECK(gen_style_cat(m) < GEN_NCATS && lo >= 40 && hi > lo && hi <= 240, "%s: family %d, %d to %d BPM", gen_style_name(m),
               gen_style_cat(m), lo, hi);
+        /* (round 41: a short name for small screens, 1 to 12 characters, no two alike) */
+        const size_t sl = strlen(gen_style_short(m));
+        CHECK(sl >= 1 && sl <= 12, "%s: short name '%s'", gen_style_name(m), gen_style_short(m));
+        for (k = 0; k < m; k++)
+            CHECK(strcmp(gen_style_short(m), gen_style_short(k)) != 0, "short name '%s' twice", gen_style_short(m));
     }
     printf("new controls: hat density, coupling, flam, ratchets, Cut-A-Dor modes, fills, voicings ok\n");
 }
