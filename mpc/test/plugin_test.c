@@ -68,7 +68,7 @@ int main(void)
     CHECK(e && e->magic == kEffectMagic && e->object && e->resvd2 == 0, "identity");
     if (!e)
         return 1;
-    CHECK(e->numParams == NPAR && NPAR == 64 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
+    CHECK(e->numParams == NPAR && NPAR == 81 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
     CHECK(e->processReplacing && e->setParameter && e->getParameter && e->process, "functions");
 
     char buf[64];
@@ -86,7 +86,7 @@ int main(void)
         CHECK(strlen(buf) <= 12, "param %d name '%s'", i, buf);
         memset(buf, 'x', sizeof buf);
         e->dispatcher(e, effGetParamDisplay, i, 0, buf, 0.0f);
-        CHECK(strlen(buf) >= 1 && strlen(buf) <= 9, "param %d text '%s'", i, buf);
+        CHECK(strlen(buf) >= 1 && strlen(buf) <= 12, "param %d text '%s'", i, buf);
     }
     e->dispatcher(e, effGetParamDisplay, P_CH_A, 0, buf, 0.0f);
     CHECK(!strcmp(buf, "4"), "Part A ch default %s", buf);
@@ -303,6 +303,53 @@ int main(void)
                 e->setParameter(e, P_KDENS, 64.0f / 127.0f);
                 e->setParameter(e, P_BAND, 0.75f);
                 e->processReplacing(e, NULL, out, 128);
+            }
+            /* 0.5.7: Genre, then a style in that genre's picker; the pickers follow Style however it moves; a part's
+             * instrument sets its channel and profile */
+            {
+                const int c = gen_style_cat(GS_ELECTRO);
+                CHECK(c == CAT_ELC && g_cat_n[c] >= 3 && g_cat_style[c][g_style_pos[GS_ELECTRO]] == GS_ELECTRO, "genre table");
+                const int st0 = par_get(s, P_STYLE);
+                e->setParameter(e, P_GENRE, (float)CAT_ELC / (float)(GEN_NCATS - 1));
+                CHECK(par_get(s, P_GENRE) == CAT_ELC && par_get(s, P_STYLE) == st0, "Genre alone changes no style");
+                const float v = (float)(g_style_pos[GS_ELECTRO] + 1) / (float)(g_steps[P_GSTYLE0 + c] - 1);
+                e->setParameter(e, P_GSTYLE0 + c, v);
+                int others = 0;
+                for (int g = 0; g < GEN_NCATS; g++)
+                    others += g != c && par_get(s, P_GSTYLE0 + g) != 0;
+                CHECK(par_get(s, P_STYLE) == GS_ELECTRO && par_get(s, P_GENRE) == c && !others,
+                      "picked in the ELC list: style %d genre %d, %d other pickers set", par_get(s, P_STYLE),
+                      par_get(s, P_GENRE), others);
+                e->dispatcher(e, effGetParamDisplay, P_GSTYLE0 + c, 0, buf, 0.0f);
+                CHECK(!strcmp(buf, "Electro"), "ELC picker text '%s'", buf);
+                e->dispatcher(e, effGetParamDisplay, P_GSTYLE0 + CAT_HIP, 0, buf, 0.0f);
+                CHECK(!strcmp(buf, "-"), "HIP picker text '%s'", buf);
+                e->processReplacing(e, NULL, out, 128);
+                CHECK(br_get(F_STYLE) == GS_ELECTRO, "the engine has Electro");
+                e->setParameter(e, P_STYLE, (float)GS_GFUNK / (float)(GEN_NSTYLES - 1));   /* a Q-Link on Style */
+                e->processReplacing(e, NULL, out, 128);
+                CHECK(par_get(s, P_GENRE) == gen_style_cat(GS_GFUNK) &&
+                          par_get(s, P_GSTYLE0 + gen_style_cat(GS_GFUNK)) == g_style_pos[GS_GFUNK] + 1 &&
+                          par_get(s, P_GSTYLE0 + c) == 0, "the pickers follow Style");
+                e->dispatcher(e, effSetProgram, 0, 4, NULL, 0.0f);          /* the "Electro" program */
+                CHECK(par_get(s, P_GENRE) == c && par_get(s, P_GSTYLE0 + c) == g_style_pos[GS_ELECTRO] + 1,
+                      "a program moves the pickers");
+                e->dispatcher(e, effSetProgram, 0, 0, NULL, 0.0f);
+                /* Bass on the Hades: channel 9, the Hades' profile; back to the MB-33 */
+                e->setParameter(e, P_INST0 + GP_BASS, 3.0f / (float)(NINST - 1));
+                e->processReplacing(e, NULL, out, 128);
+                e->dispatcher(e, effGetParamDisplay, P_INST0 + GP_BASS, 0, buf, 0.0f);
+                CHECK(par_get(s, P_CH_BASS) == 8 && br_get(F_PART(GP_BASS, PF_CHAN)) == 8 &&
+                          br_get(F_PART(GP_BASS, PF_DEV)) == DV_HADES && !strcmp(buf, "Hades"),
+                      "Bass on the Hades: ch %d, engine ch %d dev %d '%s'", par_get(s, P_CH_BASS),
+                      br_get(F_PART(GP_BASS, PF_CHAN)), br_get(F_PART(GP_BASS, PF_DEV)), buf);
+                e->setParameter(e, P_INST0 + GP_BASS, 2.0f / (float)(NINST - 1));
+                e->processReplacing(e, NULL, out, 128);
+                CHECK(par_get(s, P_CH_BASS) == 11 && br_get(F_PART(GP_BASS, PF_DEV)) == DV_MB33, "back on the MB-33");
+                void *gst = NULL;
+                e->dispatcher(e, effGetChunk, 0, 0, &gst, 0.0f);
+                CHECK(gst && strstr((const char *)gst, "\nplugin.Style ELC=") && strstr((const char *)gst, "\nplugin.Bass inst=2\n"),
+                      "pickers and instruments saved");
             }
             /* programs: names, a style each, and picking the same one again changes nothing */
             CHECK(e->dispatcher(e, effGetProgramNameIndexed, 2, 0, buf, 0.0f) == 1 && !strcmp(buf, "Boom Bap"), "program 2 '%s'", buf);
@@ -751,7 +798,7 @@ int main(void)
         CHECK(strstr(text, "GEN-1 Port Test") && strstr(text, "starts 7, stops 7") && strstr(text, "CV out: Ramp (n/a)"),
               "report contents:\n%s", text);
         CHECK(strstr(text, "Private") != NULL, "report says what it found of the Private port");
-        CHECK(strstr(text, "state: saved 8 times, restored 10 (1 not ours, 8 reached the engine)") &&
+        CHECK(strstr(text, "state: saved 9 times, restored 10 (1 not ours, 8 reached the engine)") &&
               strstr(text, "GEN-1 page: swing 10"), "report's state lines:\n%s", text);
         remove(path);
     }

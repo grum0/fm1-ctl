@@ -119,6 +119,8 @@ enum {
     P_DSET, P_SIM_CH, P_SIM1_NOTE, P_SIM2_NOTE,                                       /* 0.5.4 */
     P_GX, P_GY, P_CHAOS, P_KDENS, P_SDENS, P_PDENS, P_GHOSTS,                         /* 0.5.5 */
     P_ON0, P_ON_LAST = P_ON0 + GEN_NPARTS - 1,  /* 0.5.5: each part on / off (GEN-1's part order) */
+    P_GENRE, P_GSTYLE0, P_GSTYLE_LAST = P_GSTYLE0 + GEN_NCATS - 1,   /* 0.5.7: genre, then a style per genre */
+    P_INST0, P_INST_LAST = P_INST0 + GEN_NPARTS - 1,                /* 0.5.7: each part's instrument */
     NPAR
 };
 
@@ -132,7 +134,10 @@ static const char *const PAR_NAME[NPAR] = {
     "Panic", "Pads from",
     "Drum set", "Simmons ch", "Simmons 1", "Simmons 2",
     "Grids X", "Grids Y", "Chaos", "Kick dens", "Snare dens", "Perc dens", "Ghosts",
-    "Drums on", "Chords on", "Arp on", "Bass on", "Lead on", "Kick on", "Marble on"
+    "Drums on", "Chords on", "Arp on", "Bass on", "Lead on", "Kick on", "Marble on",
+    "Genre", "Style HIP", "Style FNK", "Style RNB", "Style ELC", "Style BRK", "Style HSE", "Style BAS", "Style IDM",
+    "Style WLD",
+    "Drums inst", "Chords inst", "Arp inst", "Bass inst", "Lead inst", "Kick inst", "Marble inst"
 };
 static const int PAR_STEPS[NPAR] = { 3, 2, 16, 16, 16, 16, 5, 1, 2, 41, 2, 3, 8, 3, 4, 2, 2, GEN_NSTYLES, 12, 2, 10000, 5,
                                      /* 0.4.0: from the engine's ranges at load (g_steps) */ };
@@ -260,6 +265,28 @@ static int best_band(unsigned mask)
  * parts on A09-A15 (Band's order). */
 enum { PAD_HOLD, PAD_DROP, PAD_PANIC, PAD_MUTATE, PAD_SEED, PAD_PREV, PAD_NEXT, PAD_SOLO, PAD_PART0, PAD_COUNT = PAD_PART0 + 7 };
 static const uint8_t PAD_PARTS[7] = { GP_DRUMS, GP_BASS, GP_CHORD, GP_LEAD, GP_ARP, GP_KICK, GP_RAND };
+/* 0.5.7: the genres as the page shows them (12 characters at most; the app's names are longer) */
+static const char *const GENRE_TXT[GEN_NCATS] = {
+    "Hip-hop", "Funk", "R&B / pop", "Electro", "Breaks", "House/techno", "UK bass", "IDM", "World",
+};
+/* 0.5.7: the app's instruments (Store.kt INSTRUMENTS, same order and keys; test/check_instruments.py compares them):
+ * a short name for the page, the profile (PF_DEV) and the default channel. New ones go at the end. */
+static const struct { const char *key, *name; uint8_t dev, chan; } INST[] = {
+    { "tanzbar", "Tanzbaer", DV_TANZBAR, 4 },
+    { "mbase", "MBase 11", DV_MBASE, 8 },
+    { "mb33", "MB-33", DV_MB33, 12 },
+    { "hades", "Hades", DV_HADES, 9 },
+    { "monologue", "Monologue", DV_MONOLOGUE, 3 },
+    { "jv1010", "JV-1010", DV_JV1010, 13 },
+    { "jv1010b", "JV-1010 pt 2", DV_JV1010, 7 },
+    { "volca", "Volca FM", DV_VOLCAFM, 2 },
+    { "other", "Other", DV_GENERIC, 16 },
+    { "st224", "ST-224", DV_ST224, 1 },
+};
+#define NINST ((int)(sizeof INST / sizeof *INST))
+static const uint8_t INST_DEFAULT[GEN_NPARTS] = { 0, 5, 7, 2, 4, 1, 6 };   /* (Store.kt DEFAULT_TARGET) */
+/* 0.5.7: each genre's styles in the app's order (the style enum's), filled once at load */
+static uint8_t g_cat_n[GEN_NCATS], g_cat_style[GEN_NCATS][GEN_NSTYLES], g_style_pos[GEN_NSTYLES];
 static const char *const BLIP_TXT[3] = { "Off", "Low", "High" };
 static const char *const ROUTE_TXT[2] = { "1 port", "4 ports" };
 static const char *const PARTS_TXT[5] = { "All", "A", "B", "C", "D" };
@@ -335,6 +362,7 @@ typedef struct {
     int pad_style;              /* 0.5.6: style steps asked by the Prev / Next style pads (taken by the next block) */
     int mute_sent, solo_sent;   /* 0.5.6, audio thread: the mutes / solos last sent (-1: none) */
     uint32_t rng;               /* 0.5.6, audio thread: New seed's numbers (xorshift: rand() may lock) */
+    int genre_style;            /* 0.5.7: the style the genre pickers last followed (-1: follow again) */
     int wait_vals[F_COUNT];     /* 0.4.3, audio thread: a set given to the engine that waits for its bar line */
     int waiting;
     uint8_t route[16];          /* 0.4.2, audio thread: each channel's port with Routing = 4 ports */
@@ -372,6 +400,16 @@ static void set_on_mask(Inst *s, unsigned m)
 {
     for (int p = 0; p < GEN_NPARTS; p++)
         par_set(s, P_ON0 + p, (int)(m >> p & 1u));
+}
+/* 0.5.7: Genre and the per-genre pickers follow a style: its genre, its place in that genre's list (1..), and "-" (0)
+ * in the other genres' pickers, so picking any style there is always a change the host sends */
+static void genre_follow(Inst *s, int style)
+{
+    style = style < 0 ? 0 : style % GEN_NSTYLES;
+    const int c = gen_style_cat(style) % GEN_NCATS;
+    par_set(s, P_GENRE, c);
+    for (int g = 0; g < GEN_NCATS; g++)
+        par_set(s, P_GSTYLE0 + g, g == c ? g_style_pos[style] + 1 : 0);
 }
 static int32_t st_get(const Inst *s, int i) { return __atomic_load_n(&s->st[i], __ATOMIC_RELAXED); }
 static void st_set(Inst *s, int i, int32_t v) { __atomic_store_n(&s->st[i], v, __ATOMIC_RELAXED); }
@@ -777,6 +815,16 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
                 br_set(F_PART_MUTE, s->mute_sent = mu, block_ns);
             if (so != s->solo_sent)
                 br_set(F_PART_SOLO, s->solo_sent = so, block_ns);
+            /* 0.5.7: the genre pickers follow Style however it moved (pads, programs, presets, a restore) */
+            if (par_get(s, P_STYLE) != __atomic_load_n(&s->genre_style, __ATOMIC_RELAXED)) {
+                genre_follow(s, par_get(s, P_STYLE));
+                __atomic_store_n(&s->genre_style, par_get(s, P_STYLE), __ATOMIC_RELAXED);
+            }
+            for (int p = 0; p < GEN_NPARTS; p++) {   /* (0.5.7: each part's instrument: its profile) */
+                const int k = par_get(s, P_INST0 + p) % NINST;
+                if (k != s->applied[P_INST0 + p])
+                    br_set(F_PART(p, PF_DEV), INST[s->applied[P_INST0 + p] = k].dev, block_ns);
+            }
             int parts_moved = 0;                    /* (0.5.5: the parts' own switches; Band sets them, set_parameter) */
             for (int p = 0; p < GEN_NPARTS; p++) {
                 const int k = par_get(s, P_ON0 + p) ? 1 : 0;
@@ -1309,6 +1357,18 @@ static void set_parameter(AEffect *e, int32_t i, float v)
     k = k < 0 ? 0 : k >= n ? n - 1 : k;
     if (i == P_BAND && k != par_get(s, P_BAND))
         set_on_mask(s, BAND_PARTS[k % 5]);     /* (0.5.5: Band is a shortcut: it sets the seven parts' switches) */
+    if (i >= P_GSTYLE0 && i <= P_GSTYLE_LAST && k != par_get(s, i)) {
+        if (k > 0 && k <= g_cat_n[i - P_GSTYLE0]) { /* (0.5.7: a style picked in a genre's list sets Style) */
+            const int st = g_cat_style[i - P_GSTYLE0][k - 1];
+            par_set(s, P_STYLE, st);
+            genre_follow(s, st);
+        }
+        return;
+    }
+    if (i == P_STYLE && k != par_get(s, P_STYLE))
+        genre_follow(s, k);
+    if (i >= P_INST0 && i <= P_INST_LAST && k != par_get(s, i))
+        par_set(s, P_CH_DRUMS + (i - P_INST0), INST[k % NINST].chan - 1);   /* (0.5.7: its channel, as the app) */
     par_set(s, i, k);
 }
 
@@ -1324,6 +1384,12 @@ static void param_text(Inst *s, int i, char *dst)
 {
     char b[STR_MAX + 1];
     int k = par_get(s, i);
+    if (i >= P_GSTYLE0 && i <= P_GSTYLE_LAST) {  /* (0.5.7: a genre's styles by short name; 0 "-") */
+        const int c = i - P_GSTYLE0;
+        snprintf(b, sizeof b, "%s", k > 0 && k <= g_cat_n[c] ? gen_style_short(g_cat_style[c][k - 1]) : "-");
+        copy_str(dst, b);
+        return;
+    }
     switch (i) {
     case P_BLIP: snprintf(b, sizeof b, "%s", BLIP_TXT[k % 3]); break;
     case P_ROUTING: snprintf(b, sizeof b, "%s", ROUTE_TXT[k & 1]); break;
@@ -1337,6 +1403,11 @@ static void param_text(Inst *s, int i, char *dst)
     case P_REPORT: snprintf(b, sizeof b, "%s", k ? "On" : "Off"); break;
     case P_SOURCE: snprintf(b, sizeof b, "%s", SOURCE_TXT[k & 1]); break;
     case P_STYLE: snprintf(b, sizeof b, "%s", gen_style_short(k)); break;   /* (0.5.2: 12 characters at most) */
+    case P_GENRE: snprintf(b, sizeof b, "%s", GENRE_TXT[k % GEN_NCATS]); break;
+    case P_INST0: case P_INST0 + 1: case P_INST0 + 2: case P_INST0 + 3: case P_INST0 + 4: case P_INST0 + 5:
+    case P_INST_LAST:
+        snprintf(b, sizeof b, "%s", INST[k % NINST].name);
+        break;
     case P_KEY: snprintf(b, sizeof b, "%s", KEY_TXT[k % 12]); break;
     case P_SCALE: snprintf(b, sizeof b, "%s", SCALE_TXT[k & 1]); break;
     case P_SEED: snprintf(b, sizeof b, "%d", k); break;
@@ -1493,6 +1564,7 @@ static void set_chunk(Inst *s, const char *data, intptr_t size)
                 s->pend_vals[id] = v;
         }
     }
+    __atomic_store_n(&s->genre_style, -1, __ATOMIC_RELAXED);   /* (0.5.7: the pickers follow the restored Style) */
     if (!saw_on)                    /* (0.5.5: a state from before the parts' own parameters: its parts, exactly) */
         for (int p = 0; p < GEN_NPARTS; p++)
             par_set(s, P_ON0 + p, s->pend_vals[F_PART(p, PF_ON)] == 1);
@@ -1518,10 +1590,16 @@ static void set_program(Inst *s, int idx)
          * thread neither loads the preset nor sends the page's changes until it is done. */
         __atomic_store_n(&s->prog_req, -1, __ATOMIC_RELEASE);
         const ps_slot *ps = &s->presets->slot[idx - NPROG];
-        unsigned on = 0, on_has = 0;
+        unsigned on = 0, on_has = 0, dev_has = 0;
+        int dev[GEN_NPARTS] = { 0 };
         for (int k = 0; k < ps->n; k++) {
             const int id = ps->id[k];
             int par, pk;
+            for (int p = 0; p < GEN_NPARTS; p++)
+                if (id == F_PART(p, PF_DEV)) {
+                    dev_has |= 1u << p;
+                    dev[p] = ps->val[k];
+                }
             for (int p = 0; p < GEN_NPARTS; p++)
                 if (id == F_PART(p, PF_ON)) {
                     on_has |= 1u << p;
@@ -1535,12 +1613,24 @@ static void set_program(Inst *s, int idx)
             set_on_mask(s, mask);
             par_set(s, P_BAND, best_band(mask));
         }
+        for (int p = 0; p < GEN_NPARTS; p++) {   /* (0.5.7: a slot's device as the instrument with it, on its channel) */
+            if (!(dev_has >> p & 1u))
+                continue;
+            int best = -1;
+            for (int i = 0; i < NINST; i++)
+                if (INST[i].dev == dev[p] && (best < 0 || INST[i].chan == par_get(s, P_CH_DRUMS + p) + 1))
+                    best = i;
+            if (best >= 0)
+                par_set(s, P_INST0 + p, best);
+        }
+        genre_follow(s, par_get(s, P_STYLE));
         __atomic_store_n(&s->prog_req, idx, __ATOMIC_RELEASE);
         return;
     }
     for (int st = 0; st < GEN_NSTYLES; st++)
         if (!strcmp(gen_style_short(st), PROGRAMS[idx])) {
             par_set(s, P_STYLE, st);
+            genre_follow(s, st);
             break;
         }
 }
@@ -1699,6 +1789,16 @@ __attribute__((visibility("default"))) AEffect *VSTPluginMain(audioMasterCallbac
         for (int i = 0; i < NPAR; i++)
             g_steps[i] = PAR_STEPS[i] > 0 ? PAR_STEPS[i] : 2;
         g_steps[P_PAD_BASE] = 128;              /* (0.5.3: a note) */
+        for (int st = 0; st < GEN_NSTYLES; st++) {   /* (0.5.7: each genre's styles, in the app's order) */
+            const int c = gen_style_cat(st) % GEN_NCATS;
+            g_style_pos[st] = g_cat_n[c];
+            g_cat_style[c][g_cat_n[c]++] = (uint8_t)st;
+        }
+        g_steps[P_GENRE] = GEN_NCATS;
+        for (int c = 0; c < GEN_NCATS; c++)
+            g_steps[P_GSTYLE0 + c] = g_cat_n[c] + 1;
+        for (int p = 0; p < GEN_NPARTS; p++)
+            g_steps[P_INST0 + p] = NINST;
         for (int i = 0; i < NEMAP; i++) {
             int lo, hi;
             br_range(EMAP[i].id, &lo, &hi);
@@ -1718,6 +1818,9 @@ __attribute__((visibility("default"))) AEffect *VSTPluginMain(audioMasterCallbac
     for (unsigned i = 0; i < sizeof RIG_CHAN / sizeof *RIG_CHAN; i++)
         s->par[RIG_CHAN[i].par] = RIG_CHAN[i].chan - 1;
     s->mute_sent = s->solo_sent = -1;
+    for (int p = 0; p < GEN_NPARTS; p++)        /* (0.5.7: the app's pairing; the channels already match it) */
+        s->par[P_INST0 + p] = INST_DEFAULT[p];
+    s->genre_style = -1;
     {
         struct timespec t;
         clock_gettime(CLOCK_MONOTONIC, &t);
@@ -1738,6 +1841,7 @@ __attribute__((visibility("default"))) AEffect *VSTPluginMain(audioMasterCallbac
     s->par[P_KEY] = g_def[F_ROOT];
     s->par[P_SCALE] = g_def[F_MINOR] ? 0 : 1;
     s->par[P_SEED] = g_def[F_SEED] % 10000;
+    genre_follow(s, s->par[P_STYLE]);       /* (0.5.7) */
     if (!g_pdef_ok) {
         g_pdef_ok = 1;
         memcpy(g_pdef, s->par, sizeof g_pdef);

@@ -5,6 +5,7 @@
 set -e
 cd "$(dirname "$0")"
 mkdir -p build
+python3 check_instruments.py   # (0.5.7: the plugin's instruments as the app's)
 CC=${CC:-cc}
 FLAGS="-std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined"
 $CC $FLAGS -o build/xport_test xport_test.c ../xport.c ../testpat.c

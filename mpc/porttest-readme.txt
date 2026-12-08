@@ -211,6 +211,13 @@ Plugin page
   Kick dens, Snare dens, Perc dens   (0.5.5) the app's per-group density offsets, -64..+63
   Ghosts     (0.5.5) soft snares in the gaps, 0..127
   Drums on .. Marble on   (0.5.5) each part on or off; a project saved before 0.5.5 keeps its parts
+  Genre, Style HIP .. Style WLD   (0.5.7) the style by genre, as the app's picker: Genre shows a
+             genre, its "Style ..." picker lists that genre's styles ("-" in the others). Picking one
+             sets Style; Style, a program, a preset or the style pads move the pickers too
+  Drums inst .. Marble inst   (0.5.7) the instrument each part plays, from the app's list (Tanzbaer,
+             MBase 11, MB-33, Hades, Monologue, JV-1010, JV-1010 pt 2, Volca FM, Other, ST-224): it
+             sets the part's channel to that instrument's and GEN-1 writes for it (range, accents,
+             slides), as in the app. Change the channel afterwards if yours differs
   Pads from  (0.5.3) the note of pad A01 on the plugin's track, C0 (24) by default; the 15 notes
              from it are the pads in "Pads". Any channel; other notes are ignored. The report's
              "pads:" line shows the last note the plugin heard.
@@ -241,7 +248,8 @@ preset list; 0.5.3 pads A01-A03 (Hold fill, Drop, Panic) and "Pads from", CV Wat
 (it restarted the MPC while playing) and no Ramp, read-me fixes (Merge, T8, G8, G11); 0.5.4 the Simmons: Drum set, Simmons ch, Simmons 1 and 2; only the playing copy writes the report;
 0.5.5 Drum set starts on All, Grids X / Y / Chaos, the three group densities, Ghosts, each part on / off
 (Band sets them), for the coming touchscreen page; 0.5.6 the rest of bank A: Mutate, New seed, style
-down / up, Solo, a part muted or soloed per pad.
+down / up, Solo, a part muted or soloed per pad; 0.5.7 Genre and a style picker per genre, an
+instrument per part.
 
 Remove
 ------
