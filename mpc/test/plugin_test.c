@@ -68,7 +68,7 @@ int main(void)
     CHECK(e && e->magic == kEffectMagic && e->object && e->resvd2 == 0, "identity");
     if (!e)
         return 1;
-    CHECK(e->numParams == NPAR && NPAR == 46 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
+    CHECK(e->numParams == NPAR && NPAR == 50 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
     CHECK(e->processReplacing && e->setParameter && e->getParameter && e->process, "functions");
 
     char buf[64];
@@ -481,6 +481,48 @@ int main(void)
                     CHECK(e->dispatcher(e, effProcessEvents, 0, 0, NULL, 0.0f) == 1, "no events");
                     e->setParameter(e, P_PAD_BASE, 24.0f / 127.0f);
                 }
+            }
+            /* 0.5.4: the Simmons lanes: off with Drum set = Kit; with All, Electro's zaps on channel 10, notes 0 and 1
+             * (a CV track's pads A01, A02), on the drums' port with Routing = 4 ports; with Simmons, no kit notes */
+            {
+                CHECK(par_get(s, P_DSET) == DS_KIT && par_get(s, P_SIM_CH) == 10 && par_get(s, P_SIM1_NOTE) == 0 &&
+                          par_get(s, P_SIM2_NOTE) == 1 && br_get(F_SIM_CHAN) == 10 && br_get(F_LANE0 + L_SIM1) == 0,
+                      "Simmons defaults: set %d ch %d notes %d %d, engine ch %d", par_get(s, P_DSET),
+                      par_get(s, P_SIM_CH), par_get(s, P_SIM1_NOTE), par_get(s, P_SIM2_NOTE), br_get(F_SIM_CHAN));
+                e->dispatcher(e, effGetParamDisplay, P_SIM_CH, 0, buf, 0.0f);
+                CHECK(!strcmp(buf, "10"), "Simmons ch text '%s'", buf);
+                e->dispatcher(e, effGetParamDisplay, P_DSET, 0, buf, 0.0f);
+                CHECK(!strcmp(buf, "Kit"), "Drum set text '%s'", buf);
+                e->setParameter(e, P_STYLE, (float)GS_ELECTRO / (float)(GEN_NSTYLES - 1));
+                int sim[3] = { 0, 0, 0 }, kit[3] = { 0, 0, 0 }, badport[3] = { 0, 0, 0 }, badnote[3] = { 0, 0, 0 };
+                for (int phase = 0; phase < 3; phase++) {
+                    e->setParameter(e, P_DSET, phase == 0 ? 0.25f : phase == 1 ? 0.0f : 0.5f);   /* Kit, All, Simmons */
+                    for (int b = 0; b < 5600; b++) {
+                        ti.ppqPos = pos;
+                        e->processReplacing(e, NULL, out, 128);
+                        pos += 128 * ppf;
+                        if (b < 1400)
+                            continue;                       /* (a bar or two for the change to come in) */
+                        for (int i = 0; i < s->last_n; i++) {
+                            const tp_ev *v = &s->ev[i];
+                            if ((v->st & 0xF0) != 0x90 || !v->vel)
+                                continue;
+                            if ((v->st & 15) == 9) {
+                                sim[phase]++;
+                                badport[phase] += v->port != 1;
+                                badnote[phase] += v->note > 1;
+                            } else if ((v->st & 15) == 3) {
+                                kit[phase]++;
+                            }
+                        }
+                    }
+                }
+                CHECK(!sim[0] && kit[0] > 50, "Kit: Simmons %d, kit %d", sim[0], kit[0]);
+                CHECK(sim[1] >= 3 && kit[1] > 50 && !badport[1] && !badnote[1],
+                      "All: Simmons %d (port wrong %d, note wrong %d), kit %d", sim[1], badport[1], badnote[1], kit[1]);
+                CHECK(sim[2] >= 3 && !kit[2] && !badport[2] && !badnote[2], "Simmons only: Simmons %d, kit %d", sim[2],
+                      kit[2]);
+                e->setParameter(e, P_DSET, 0.25f);
             }
             ti.flags = kVstPpqPosValid | kVstTempoValid; /* stop */
             e->processReplacing(e, NULL, out, 128);

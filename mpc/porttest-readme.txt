@@ -117,6 +117,13 @@ G15. App presets (0.5.0, needs app 0.7.5): in the app, Rig > Preset slots, save 
      app with that slot (style, seed, parts, densities...). Save the project, load it again: same
      sound, and the preset list shows the slot's name.
 
+G16. Simmons (0.5.4): add a CV track for the SDS-200's trigger outs, MIDI input "GEN-1 Test All"
+     (with Routing = 4 ports: "GEN-1 Test A"), channel 10, Monitor Merge. On the plugin page set
+     Drum set = All and Style = Electro: a zap (pad A01) on the "and" of beat 4 in bars 1 to 3, and a
+     laser answer in bar 4. Drum set = Simmons plays it alone (the Tanzbaer rests). The second lane
+     (pad A02) plays in "Gated 80s" and "Freestyle". If the CV track's pads aren't notes 0 and 1,
+     set Simmons 1 and Simmons 2 to its notes; another channel: Simmons ch.
+
 Timing (10.2, after parts T and G)
 -----------------------------------
 Source = Test, Pattern = 16ths, Parts = All, Delay 0. On the Tanzbaer track (input ch 4), record
@@ -178,6 +185,12 @@ Plugin page
              Marble 7 (the app's rig); set them if you move an instrument
   Panic      On: the app's panic (all notes off, all sound off, controllers reset except the
              Tanzbaer's and the ST-224's, pitch bend centred, on every channel). Not saved.
+  Drum set   (0.5.4) which drum lanes play: All, Kit (the default: the Tanzbaer's lanes, no
+             Simmons), Simmons (the Simmons alone), Kick, No kick
+  Simmons ch (0.5.4) the Simmons lanes' channel: Drums (the drums' channel) or 1..16, 10 by default.
+             With Routing = 4 ports it goes to port A with the drums.
+  Simmons 1, Simmons 2   (0.5.4) the notes of the zap lane and the second Simmons lane: 0 and 1 by
+             default (pads A01 and A02 of a CV track)
   Pads from  (0.5.3) the note of pad A01 on the plugin's track, C0 (24) by default: that note holds
              the fill, the next one drops the drums, the third is Panic. Any channel; other notes
              are ignored. The report's "pads:" line shows the last note the plugin heard.
@@ -205,7 +218,7 @@ Off at a stop; 0.4.3 saving right after a load while playing; 0.4.4 this read-me
 0.5.0 the app's presets in the preset list; 0.5.1 presets reviewed (new files in any new copy, the
 page shows a picked preset at once, same names numbered); 0.5.2 short style names on the page and in the
 preset list; 0.5.3 pads A01-A03 (Hold fill, Drop, Panic) and "Pads from", CV Watch only while stopped
-(it restarted the MPC while playing) and no Ramp, read-me fixes (Merge, T8, G8, G11).
+(it restarted the MPC while playing) and no Ramp, read-me fixes (Merge, T8, G8, G11); 0.5.4 the Simmons: Drum set, Simmons ch, Simmons 1 and 2.
 
 Remove
 ------

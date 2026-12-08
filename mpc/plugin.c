@@ -116,6 +116,7 @@ enum {
     P_CH_DRUMS, P_CH_CHORDS, P_CH_ARP, P_CH_BASS, P_CH_LEAD, P_CH_KICK, P_CH_MARBLE,  /* 0.4.1: GEN-1's channels */
     P_PANIC,                                                                          /* 0.4.2 */
     P_PAD_BASE,                                                                       /* 0.5.3 */
+    P_DSET, P_SIM_CH, P_SIM1_NOTE, P_SIM2_NOTE,                                       /* 0.5.4 */
     NPAR
 };
 
@@ -126,7 +127,8 @@ static const char *const PAR_NAME[NPAR] = {
     "Swing", "Feel", "Mutate", "Drum mode", "Drums dens", "Bass dens", "Chord dens", "Lead dens",
     "Fill every", "Space", "Changes", "Hold fill", "Drop", "Macro to", "Macro",
     "Drums ch", "Chords ch", "Arp ch", "Bass ch", "Lead ch", "Kick ch", "Marble ch",
-    "Panic", "Pads from"
+    "Panic", "Pads from",
+    "Drum set", "Simmons ch", "Simmons 1", "Simmons 2"
 };
 static const int PAR_STEPS[NPAR] = { 3, 2, 16, 16, 16, 16, 5, 1, 2, 41, 2, 3, 8, 3, 4, 2, 2, GEN_NSTYLES, 12, 2, 10000, 5,
                                      /* 0.4.0: from the engine's ranges at load (g_steps) */ };
@@ -146,6 +148,11 @@ static const EngMap EMAP[] = {
     { P_CH_ARP, F_PART(GP_ARP, PF_CHAN) }, { P_CH_BASS, F_PART(GP_BASS, PF_CHAN) },
     { P_CH_LEAD, F_PART(GP_LEAD, PF_CHAN) }, { P_CH_KICK, F_PART(GP_KICK, PF_CHAN) },
     { P_CH_MARBLE, F_PART(GP_RAND, PF_CHAN) },
+    /* 0.5.4: the Simmons SDS-200 (MPC trigger outs): which drum lanes play, the Simmons lanes' channel (0: the
+     * drums') and notes. The plugin's own defaults (SIM_DEF) put it on a channel of its own, on the notes a CV
+     * track's pads A01 and A02 take. */
+    { P_DSET, F_DSET }, { P_SIM_CH, F_SIM_CHAN },
+    { P_SIM1_NOTE, F_LANE0 + L_SIM1 }, { P_SIM2_NOTE, F_LANE0 + L_SIM2 },
 };
 /* Grumo's rig as the app has it (Store.kt: INSTRUMENTS, DEFAULT_TARGET): Tanzbaer Lite 4, JV-1010 13, Volca FM 2,
  * MB-33 12, Monologue 3, MBase 11 8, JV-1010 part 2 7 (1-based here). */
@@ -165,6 +172,7 @@ static char g_by_par[F_COUNT];  /* settings a plugin parameter sets (a restore l
 static const char *const FILL_TXT[7] = { "Phrase", "Never", "1 bar", "2 bars", "4 bars", "8 bars", "16 bars" };
 static const char *const QUANT_TXT[3] = { "Now", "Next bar", "4 bars" };
 static const char *const MTGT_TXT[3] = { "Velocity", "Gate", "Filter" };
+static const char *const DSET_TXT[GEN_NDSET] = { "All", "Kit", "Simmons", "Kick", "No kick" };   /* 0.5.4 */
 /* 0.5.0: the plugin parameter that sets a GEN-1 setting, and the step that gives `val` (0 if none; the parts' On
  * go through Band, see best_band). The Seed parameter holds 0..9999 of the engine's 0..65535. */
 static int par_for(int id, int val, int *par, int *k)
@@ -369,6 +377,9 @@ static int route_now(Inst *s)
         for (int p = 0; p < GEN_NPARTS; p++)
             if ((int)(on >> p & 1u) == pass)
                 map[par_get(s, P_CH_DRUMS + p) & 15] = PART_PORT[p];
+    const int sc = par_get(s, P_SIM_CH);        /* (0.5.4: the Simmons on a channel of its own: the drums' port) */
+    if (sc > 0 && (on & 1u) && !map[(sc - 1) & 15])
+        map[(sc - 1) & 15] = PART_PORT[GP_DRUMS];
     memcpy(s->route, map, sizeof map);
     br_route(map);
     return -1;
@@ -1257,7 +1268,16 @@ static void param_text(Inst *s, int i, char *dst)
     case P_FILL: snprintf(b, sizeof b, "%s", FILL_TXT[k % 7]); break;
     case P_QUANT: snprintf(b, sizeof b, "%s", QUANT_TXT[k % 3]); break;
     case P_HOLD: case P_DROP: case P_PANIC: snprintf(b, sizeof b, "%s", k ? "On" : "Off"); break;
-    case P_PAD_BASE: snprintf(b, sizeof b, "%s%d %d", KEY_TXT[k % 12], k / 12 - 2, k); break;   /* (the MPC's names: C-2 = 0) */
+    case P_PAD_BASE: case P_SIM1_NOTE: case P_SIM2_NOTE:   /* (the MPC's note names: C-2 = 0) */
+        snprintf(b, sizeof b, "%s%d %d", KEY_TXT[(k & 127) % 12], (k & 127) / 12 - 2, k & 127);
+        break;
+    case P_DSET: snprintf(b, sizeof b, "%s", DSET_TXT[k % GEN_NDSET]); break;
+    case P_SIM_CH:
+        if (k == 0)
+            snprintf(b, sizeof b, "Drums");
+        else
+            snprintf(b, sizeof b, "%d", k);
+        break;
     case P_MACRO_TO: snprintf(b, sizeof b, "%s", MTGT_TXT[k % 3]); break;
     case P_MACRO: snprintf(b, sizeof b, "%+d", g_lo[P_MACRO] + k); break;
     case P_MUTATE: case P_DDENS: case P_BDENS: case P_CDENS: case P_LDENS: case P_SPACE:
@@ -1591,6 +1611,9 @@ __attribute__((visibility("default"))) AEffect *VSTPluginMain(audioMasterCallbac
     for (unsigned i = 0; i < sizeof RIG_CHAN / sizeof *RIG_CHAN; i++)
         s->par[RIG_CHAN[i].par] = RIG_CHAN[i].chan - 1;
     s->par[P_PAD_BASE] = 24;    /* (0.5.3: C0, where a plugin track's pads start on the MPC by default: pad A1) */
+    s->par[P_SIM_CH] = 10;      /* (0.5.4: a channel nothing in the rig uses; notes 0 and 1: a CV track's A01, A02) */
+    s->par[P_SIM1_NOTE] = 0;
+    s->par[P_SIM2_NOTE] = 1;
     for (int i = 0; i < NPAR; i++)
         s->applied[i] = -1;
     s->par[P_STYLE] = g_def[F_STYLE];       /* (cached: reading a default touches the engine, which may be playing) */
