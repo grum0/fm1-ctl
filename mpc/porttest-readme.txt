@@ -159,11 +159,15 @@ notes); the timing numbers; and the file "GEN-1 report.txt" from the plugin's fo
 Touchscreen pages (0.5.9, first version: please test)
 -----------------------------------------------------
 The plugin now brings its own pages (the "Plugin Skins" folder in its folder). On the plugin's screen the
-function keys show PLAY, STYLE and PARTS instead of the plain list of parameters.
+function keys show PLAY, STYLE, PARTS, DRUMS and SETUP instead of the plain list of parameters.
   PLAY   Source and Scale buttons, Key and Seed knobs; Swing, Feel, Mutate, Fill every, Space knobs;
          Changes buttons; the four densities as coloured bars; HOLD FILL, DROP, PANIC; Macro and Macro to
   STYLE  a genre's button, then that genre's styles as tiles (genre first, then style)
   PARTS  each part on / off (LED buttons in the part's colour), its instrument and channel knobs; Band
+  DRUMS  (0.6.0) drum mode tiles; Grids X, Y, Chaos and Ghosts knobs; the drums' density and the kick /
+         snare / percussion offsets as bars; Drum set; the Simmons' channel and notes; Fill every
+  SETUP  (0.6.0) Routing, Timing, Delay, Blip; Status; Source, Report, CV out; the test pattern, its
+         parts and channels; Pads from
 Knobs and bars: drag up and down, or double-tap for the big knob. The Q-Links follow the page.
  S1. Load the plugin: PLAY, STYLE and PARTS appear on the function keys. An empty page (no tabs at all) means
      the MPC couldn't read the skin: tell me, and delete "Plugin Skins" from the plugin folder meanwhile.
@@ -174,6 +178,7 @@ Knobs and bars: drag up and down, or double-tap for the big knob. The Q-Links fo
  S4. PARTS: turn parts off and on; tap a Band button: the LEDs follow. Turn an instrument knob: the channel
      knob under it jumps to that instrument's channel.
  S5. Save, reload the project: the pages show the saved settings.
+ S6. DRUMS and SETUP (0.6.0): each control does what its name says (the same parameters as the list).
 Send photos of anything that looks wrong; the pages were drawn without an MPC to look at.
 
 Pads (bank A of the plugin's own track, from "Pads from" up)
@@ -281,7 +286,8 @@ preset list; 0.5.3 pads A01-A03 (Hold fill, Drop, Panic) and "Pads from", CV Wat
 (Band sets them), for the coming touchscreen page; 0.5.6 the rest of bank A: Mutate, New seed, style
 down / up, Solo, a part muted or soloed per pad; 0.5.7 Genre and a style picker per genre, an
 instrument per part; 0.5.8 the Sounds page: the Tanzbaer's offsets, each instrument's controls.
-0.5.9 the first touchscreen pages (PLAY, STYLE, PARTS); the page follows what the plugin changes itself.
+0.5.9 the first touchscreen pages (PLAY, STYLE, PARTS); the page follows what the plugin changes itself;
+0.6.0 DRUMS and SETUP pages, a check of the skin's bindings in the tests.
 
 Remove
 ------

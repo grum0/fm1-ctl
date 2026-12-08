@@ -130,15 +130,15 @@ def library():
                                   ("handleName", "Data")]), bounds(0, 104, KW, 26)),
     ], EDIT)
     lib = [("knob slot", knob)]
-    for nm, col in (("top", TOP), ("drums", DRUMS), ("bass", BASS), ("chords", CHORDS), ("lead", LEAD), ("arp", ARP),
-                    ("marble", MARBLE)):
+    for nm, col, bi in (("top", TOP, False), ("drums", DRUMS, False), ("bass", BASS, False), ("chords", CHORDS, False),
+                        ("lead", LEAD, False), ("arp", ARP, False), ("marble", MARBLE, False), ("drums bi", DRUMS, True)):
         bar = component([
             entry("focus", "Focus", FOCUS, O([("version", 1), ("acceptsHWFocus", "No"), ("showWhenDataModelInvalid", "Show"),
                                               ("whenVisible", "WhenFocussed"), ("boundsType", "Absolute"),
                                               ("bounds", "0 0 %d 230" % SW)])),
             entry("bar", "Slider", O([("version", 2), ("sliderType", "ColourBar"), ("direction", "Vertical"),
                                       ("backgroundColour", argb(EDGE)), ("outlineColour", argb(PANEL_TOP)),
-                                      ("valueColour", argb(col)), ("isBipolar", False), ("handleName", "Data")]),
+                                      ("valueColour", argb(col)), ("isBipolar", bi), ("handleName", "Data")]),
                   bounds((SW - 26) // 2, 6, 26, 160)),
             entry("value", "Label", O([("version", 1), ("textStyle", text_style(20, CAP, style="Regular")), ("type", "Value"),
                                        ("handleName", "Data")]), bounds(0, 168, SW, 28)),
@@ -180,6 +180,15 @@ class Page:
         self.kids.append(entry(key, "knob slot", O([("version", 1), ("handleName", "Data")]), bounds(x, y, KW, KH, "Yes", True),
                                [("Data", "Parameter %d" % i)]))
         self.prev_ops.append(("knob", (x, y, i)))
+
+    def readout(self, x, y, w, h, key, size=24):
+        """A parameter's live text (the plugin's own display string), e.g. Status."""
+        i = self.sk.idx(key)
+        self.d.rounded_rectangle((x, y, x + w, y + h), 6, fill=(0x10, 0x14, 0x12), outline=EDGE, width=2)
+        self.kids.append(entry(key, "Label", O([("version", 1), ("textStyle", text_style(size, (0xA6, 0xF5, 0xBF), style="Regular",
+                                                                                         case="Original")),
+                                               ("type", "Value"), ("handleName", "Parameter %d" % i)]), bounds(x, y, w, h)))
+        self.prev_ops.append(("readout", (x, y, w, h, i, size)))
 
     def bar(self, x, y, key, colour="top"):
         i = self.sk.idx(key)
@@ -243,13 +252,23 @@ class Page:
                 d.text((cx, y + 117), self.sk.params[i]["name"].upper(), font=font(17, False), fill=LABEL, anchor="mm")
             elif what == "bar":
                 x, y, i, colour = a
-                col = {"top": TOP, "drums": DRUMS, "bass": BASS, "chords": CHORDS, "lead": LEAD, "arp": ARP, "marble": MARBLE}[colour]
+                col = {"top": TOP, "drums": DRUMS, "bass": BASS, "chords": CHORDS, "lead": LEAD, "arp": ARP, "marble": MARBLE,
+                       "drums bi": DRUMS}[colour]
                 bx = x + (SW - 26) // 2
                 d.rectangle((bx, y + 6, bx + 26, y + 166), fill=EDGE, outline=PANEL_TOP)
                 f = self.sk.norm(i)
-                d.rectangle((bx + 2, y + 164 - int(156 * f), bx + 24, y + 164), fill=col)
+                if colour.endswith(" bi"):
+                    mid = y + 86
+                    top = y + 164 - int(156 * f)
+                    d.rectangle((bx + 2, min(mid, top), bx + 24, max(mid, top)), fill=col)
+                else:
+                    d.rectangle((bx + 2, y + 164 - int(156 * f), bx + 24, y + 164), fill=col)
                 d.text((x + SW // 2, y + 182), self.sk.text(i), font=font(18, False), fill=CAP, anchor="mm")
                 d.text((x + SW // 2, y + 210), self.sk.params[i]["name"].upper(), font=font(15, False), fill=LABEL, anchor="mm")
+            elif what == "readout":
+                x, y, w, h, i, size = a
+                t = "OK" if self.sk.params[i]["key"] == "status" else self.sk.text(i)   # (the plugin's text on the MPC)
+                d.text((x + w // 2, y + h // 2), t, font=font(size, False), fill=(0xA6, 0xF5, 0xBF), anchor="mm")
             elif what == "button":
                 x, y, i, step, on, off, when = a
                 if when and not self.sk.when_ok(when):
@@ -414,6 +433,57 @@ def build(params, out, version):
     pg.radio(30, 470, 182, 56, "band", 5)
     pg.qlinks = [p + "_inst" for p, _ in parts[:4]] + [p + "_inst" for p, _ in parts[4:]] + [None] + \
         [ch[p] for p, _ in parts[:4]] + [ch[p] for p, _ in parts[4:]] + ["band"]
+    pages.append(pg)
+
+    # DRUMS: the app's Drums page (Grids X and Y as two knobs, Grumo 2026-12-08)
+    pg = Page(sk, "DRUMS", 3)
+    pg.panel(16, 8, 430, 300, "DRUM MODE", DRUMS)
+    pg.radio(30, 52, 132, 72, "drum_mode", 3, DRUMS, small=True)
+    pg.panel(458, 8, 560, 300, "GRIDS", DRUMS)
+    for n, k in enumerate(("grids_x", "grids_y", "chaos", "ghosts")):
+        pg.knob(472 + n * 134, 60, k)
+    pg.label(737, 228, "Grids X / Y / Chaos: drum mode Grids. Ghosts: soft snares in the gaps", 17)
+    pg.panel(16, 318, 430, 302, "DENSITY", DRUMS)
+    pg.bar(30, 358, "drums_dens", "drums")
+    for n, k in enumerate(("kick_dens", "snare_dens", "perc_dens")):
+        pg.bar(130 + n * 100, 358, k, "drums bi")
+    pg.panel(458, 318, 560, 302, "DRUM SET / SIMMONS", DRUMS)
+    pg.radio(472, 360, 100, 56, "drum_set", 5, DRUMS, small=True)
+    for n, k in enumerate(("simmons_ch", "simmons_1", "simmons_2")):
+        pg.knob(472 + n * 134, 440, k)
+    pg.knob(874, 440, "fill_every")
+    pg.qlinks = ["grids_x", "grids_y", "chaos", "ghosts", "drums_dens", "kick_dens", "snare_dens", "perc_dens",
+                 "drum_mode", "drum_set", "fill_every", "space", "simmons_ch", "simmons_1", "simmons_2", None]
+    pages.append(pg)
+
+    # SETUP: output, the test pattern, pads, report, CV
+    pg = Page(sk, "SETUP", 4)
+    pg.panel(16, 8, 500, 300, "OUTPUT")
+    pg.label(110, 56, "routing")
+    pg.radio(30, 74, 150, 52, "routing", 2)
+    pg.label(110, 146, "timing")
+    pg.radio(30, 164, 150, 52, "timing", 2)
+    pg.knob(366, 60, "delay_ms")
+    pg.label(110, 236, "blip")
+    pg.radio(30, 252, 100, 44, "blip", 3, small=True)
+    pg.panel(528, 8, 490, 300, "STATUS")
+    pg.readout(546, 56, 454, 60, "status", 30)
+    pg.label(660, 146, "source")
+    pg.radio(546, 164, 110, 52, "source", 2, small=True)
+    pg.label(900, 146, "report")
+    pg.radio(800, 164, 96, 52, "report", 2, small=True)
+    pg.label(773, 236, "cv out (Watch only reads while stopped)", 16)
+    pg.radio(546, 252, 146, 44, "cv_out", 3, small=True)
+    pg.panel(16, 318, 1002, 302, "TEST PATTERN AND PADS")
+    pg.label(100, 362, "pattern")
+    pg.radio(30, 380, 130, 52, "pattern", 2)
+    pg.label(185, 452, "parts")
+    pg.radio(30, 470, 64, 52, "parts", 5, small=True)
+    for n, k in enumerate(("part_a_ch", "part_b_ch", "part_c_ch", "part_d_ch")):
+        pg.knob(362 + n * 134, 360, k)
+    pg.knob(882, 360, "pads_from")
+    pg.qlinks = ["delay_ms", "part_a_ch", "part_b_ch", "part_c_ch", "part_d_ch", "pads_from", "routing", "timing",
+                 "blip", "pattern", "parts", "source", "report", "cv_out", None, None]
     pages.append(pg)
 
     program = ["style", "key", "scale", "seed", "swing", "feel", "mutate", "macro",
