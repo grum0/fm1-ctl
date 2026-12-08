@@ -458,6 +458,28 @@ static void phase_plugin(long steps)
             e->setParameter(e, which == 0 ? P_PANIC : which == 1 ? P_HOLD : P_DROP, on);
             break;
         }
+        case 11: {                                              /* 0.5.3: MIDI from the host (pads, and odd events) */
+            static VstMidiEvent m[8];
+            static struct { int32_t numEvents; intptr_t reserved; VstEvent *events[8]; } list;
+            const int n = rn(9);
+            for (int k = 0; k < n; k++) {
+                memset(&m[k], 0, sizeof m[k]);
+                m[k].type = chance(90) ? kVstMidiType : rn(5);
+                m[k].byteSize = (int32_t)sizeof m[k];
+                const int kind = rn(4);
+                const int st = kind == 0 ? 0x80 : kind == 1 ? 0x90 : rn(256);
+                const int ch = rn(16);
+                const int note = chance(70) ? par_get(self(e), P_PAD_BASE) + rn(4) : rn(256);
+                const int vel = rn(3) ? rn(128) : 0;
+                m[k].midiData[0] = (char)(st | (st >= 0x80 && st < 0xF0 ? ch : 0));
+                m[k].midiData[1] = (char)note;
+                m[k].midiData[2] = (char)vel;
+                list.events[k] = chance(97) ? (VstEvent *)(void *)&m[k] : NULL;
+            }
+            list.numEvents = chance(5) ? -rn(5) : n;
+            e->dispatcher(e, effProcessEvents, 0, 0, chance(97) ? (void *)&list : NULL, 0.0f);
+            break;
+        }
         default: {                                              /* a block */
             int frames;
             switch (rn(10)) {

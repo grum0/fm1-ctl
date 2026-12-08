@@ -62,6 +62,21 @@ typedef struct {
     double samplePos, sampleRate, nanoSeconds, ppqPos, tempo, barStartPos, cycleStartPos, cycleEndPos;
     int32_t timeSigNumerator, timeSigDenominator, smpteOffset, smpteFrameRate, samplesToNextClock, flags;
 } VstTimeInfo;
+/* 0.5.3: MIDI from the host (the pads of the plugin's own track) */
+typedef struct {
+    int32_t type, byteSize, deltaFrames, flags;
+} VstEvent;
+typedef struct {
+    int32_t type, byteSize, deltaFrames, flags, noteLength, noteOffset;
+    char midiData[4];
+    char detune, noteOffVelocity, reserved1, reserved2;
+} VstMidiEvent;
+typedef struct {
+    int32_t numEvents;
+    intptr_t reserved;
+    VstEvent *events[2];                             /* (as many as numEvents) */
+} VstEvents;
+enum { kVstMidiType = 1 };
 
 enum {
     kEffectMagic = 0x56737450,                       /* 'VstP' */
@@ -100,6 +115,7 @@ enum {
     P_FILL, P_SPACE, P_QUANT, P_HOLD, P_DROP, P_MACRO_TO, P_MACRO,
     P_CH_DRUMS, P_CH_CHORDS, P_CH_ARP, P_CH_BASS, P_CH_LEAD, P_CH_KICK, P_CH_MARBLE,  /* 0.4.1: GEN-1's channels */
     P_PANIC,                                                                          /* 0.4.2 */
+    P_PAD_BASE,                                                                       /* 0.5.3 */
     NPAR
 };
 
@@ -110,7 +126,7 @@ static const char *const PAR_NAME[NPAR] = {
     "Swing", "Feel", "Mutate", "Drum mode", "Drums dens", "Bass dens", "Chord dens", "Lead dens",
     "Fill every", "Space", "Changes", "Hold fill", "Drop", "Macro to", "Macro",
     "Drums ch", "Chords ch", "Arp ch", "Bass ch", "Lead ch", "Kick ch", "Marble ch",
-    "Panic"
+    "Panic", "Pads from"
 };
 static const int PAR_STEPS[NPAR] = { 3, 2, 16, 16, 16, 16, 5, 1, 2, 41, 2, 3, 8, 3, 4, 2, 2, GEN_NSTYLES, 12, 2, 10000, 5,
                                      /* 0.4.0: from the engine's ranges at load (g_steps) */ };
@@ -228,7 +244,7 @@ static const char *const ROUTE_TXT[2] = { "1 port", "4 ports" };
 static const char *const PARTS_TXT[5] = { "All", "A", "B", "C", "D" };
 static const char *const TIMING_TXT[2] = { "Direct", "Queue" };
 static const char *const PATTERN_TXT[2] = { "Test", "16ths" };
-static const char *const CV_TXT[3] = { "Off", "Watch", "Ramp" };
+static const char *const CV_TXT[3] = { "Off", "Watch", "Ramp (n/a)" };    /* (0.5.3: no Ramp, see worker) */
 static const char *const LEVEL_TXT[3] = { "25%", "50%", "100%" };
 static const double LEVEL_VAL[3] = { 0.25, 0.5, 1.0 };
 static const char *const TIME_TXT[4] = { "2 s", "4 s", "8 s", "16 s" };
@@ -250,6 +266,7 @@ enum {
     S_TZ_SENT, S_TZ_AHEAD, S_TAKEOVER,     /* 0.4.1: Tanzbaer sounds sent (of which ahead of a bar line), engine taken over */
     S_PANIC,                               /* 0.4.2 */
     S_SLOT,                                /* 0.5.0: app presets loaded */
+    S_PAD_N, S_PAD_LAST, S_PAD_CH,         /* 0.5.3: notes heard from the track's pads, the last one and its channel */
     NSTAT
 };
 
@@ -290,6 +307,8 @@ typedef struct {
     int tz_n, tz_ch;
     uint8_t tz_cc[ENG_TANZ_MAX], tz_val[ENG_TANZ_MAX];
     int panic_was;              /* 0.4.2, audio thread: Panic as last seen (it acts when pressed) */
+    int pad_held;               /* 0.5.3, audio thread: pads held (1 Hold fill, 2 Drop) */
+    int pad_panic;              /* 0.5.3, audio thread: the Panic pad was pressed (taken by the next block) */
     int wait_vals[F_COUNT];     /* 0.4.3, audio thread: a set given to the engine that waits for its bar line */
     int waiting;
     uint8_t route[16];          /* 0.4.2, audio thread: each channel's port with Routing = 4 ports */
@@ -627,8 +646,11 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
     }
     const int src = want && __atomic_load_n(&s->owner, __ATOMIC_ACQUIRE);   /* (a second copy stays silent) */
     const int bport = (src || s->src) ? route_now(s) : 0;
-    const int pz = par_get(s, P_PANIC), panic = pz && !s->panic_was;
+    const int pz = par_get(s, P_PANIC);
+    const int panic = (pz && !s->panic_was) | __atomic_exchange_n(&s->pad_panic, 0, __ATOMIC_RELAXED);
     s->panic_was = pz;
+    if (panic)              /* (0.5.3: Panic lets go of the pads too, should the host lose a note-off) */
+        __atomic_store_n(&s->pad_held, 0, __ATOMIC_RELAXED);
     int n = 0;
     /* 0.4.5: Routing, or a channel's port, changed: what sounds ends where it went (its note-offs would follow
      * the new routing, and a track listening to the old port would hold the note for good) */
@@ -693,7 +715,11 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
                     br_set(F_PART(p, PF_ON), (int)(parts >> p & 1u), block_ns);
             }
             for (int i = 0; i < NEMAP; i++) {
-                const int k = par_get(s, EMAP[i].par);
+                int k = par_get(s, EMAP[i].par);
+                if (EMAP[i].par == P_HOLD)          /* (0.5.3: or its pad held) */
+                    k |= __atomic_load_n(&s->pad_held, __ATOMIC_RELAXED) & 1;
+                else if (EMAP[i].par == P_DROP)
+                    k |= __atomic_load_n(&s->pad_held, __ATOMIC_RELAXED) >> 1 & 1;
                 if (k != s->applied[EMAP[i].par]) {
                     s->applied[EMAP[i].par] = k;
                     br_set(EMAP[i].id, g_lo[EMAP[i].par] + k, block_ns);
@@ -921,6 +947,14 @@ typedef struct {
     double ramp_t;
     unsigned last_value;
     char ports[2048], cards[1024];
+    int listed;                     /* 0.5.3: the ports and cards above were read (only while the MPC is stopped) */
+    int in_play;                    /* 0.5.3: Watch saw the transport playing and has not read the counter since */
+    unsigned long play_tx0;         /*        the counter read last before that play */
+    long play_t0, play_t1;          /*        when the play was first and last seen */
+    long play_bytes[4], play_ms[4]; /*        the last whole plays (newest first): bytes sent to the port, how long */
+    long play_age[4];               /*        and how old the counter was at Play, ms */
+    int plays;
+    long tx_age;                    /*        how old play_tx0 was when the play began, ms */
 } worker_t;
 
 static const char *err_text(int e) { return e ? strerror(-e) : "none"; }
@@ -955,6 +989,10 @@ static void write_report(Inst *s, worker_t *w, long uptime_ms)
     fprintf(f, "state: saved %d times, restored %d (%d not ours, %d reached the engine), program %s (picked %d "
                "times, last asked %d)\n", st_get(s, S_CH_GET), st_get(s, S_CH_SET), st_get(s, S_CH_BAD),
             st_get(s, S_CH_APPLIED), prog_name(s, s->program), st_get(s, S_PROG_SET), st_get(s, S_PROG_ASKED));
+    fprintf(f, "pads: %d notes heard, the last %s%d (%d) on channel %d; Pads from %s%d (%d): Hold fill, Drop, Panic%s\n",
+            st_get(s, S_PAD_N), KEY_TXT[st_get(s, S_PAD_LAST) % 12], st_get(s, S_PAD_LAST) / 12 - 2, st_get(s, S_PAD_LAST),
+            st_get(s, S_PAD_CH), KEY_TXT[par_get(s, P_PAD_BASE) % 12], par_get(s, P_PAD_BASE) / 12 - 2,
+            par_get(s, P_PAD_BASE), __atomic_load_n(&s->pad_held, __ATOMIC_RELAXED) ? " (one held now)" : "");
     fprintf(f, "app presets: %d in \"%s\" (%d loaded here)\n", prog_count(s) - NPROG, s->preset_dir, st_get(s, S_SLOT));
     fprintf(f, "GEN-1 channels: drums %d, chords %d, arp %d, bass %d, lead %d, kick %d, marble %d (%s); Tanzbaer "
                "sound sent %d times (%d ahead of a bar line); engine taken over %d times; panics %d\n",
@@ -992,22 +1030,29 @@ static void write_report(Inst *s, worker_t *w, long uptime_ms)
             fprintf(f, "  Private port: hw:%d,%d,%d on \"%s\"\n", w->port.card, w->port.device, w->port.sub,
                     w->port.card_name);
             if (w->port.tx_ok)
-                fprintf(f, "  bytes sent to it: %lu; now %ld/s (lowest %ld/s, highest %ld/s since CV out was on)\n",
+                fprintf(f, "  bytes sent to it: %lu; while stopped %ld/s (lowest %ld/s, highest %ld/s)\n",
                         w->port.tx, w->rate, w->rate_min, w->rate_max);
             else
                 fprintf(f, "  its byte counter could not be read from /proc/asound\n");
+            for (int i = 0; i < w->plays && i < 4; i++)
+                fprintf(f, "  play %d before the last stop: %ld bytes in %.1f s = %ld/s (counter read %.1f s before Play)\n",
+                        i + 1, w->play_bytes[i], w->play_ms[i] / 1000.0,
+                        (long)((double)w->play_bytes[i] * 1000.0 / (double)w->play_ms[i]), w->play_age[i] / 1000.0);
+            if (!w->plays)
+                fprintf(f, "  plays: none seen with Watch on yet (switch Watch on while stopped, then play)\n");
+            fprintf(f, "  (0.5.3: Watch reads only while the MPC is stopped; nothing is read while it plays)\n");
         } else {
             fprintf(f, "  no rawmidi output named \"Private\" was found\n");
         }
-        fprintf(f, "  ramp: %s; port open error: %s; writes %lu, failed %lu, last value %u of 16383\n",
-                w->w.out ? "port open" : "port not open", err_text(w->w.err), w->w.writes, w->w.fails,
-                w->last_value);
+        fprintf(f, "  ramp: not in this build (0.5.3: the MPC restarted when Watch was switched on while playing)\n");
+        (void)err_text;
     } else {
         fprintf(f, "  Private port: not looked for yet (CV out Off)\n");
     }
-    fprintf(f, "\nrawmidi ports (from ALSA):\n%s", w->ports[0] ? w->ports : "  none\n");
-    fprintf(f, "\n/proc/asound/cards:\n%s", w->cards);
-    if (w->port.found) {
+    fprintf(f, "\nrawmidi ports (from ALSA):\n%s", !w->listed ? "  not listed yet (only while stopped)\n" :
+                                                    w->ports[0] ? w->ports : "  none\n");
+    fprintf(f, "\n/proc/asound/cards:\n%s", w->listed ? w->cards : "  not read yet (only while stopped)\n");
+    if (w->port.found && !st_get(s, S_PLAYING)) {
         char path[64], text[1024];
         snprintf(path, sizeof path, "/proc/asound/card%d/midi%d", w->port.card, w->port.device);
         read_text(path, text, sizeof text);
@@ -1027,6 +1072,13 @@ static void ramp_off(worker_t *w)
     w->ramp_t = 0.0;
 }
 
+/* 0.5.3: the worker touches ALSA and /proc only while the MPC is stopped (a block has run and the transport is
+ * not playing). Switching CV out to Watch while the Live II played restarted the MPC; it was fine while stopped. */
+static int quiet(Inst *s)
+{
+    return st_get(s, S_BLOCKS) > 0 && !st_get(s, S_PLAYING);
+}
+
 static void *worker(void *arg)
 {
     Inst *s = (Inst *)arg;
@@ -1034,8 +1086,6 @@ static void *worker(void *arg)
     worker_t *w = &wk;
     memset(w, 0, sizeof *w);
     w->open_tried = -100000;
-    cv_list_ports(w->ports, sizeof w->ports);
-    read_text("/proc/asound/cards", w->cards, sizeof w->cards);
 
     const long t0 = ms_now();
     long next_report = t0, last = t0;
@@ -1043,32 +1093,69 @@ static void *worker(void *arg)
         const long now = ms_now();
         const double dt = (double)(now - last) / 1000.0;
         last = now;
-        const int mode = par_get(s, P_CV) % 3;
+        int mode = par_get(s, P_CV) % 3;
+        if (mode == CV_RAMP)
+            mode = CV_WATCH;    /* 0.5.3: Ramp writes to the port while the MPC plays: not until Watch is understood */
+        const int calm = quiet(s);
 
-        if (mode != CV_OFF && !w->looked) {
+        if (calm && !w->listed) {
+            cv_list_ports(w->ports, sizeof w->ports);
+            read_text("/proc/asound/cards", w->cards, sizeof w->cards);
+            w->listed = 1;
+        }
+        if (mode != CV_OFF && !w->looked && calm) {
             cv_find(&w->port);
             w->looked = 1;
             w->tx_at = 0;
             w->rate_min = w->rate_max = w->rate = 0;
+            w->in_play = 0;
         }
         if (mode == CV_OFF && w->looked) {
             ramp_off(w);
             cv_close(&w->w);
             w->looked = 0; /* looked up again next time it is switched on */
         }
-        /* Watch (also during Ramp): the port's byte counter once a second */
-        if (mode != CV_OFF && w->port.found && now - w->tx_at >= 1000) {
-            unsigned long before = w->port.tx;
-            if (cv_read_tx(&w->port)) {
-                if (w->tx_at) {
-                    w->rate = (long)((double)(w->port.tx - before) * 1000.0 / (double)(now - w->tx_at));
-                    if (w->rate < w->rate_min || w->rate_min == 0) w->rate_min = w->rate;
-                    if (w->rate > w->rate_max) w->rate_max = w->rate;
+        /* Watch: the port's byte counter once a second while stopped; a play's bytes from the reads around it */
+        if (mode != CV_OFF && w->port.found) {
+            if (!calm) {
+                if (st_get(s, S_PLAYING)) {
+                    if (!w->in_play && w->port.tx_ok && w->tx_at) {
+                        w->in_play = 1;
+                        w->play_tx0 = w->port.tx;
+                        w->play_t0 = now;
+                        w->tx_age = now - w->tx_at;
+                    }
+                    if (w->in_play)
+                        w->play_t1 = now;
                 }
-                w->tx_at = now;
+            } else if (w->in_play || now - w->tx_at >= 1000) {
+                const unsigned long before = w->port.tx;
+                const long at = w->tx_at;
+                if (cv_read_tx(&w->port)) {
+                    if (w->in_play) {
+                        for (int i = 3; i > 0; i--) {
+                            w->play_bytes[i] = w->play_bytes[i - 1];
+                            w->play_ms[i] = w->play_ms[i - 1];
+                            w->play_age[i] = w->play_age[i - 1];
+                        }
+                        w->play_bytes[0] = (long)(w->port.tx - w->play_tx0);
+                        w->play_ms[0] = w->play_t1 - w->play_t0 + 100;  /* (seen every 100 ms) */
+                        w->play_age[0] = w->tx_age;
+                        if (w->plays < 4)
+                            w->plays++;
+                        w->in_play = 0;
+                    } else if (at) {
+                        w->rate = (long)((double)(w->port.tx - before) * 1000.0 / (double)(now - at));
+                        if (w->rate < w->rate_min || w->rate_min == 0) w->rate_min = w->rate;
+                        if (w->rate > w->rate_max) w->rate_max = w->rate;
+                    }
+                    w->tx_at = now;
+                } else {
+                    w->in_play = 0;
+                }
             }
         }
-        /* Ramp: while the transport plays */
+        /* Ramp: while the transport plays (not reached in 0.5.3) */
         const int slot = par_get(s, P_CV_SLOT) & 7;
         if (mode == CV_RAMP && st_get(s, S_PLAYING) && w->port.found) {
             if (!w->w.out && now - w->open_tried >= 5000) {
@@ -1093,7 +1180,7 @@ static void *worker(void *arg)
             write_report(s, w, now - t0);
             next_report = now + 2000;
         }
-        sleep_ms(mode == CV_RAMP ? 10 : 100);
+        sleep_ms(100);
     }
     ramp_off(w);
     cv_close(&w->w);
@@ -1170,6 +1257,7 @@ static void param_text(Inst *s, int i, char *dst)
     case P_FILL: snprintf(b, sizeof b, "%s", FILL_TXT[k % 7]); break;
     case P_QUANT: snprintf(b, sizeof b, "%s", QUANT_TXT[k % 3]); break;
     case P_HOLD: case P_DROP: case P_PANIC: snprintf(b, sizeof b, "%s", k ? "On" : "Off"); break;
+    case P_PAD_BASE: snprintf(b, sizeof b, "%s%d %d", KEY_TXT[k % 12], k / 12 - 2, k); break;   /* (the MPC's names: C-2 = 0) */
     case P_MACRO_TO: snprintf(b, sizeof b, "%s", MTGT_TXT[k % 3]); break;
     case P_MACRO: snprintf(b, sizeof b, "%+d", g_lo[P_MACRO] + k); break;
     case P_MUTATE: case P_DDENS: case P_BDENS: case P_CDENS: case P_LDENS: case P_SPACE:
@@ -1409,7 +1497,41 @@ static intptr_t dispatcher(AEffect *e, int32_t op, int32_t idx, intptr_t val, vo
             param_text(s, idx, (char *)ptr);
         return 0;
     case effCanBeAutomated: return idx >= 0 && idx < NPAR && idx != P_STATUS;
-    case effProcessEvents: return 1; /* incoming MIDI is ignored */
+    case effProcessEvents: {
+        /* 0.5.3: the pads of the plugin's own track, from "Pads from" up: the first held = Hold fill, the second
+         * held = Drop, the third = Panic. Any channel; other notes ignored. The host calls this on its audio thread
+         * just before the block. */
+        const VstEvents *ev = (const VstEvents *)ptr;
+        if (!ev || ev->numEvents <= 0)
+            return 1;
+        const int base = par_get(s, P_PAD_BASE);
+        for (int i = 0; i < ev->numEvents && i < 4096; i++) {
+            const VstEvent *v = ev->events[i];
+            if (!v || v->type != kVstMidiType)
+                continue;
+            const VstMidiEvent *m = (const VstMidiEvent *)v;
+            const int st = (unsigned char)m->midiData[0] & 0xF0, note = (unsigned char)m->midiData[1] & 127,
+                      vel = (unsigned char)m->midiData[2] & 127;
+            if (st != 0x90 && st != 0x80)
+                continue;
+            const int on = st == 0x90 && vel > 0;
+            if (on) {
+                st_inc(s, S_PAD_N);
+                st_set(s, S_PAD_LAST, note);
+                st_set(s, S_PAD_CH, ((unsigned char)m->midiData[0] & 15) + 1);
+            }
+            const int pad = note - base;
+            if (pad == 0 || pad == 1) {
+                if (on)
+                    __atomic_fetch_or(&s->pad_held, 1 << pad, __ATOMIC_RELAXED);
+                else
+                    __atomic_fetch_and(&s->pad_held, ~(1 << pad), __ATOMIC_RELAXED);
+            } else if (pad == 2 && on) {
+                __atomic_store_n(&s->pad_panic, 1, __ATOMIC_RELAXED);
+            }
+        }
+        return 1;
+    }
     case effGetPlugCategory: return kPlugCategSynth;
     case effGetEffectName: copy_str(ptr, PT_NAME); return 1;
     case effGetProductString: copy_str(ptr, PT_NAME); return 1;
@@ -1449,6 +1571,7 @@ __attribute__((visibility("default"))) AEffect *VSTPluginMain(audioMasterCallbac
         ready = 1;
         for (int i = 0; i < NPAR; i++)
             g_steps[i] = PAR_STEPS[i] > 0 ? PAR_STEPS[i] : 2;
+        g_steps[P_PAD_BASE] = 128;              /* (0.5.3: a note) */
         for (int i = 0; i < NEMAP; i++) {
             int lo, hi;
             br_range(EMAP[i].id, &lo, &hi);
@@ -1467,6 +1590,7 @@ __attribute__((visibility("default"))) AEffect *VSTPluginMain(audioMasterCallbac
         s->par[EMAP[i].par] = g_def[EMAP[i].id] - g_lo[EMAP[i].par];
     for (unsigned i = 0; i < sizeof RIG_CHAN / sizeof *RIG_CHAN; i++)
         s->par[RIG_CHAN[i].par] = RIG_CHAN[i].chan - 1;
+    s->par[P_PAD_BASE] = 24;    /* (0.5.3: C0, where a plugin track's pads start on the MPC by default: pad A1) */
     for (int i = 0; i < NPAR; i++)
         s->applied[i] = -1;
     s->par[P_STYLE] = g_def[F_STYLE];       /* (cached: reading a default touches the engine, which may be playing) */

@@ -30,7 +30,8 @@ Install
 Set up (new empty project, saved as "gen1 port test")
 ------------------------------------------------------
 1. Add a plugin track, load "GEN-1 Port Test" from External Plugins. ONE copy only.
-   Leave that track's MIDI output unset and don't play its pads.
+   Leave that track's MIDI output unset. Its pads A01, A02 and A03 are Hold fill, Drop and Panic
+   (part G, step G8); in part T they do nothing.
 2. Preferences > MIDI / Sync, input ports: find the plugin's ports ("GEN-1 Test All",
    "GEN-1 Test A".."D"). Turn on Track for "GEN-1 Test All" only. Leave Global, Control and
    Sync off. Output ports: Track on for MPC A (and B, USB if used).
@@ -42,7 +43,9 @@ Set up (new empty project, saved as "gen1 port test")
      Monologue       channel 3        (lead)
    With Band = All 7 (part G), three more: Volca FM channel 2 (arp), MBase 11 channel 8
    (melodic kick), JV-1010 part 2 channel 7 (Marble).
-   Monitor In on each (or arm them). Start with the Tanzbaer track alone, then add the rest.
+   Monitor Merge on each: the plugin's notes and what the track has recorded both play, whichever
+   track is selected (In plays only the input, Auto only the selected track). Start with the
+   Tanzbaer track alone, then add the rest.
 4. On the plugin page set Source = Test for part T (it starts on GEN-1).
 
 Part T: the test pattern (Source = Test)
@@ -62,8 +65,9 @@ kick lets you hear its timing against the MPC.
  T6. Start in the middle of a bar; loop 2 bars; jump around while playing; change the tempo
      while playing. No doubled or missing notes, nothing left hanging.
  T7. Record 2 bars on the Tanzbaer track: 8 notes per bar on the grid. Note any offset.
- T8. Routing = 4 ports: turn on Track for "GEN-1 Test A".."D", set each track's input to its
-     part's port (A Tanzbaer, B MB-33, C Monologue, D JV-1010). Same result? Then back to 1 port.
+ T8. On the plugin page set Routing = 4 ports. In Preferences turn on Track for "GEN-1 Test A".."D",
+     set each track's input to its part's port (A Tanzbaer, B MB-33, C Monologue, D JV-1010). Same
+     result? Then Routing back to 1 port and the tracks back to "All".
  T9. If you have a USB-MIDI synth: send one track to it.
 T10. Status on the plugin page: OK, Lost n (notes the port refused) or No ALSA (the ports could
      not be opened). It may only refresh when you reopen the page.
@@ -83,15 +87,22 @@ Same tracks. Band picks the parts (Drums / + Bass / + Chords / + Lead / All 7; d
      sound come in together on the next bar, not before.
  G7. A melodic-cowbell style (on the page: Electro bell, Miami bell, Detroit bell, Afro bell): the
      cowbell plays a line.
- G8. Map Hold fill, Drop and Panic to pads, and Macro to a Q-Link (the plugin's parameters in the
-     MPC's Q-Link / automation pages). Hold fill or Drop: hold it and the fill holds or the drums
-     drop; let go and it ends. Panic: everything cuts, the song plays on.
+ G8. Pads (0.5.3): select the plugin's track, pad bank A. Hold pad A01: the fill holds until you let
+     go. Hold A02: the drums drop; let go and they come back at the next bar. Press A03: Panic,
+     everything cuts, the song plays on. Nothing happens? Turn Report on, press pad A01 once, and
+     look at the report's "pads:" line: it names the note pad A01 sent. Set "Pads from" (the
+     plugin's last parameter) to that note; A02 and A03 must be the next two notes (the track's
+     Pad Perform on Chromatic). Then map Macro to a Q-Link (the plugin's parameters are in the
+     MPC's Q-Link pages); Hold fill, Drop and Panic can be Q-Links too.
  G9. Save the project, load another, load this one back: the plugin page and the sound come back
      as saved.
 G10. The plugin's preset list (programs): each picks a style; "As saved" changes nothing. Tell me
      what the MPC shows there (names, how many).
-G11. Load a second project while this one is open: the new project's plugin plays once the old
-     one has closed (Status OK, not "One copy only").
+G11. Two copies in one project (the MPC opens one project at a time): add a second plugin track
+     with GEN-1 Port Test while the first plays. The second stays silent (Status: One copy only).
+     Delete the first copy's track: the second takes over with its own settings
+     (Status OK), and nothing hangs. Then delete the second track, add the first back or reload the
+     saved project.
 G12. Routing = 4 ports (ports by instrument: A drums and melodic kick, B bass, C chords and Marble,
      D lead and arp): point each track at its instrument's port instead of "All", same channel.
      Use whichever works better.
@@ -119,16 +130,15 @@ For the ear test, the blip on the plugin's own audio marks where each beat was m
 CV (10.3, optional, only if you want to try it; nothing here is needed for MIDI)
 --------------------------------------------------------------------------------
 The Live II's CV jacks are fed through an internal MPC port called "Private". The same port carries
-the MPC's own panel and LED traffic. Nobody has written to it from a plugin before.
-1. Watch (read-only, safe): set CV out = Watch, play for 10 s with no CV track, then add a CV track
-   driving jack 1 (an LFO or a long note), play another 10 s. The report then shows whether the port
-   exists on the Live II and how much the MPC sends to it. Nothing is written to the port.
-2. Ramp (writes to the port): only after Watch found the port, and with NO CV track on the slot used.
-   Patch the first CV jack (tip of TRS jack 1, needs a TRS to two TS cable) to something with a CV
-   input, e.g. the MB-33's filter CV in, or a multimeter. CV out = Ramp, CV slot 1, CV level 25 %,
-   Play: the voltage should rise and fall slowly (CV time). Stop puts it back to 0 V.
-   If LEDs, pads or screen act oddly: Stop, set CV out = Off; if needed power-cycle the MPC.
-   Slot 1 uses the message format seen on a Live III; slots 2..8 are guesses.
+the MPC's own panel and LED traffic.
+In 0.5.2, switching CV out to Watch while the MPC played made it restart (black screen). From 0.5.3
+Watch looks at the port only while the MPC is stopped and nothing at all while it plays; Ramp is
+switched off (the page shows "Ramp (n/a)") until we know more. Save your project before trying.
+1. Watch: STOPPED, set CV out = Watch and Report = On, wait 3 s. Play 30 s with no CV track, Stop,
+   wait 3 s. Add a CV track driving jack 1 (an LFO or a long note), play 30 s, Stop, wait 3 s.
+   The report then shows whether the port exists and how many bytes a second the MPC sent to it
+   during each of the last four plays, and while stopped. Nothing is written to the port.
+   Anything odd: Stop, set CV out = Off, and tell me.
 
 Send back
 ---------
@@ -151,8 +161,10 @@ Plugin page
              Queue (each note timed to its place inside the block by ALSA). Change it while stopped.
   Delay ms   0..40: sends the notes that much later, to line them up with the MPC's own tracks
   Pattern    Test (the four parts above) or 16ths (part A's kick on every 16th, for timing)
-  CV out     Off / Watch / Ramp (see "CV"). Off unless you choose it.
+  CV out     Off / Watch / Ramp (see "CV"). Off unless you choose it. 0.5.3: Watch only reads while
+             stopped; Ramp is switched off ("Ramp (n/a)" works as Watch).
   CV slot    1..8, CV level 25/50/100 %, CV time 2/4/8/16 s: the ramp's slot, height and length
+             (unused while Ramp is off)
   Report     On: the plugin writes "GEN-1 report.txt" into its own folder on the stick every 2 s
              (ports, timing numbers, CV findings, what the MPC did with saving and presets)
   Source     GEN-1 (the generator, the default) or Test (the fixed pattern)
@@ -166,6 +178,9 @@ Plugin page
              Marble 7 (the app's rig); set them if you move an instrument
   Panic      On: the app's panic (all notes off, all sound off, controllers reset except the
              Tanzbaer's and the ST-224's, pitch bend centred, on every channel). Not saved.
+  Pads from  (0.5.3) the note of pad A01 on the plugin's track, C0 (24) by default: that note holds
+             the fill, the next one drops the drums, the third is Panic. Any channel; other notes
+             are ignored. The report's "pads:" line shows the last note the plugin heard.
 The project saves the whole plugin page and every GEN-1 setting (Hold fill, Drop, Macro and Panic
 excepted).
 
@@ -189,7 +204,8 @@ Off at a stop; 0.4.3 saving right after a load while playing; 0.4.4 this read-me
 0.4.5 crash-proofing: odd host values ignored, notes always ended on the port they went to;
 0.5.0 the app's presets in the preset list; 0.5.1 presets reviewed (new files in any new copy, the
 page shows a picked preset at once, same names numbered); 0.5.2 short style names on the page and in the
-preset list.
+preset list; 0.5.3 pads A01-A03 (Hold fill, Drop, Panic) and "Pads from", CV Watch only while stopped
+(it restarted the MPC while playing) and no Ramp, read-me fixes (Merge, T8, G8, G11).
 
 Remove
 ------

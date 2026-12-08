@@ -68,7 +68,7 @@ int main(void)
     CHECK(e && e->magic == kEffectMagic && e->object && e->resvd2 == 0, "identity");
     if (!e)
         return 1;
-    CHECK(e->numParams == NPAR && NPAR == 45 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
+    CHECK(e->numParams == NPAR && NPAR == 46 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
     CHECK(e->processReplacing && e->setParameter && e->getParameter && e->process, "functions");
 
     char buf[64];
@@ -403,6 +403,85 @@ int main(void)
             e->processReplacing(e, NULL, out, 128);
             pos += 128 * ppf;
             CHECK(st_get(s, S_PANIC) == pan + 1, "panic acts once per press");
+            /* 0.5.3: the pads of the plugin's own track (A01 = C0 = 24 by default): Hold fill and Drop while held,
+             * Panic on the third; other notes and note-offs of a pad not held change nothing */
+            {
+                VstMidiEvent m[4];
+                struct { int32_t numEvents; intptr_t reserved; VstEvent *events[4]; } list; /* (VstEvents, longer) */
+                VstEvents *ep = (VstEvents *)(void *)&list;
+                memset(m, 0, sizeof m);
+                memset(&list, 0, sizeof list);
+                for (int i = 0; i < 4; i++) {
+                    m[i].type = kVstMidiType;
+                    m[i].byteSize = (int32_t)sizeof m[i];
+                    list.events[i] = (VstEvent *)(void *)&m[i];
+                }
+                /* a note on A01 (channel 3), a stray note, a note-off of A02 not held */
+                m[0].midiData[0] = (char)0x92; m[0].midiData[1] = 24; m[0].midiData[2] = 100;
+                m[1].midiData[0] = (char)0x90; m[1].midiData[1] = 60; m[1].midiData[2] = 100;
+                m[2].midiData[0] = (char)0x80; m[2].midiData[1] = 25; m[2].midiData[2] = 0;
+                {
+                    ep->numEvents = 3;
+                    CHECK(e->dispatcher(e, effProcessEvents, 0, 0, ep, 0.0f) == 1, "events taken");
+                    ti.ppqPos = pos;
+                    e->processReplacing(e, NULL, out, 128);
+                    pos += 128 * ppf;
+                    CHECK(br_get(F_HOLD_FILL) == 1 && br_get(F_DROP) == 0 && st_get(s, S_PAD_N) == 2 &&
+                              st_get(s, S_PAD_LAST) == 60 && st_get(s, S_PAD_CH) == 1 &&
+                              par_get(s, P_HOLD) == 0, "pad A01 held: hold %d drop %d, %d notes, last %d ch %d",
+                          br_get(F_HOLD_FILL), br_get(F_DROP), st_get(s, S_PAD_N), st_get(s, S_PAD_LAST),
+                          st_get(s, S_PAD_CH));
+                    /* A02 on (as a note-on), A01 off (as a note-on with velocity 0) */
+                    m[0].midiData[0] = (char)0x90; m[0].midiData[1] = 25; m[0].midiData[2] = 90;
+                    m[1].midiData[0] = (char)0x92; m[1].midiData[1] = 24; m[1].midiData[2] = 0;
+                    ep->numEvents = 2;
+                    e->dispatcher(e, effProcessEvents, 0, 0, ep, 0.0f);
+                    ti.ppqPos = pos;
+                    e->processReplacing(e, NULL, out, 128);
+                    pos += 128 * ppf;
+                    CHECK(br_get(F_HOLD_FILL) == 0 && br_get(F_DROP) == 1, "pad A02 held: hold %d drop %d",
+                          br_get(F_HOLD_FILL), br_get(F_DROP));
+                    /* A02 off, A03 on: Panic once */
+                    const int pan2 = st_get(s, S_PANIC);
+                    m[0].midiData[0] = (char)0x80; m[0].midiData[1] = 25; m[0].midiData[2] = 0;
+                    m[1].midiData[0] = (char)0x90; m[1].midiData[1] = 26; m[1].midiData[2] = 100;
+                    e->dispatcher(e, effProcessEvents, 0, 0, ep, 0.0f);
+                    ti.ppqPos = pos;
+                    e->processReplacing(e, NULL, out, 128);
+                    pos += 128 * ppf;
+                    ti.ppqPos = pos;
+                    e->processReplacing(e, NULL, out, 128);
+                    pos += 128 * ppf;
+                    CHECK(br_get(F_DROP) == 0 && st_get(s, S_PANIC) == pan2 + 1, "pad A03: panic %d, drop %d",
+                          st_get(s, S_PANIC) - pan2, br_get(F_DROP));
+                    /* Pads from moved up an octave: A01 is now 36, and 24 does nothing */
+                    e->setParameter(e, P_PAD_BASE, 36.0f / 127.0f);
+                    e->dispatcher(e, effGetParamDisplay, P_PAD_BASE, 0, buf, 0.0f);
+                    CHECK(par_get(s, P_PAD_BASE) == 36 && !strcmp(buf, "C1 36"), "pads from %d '%s'",
+                          par_get(s, P_PAD_BASE), buf);
+                    m[0].midiData[0] = (char)0x90; m[0].midiData[1] = 24; m[0].midiData[2] = 100;
+                    ep->numEvents = 1;
+                    e->dispatcher(e, effProcessEvents, 0, 0, ep, 0.0f);
+                    ti.ppqPos = pos;
+                    e->processReplacing(e, NULL, out, 128);
+                    pos += 128 * ppf;
+                    CHECK(br_get(F_HOLD_FILL) == 0, "the old note does nothing");
+                    m[0].midiData[1] = 36;
+                    e->dispatcher(e, effProcessEvents, 0, 0, ep, 0.0f);
+                    ti.ppqPos = pos;
+                    e->processReplacing(e, NULL, out, 128);
+                    pos += 128 * ppf;
+                    CHECK(br_get(F_HOLD_FILL) == 1, "the new A01 holds the fill");
+                    m[0].midiData[0] = (char)0x80;
+                    e->dispatcher(e, effProcessEvents, 0, 0, ep, 0.0f);
+                    ti.ppqPos = pos;
+                    e->processReplacing(e, NULL, out, 128);
+                    pos += 128 * ppf;
+                    CHECK(br_get(F_HOLD_FILL) == 0, "let go");
+                    CHECK(e->dispatcher(e, effProcessEvents, 0, 0, NULL, 0.0f) == 1, "no events");
+                    e->setParameter(e, P_PAD_BASE, 24.0f / 127.0f);
+                }
+            }
             ti.flags = kVstPpqPosValid | kVstTempoValid; /* stop */
             e->processReplacing(e, NULL, out, 128);
             int off123 = 0;
@@ -524,7 +603,7 @@ int main(void)
     e->dispatcher(e, effGetParamDisplay, P_DELAY, 0, buf, 0.0f);
     CHECK(!strcmp(buf, "7"), "Delay ms text %s", buf);
     e->dispatcher(e, effGetParamDisplay, P_CV, 0, buf, 0.0f);
-    CHECK(!strcmp(buf, "Ramp"), "CV out text %s", buf);
+    CHECK(!strcmp(buf, "Ramp (n/a)"), "CV out text %s", buf);
 
     /* 0.4.1: a copy opened while another has the engine (a project loaded before the last one closed) */
     AEffect *e3 = VSTPluginMain(host);
@@ -549,7 +628,7 @@ int main(void)
         size_t n = fread(text, 1, sizeof text - 1, f);
         text[n] = 0;
         fclose(f);
-        CHECK(strstr(text, "GEN-1 Port Test") && strstr(text, "starts 7, stops 7") && strstr(text, "CV out: Ramp"),
+        CHECK(strstr(text, "GEN-1 Port Test") && strstr(text, "starts 7, stops 7") && strstr(text, "CV out: Ramp (n/a)"),
               "report contents:\n%s", text);
         CHECK(strstr(text, "Private") != NULL, "report says what it found of the Private port");
         CHECK(strstr(text, "state: saved 6 times, restored 9 (1 not ours, 7 reached the engine)") &&
