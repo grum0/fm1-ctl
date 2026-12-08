@@ -521,6 +521,43 @@ int main(void)
                     CHECK(br_get(F_HOLD_FILL) == 0, "let go");
                     CHECK(e->dispatcher(e, effProcessEvents, 0, 0, NULL, 0.0f) == 1, "no events");
                     e->setParameter(e, P_PAD_BASE, 24.0f / 127.0f);
+                    /* 0.5.6: A04 Mutate (the most while held), A05 New seed, A06 / A07 style down / up, A09 drums
+                     * muted while held, A08 Solo + A10: bass soloed */
+#define PAD(i, st_, n_, v_) (m[i].midiData[0] = (char)(st_), m[i].midiData[1] = (char)(24 + (n_)), m[i].midiData[2] = (char)(v_))
+                    const int seed0 = par_get(s, P_SEED), style0 = par_get(s, P_STYLE);
+                    PAD(0, 0x90, 3, 100); PAD(1, 0x90, 4, 100); PAD(2, 0x90, 6, 100); PAD(3, 0x90, 8, 100);
+                    ep->numEvents = 4;
+                    e->dispatcher(e, effProcessEvents, 0, 0, ep, 0.0f);
+                    ti.ppqPos = pos;
+                    e->processReplacing(e, NULL, out, 128);
+                    pos += 128 * ppf;
+                    CHECK(br_get(F_MUTATE) == g_lo[P_MUTATE] + g_steps[P_MUTATE] - 1 && par_get(s, P_SEED) != seed0 &&
+                              par_get(s, P_SEED) < 1000 && br_get(F_SEED) == par_get(s, P_SEED) &&
+                              par_get(s, P_STYLE) == (style0 + 1) % GEN_NSTYLES && br_get(F_STYLE) == par_get(s, P_STYLE) &&
+                              br_get(F_PART_MUTE) == 1 << GP_DRUMS && br_get(F_PART_SOLO) == 0,
+                          "pads: mutate %d, seed %d -> %d, style %d -> %d, mute %02x solo %02x", br_get(F_MUTATE), seed0,
+                          par_get(s, P_SEED), style0, par_get(s, P_STYLE), br_get(F_PART_MUTE), br_get(F_PART_SOLO));
+                    PAD(0, 0x80, 3, 0); PAD(1, 0x80, 8, 0); PAD(2, 0x90, 7, 100); PAD(3, 0x90, 9, 100);
+                    e->dispatcher(e, effProcessEvents, 0, 0, ep, 0.0f);
+                    ti.ppqPos = pos;
+                    e->processReplacing(e, NULL, out, 128);
+                    pos += 128 * ppf;
+                    CHECK(br_get(F_MUTATE) == g_lo[P_MUTATE] + par_get(s, P_MUTATE) && br_get(F_PART_MUTE) == 0 &&
+                              br_get(F_PART_SOLO) == 1 << GP_BASS, "let go of Mutate and drums, Solo + bass: %d %02x %02x",
+                          br_get(F_MUTATE), br_get(F_PART_MUTE), br_get(F_PART_SOLO));
+                    PAD(0, 0x80, 7, 0); PAD(1, 0x80, 9, 0); PAD(2, 0x90, 5, 100); PAD(3, 0x90, 5, 100);
+                    e->dispatcher(e, effProcessEvents, 0, 0, ep, 0.0f);
+                    ti.ppqPos = pos;
+                    e->processReplacing(e, NULL, out, 128);
+                    pos += 128 * ppf;
+                    CHECK(br_get(F_PART_SOLO) == 0 && par_get(s, P_STYLE) == (style0 + GEN_NSTYLES - 1) % GEN_NSTYLES,
+                          "solo let go; style down twice: %d", par_get(s, P_STYLE));
+                    void *pst = NULL;
+                    e->dispatcher(e, effGetChunk, 0, 0, &pst, 0.0f);
+                    CHECK(pst && !strstr((const char *)pst, "PART_MUTE") && !strstr((const char *)pst, "PART_SOLO"),
+                          "mutes and solos not saved");
+#undef PAD
+                    e->setParameter(e, P_STYLE, (float)style0 / (float)(GEN_NSTYLES - 1));
                 }
             }
             /* 0.5.4: the Simmons lanes: off with Drum set = Kit; with All, Electro's zaps on channel 10, notes 0 and 1
@@ -714,7 +751,7 @@ int main(void)
         CHECK(strstr(text, "GEN-1 Port Test") && strstr(text, "starts 7, stops 7") && strstr(text, "CV out: Ramp (n/a)"),
               "report contents:\n%s", text);
         CHECK(strstr(text, "Private") != NULL, "report says what it found of the Private port");
-        CHECK(strstr(text, "state: saved 7 times, restored 10 (1 not ours, 8 reached the engine)") &&
+        CHECK(strstr(text, "state: saved 8 times, restored 10 (1 not ours, 8 reached the engine)") &&
               strstr(text, "GEN-1 page: swing 10"), "report's state lines:\n%s", text);
         remove(path);
     }

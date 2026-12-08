@@ -469,7 +469,7 @@ static void phase_plugin(long steps)
                 const int kind = rn(4);
                 const int st = kind == 0 ? 0x80 : kind == 1 ? 0x90 : rn(256);
                 const int ch = rn(16);
-                const int note = chance(70) ? par_get(self(e), P_PAD_BASE) + rn(4) : rn(256);
+                const int note = chance(70) ? par_get(self(e), P_PAD_BASE) + rn(16) : rn(256);
                 const int vel = rn(3) ? rn(128) : 0;
                 m[k].midiData[0] = (char)(st | (st >= 0x80 && st < 0xF0 ? ch : 0));
                 m[k].midiData[1] = (char)note;

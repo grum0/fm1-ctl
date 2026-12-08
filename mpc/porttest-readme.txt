@@ -30,8 +30,8 @@ Install
 Set up (new empty project, saved as "gen1 port test")
 ------------------------------------------------------
 1. Add a plugin track, load "GEN-1 Port Test" from External Plugins. ONE copy only.
-   Leave that track's MIDI output unset. Its pads A01, A02 and A03 are Hold fill, Drop and Panic
-   (part G, step G8); in part T they do nothing.
+   Leave that track's MIDI output unset. Its bank A pads control GEN-1 (part G, step G8, and the
+   table under "Pads"); in part T they do nothing.
 2. Preferences > MIDI / Sync, input ports: find the plugin's ports ("GEN-1 Test All",
    "GEN-1 Test A".."D"). Turn on Track for "GEN-1 Test All" only. Leave Global, Control and
    Sync off. Output ports: Track on for MPC A (and B, USB if used).
@@ -94,6 +94,8 @@ Same tracks. Band picks the parts (Drums / + Bass / + Chords / + Lead / All 7; d
      plugin's last parameter) to that note; A02 and A03 must be the next two notes (the track's
      Pad Perform on Chromatic). Then map Macro to a Q-Link (the plugin's parameters are in the
      MPC's Q-Link pages); Hold fill, Drop and Panic can be Q-Links too.
+     0.5.6: the rest of bank A (table under "Pads"): hold A04 (Mutate up), press A05 (a new seed)
+     and A06 / A07 (style down / up), hold A09 (drums muted), hold A08 then press A10 (bass alone).
  G9. Save the project, load another, load this one back: the plugin page and the sound come back
      as saved.
 G10. The plugin's preset list (programs): each picks a style; "As saved" changes nothing. Tell me
@@ -154,6 +156,17 @@ DIN and/or USB results; the Status text; anything odd (timing, doubled notes at 
 notes); the timing numbers; and the file "GEN-1 report.txt" from the plugin's folder on the stick
 (Report = On, the default; stop the MPC first).
 
+Pads (bank A of the plugin's own track, from "Pads from" up)
+--------------------------------------------------------------
+  A13 -         A14 -           A15 Marble      A16 (none)
+  A09 Drums     A10 Bass        A11 Chords      A12 Lead      (muted while held)
+  A05 New seed  A06 Style down  A07 Style up    A08 Solo      (A08 held: a part pad solos instead)
+  A01 Hold fill A02 Drop        A03 Panic       A04 Mutate
+A13 and A14 are the arp and the melodic kick (muted while held, like A09-A12); A16 does nothing.
+Hold fill, Drop, Mutate (the most variation), Solo and the part pads act while held; New seed (0-999,
+as the app's button), the style steps and Panic act on the press. Panic also lets go of every pad.
+Style steps follow Changes (Now / Next bar / 4 bars). Mutes and solos are not saved.
+
 Plugin page
 -----------
   Blip       Off / Low / High: a quiet click on the plugin's own audio on every beat
@@ -198,9 +211,9 @@ Plugin page
   Kick dens, Snare dens, Perc dens   (0.5.5) the app's per-group density offsets, -64..+63
   Ghosts     (0.5.5) soft snares in the gaps, 0..127
   Drums on .. Marble on   (0.5.5) each part on or off; a project saved before 0.5.5 keeps its parts
-  Pads from  (0.5.3) the note of pad A01 on the plugin's track, C0 (24) by default: that note holds
-             the fill, the next one drops the drums, the third is Panic. Any channel; other notes
-             are ignored. The report's "pads:" line shows the last note the plugin heard.
+  Pads from  (0.5.3) the note of pad A01 on the plugin's track, C0 (24) by default; the 15 notes
+             from it are the pads in "Pads". Any channel; other notes are ignored. The report's
+             "pads:" line shows the last note the plugin heard.
 The project saves the whole plugin page and every GEN-1 setting (Hold fill, Drop, Macro and Panic
 excepted).
 
@@ -227,7 +240,8 @@ page shows a picked preset at once, same names numbered); 0.5.2 short style name
 preset list; 0.5.3 pads A01-A03 (Hold fill, Drop, Panic) and "Pads from", CV Watch only while stopped
 (it restarted the MPC while playing) and no Ramp, read-me fixes (Merge, T8, G8, G11); 0.5.4 the Simmons: Drum set, Simmons ch, Simmons 1 and 2; only the playing copy writes the report;
 0.5.5 Drum set starts on All, Grids X / Y / Chaos, the three group densities, Ghosts, each part on / off
-(Band sets them), for the coming touchscreen page.
+(Band sets them), for the coming touchscreen page; 0.5.6 the rest of bank A: Mutate, New seed, style
+down / up, Solo, a part muted or soloed per pad.
 
 Remove
 ------

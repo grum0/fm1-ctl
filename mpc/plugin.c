@@ -211,7 +211,8 @@ static int par_for(int id, int val, int *par, int *k)
 /* Settings the plugin decides, or that are momentary: never in the saved state. */
 static int not_saved(int id)
 {
-    return id == F_CLOCK || id == F_TEMPO || id == F_HOLD_FILL || id == F_DROP || id == F_MACRO;
+    return id == F_CLOCK || id == F_TEMPO || id == F_HOLD_FILL || id == F_DROP || id == F_MACRO ||
+           id == F_PART_MUTE || id == F_PART_SOLO;     /* (0.5.6: the pads' mutes and solos, while held) */
 }
 
 /* 0.4.0: built-in programs (the MPC's preset list): a style each; 0 changes nothing. */
@@ -255,6 +256,10 @@ static int best_band(unsigned mask)
             return b;
     return 4;
 }
+/* 0.5.6: the plugin track's pads, from "Pads from" (pad A01) up, bank A. Bottom row A01-A04, then A05-A08, the
+ * parts on A09-A15 (Band's order). */
+enum { PAD_HOLD, PAD_DROP, PAD_PANIC, PAD_MUTATE, PAD_SEED, PAD_PREV, PAD_NEXT, PAD_SOLO, PAD_PART0, PAD_COUNT = PAD_PART0 + 7 };
+static const uint8_t PAD_PARTS[7] = { GP_DRUMS, GP_BASS, GP_CHORD, GP_LEAD, GP_ARP, GP_KICK, GP_RAND };
 static const char *const BLIP_TXT[3] = { "Off", "Low", "High" };
 static const char *const ROUTE_TXT[2] = { "1 port", "4 ports" };
 static const char *const PARTS_TXT[5] = { "All", "A", "B", "C", "D" };
@@ -323,8 +328,13 @@ typedef struct {
     int tz_n, tz_ch;
     uint8_t tz_cc[ENG_TANZ_MAX], tz_val[ENG_TANZ_MAX];
     int panic_was;              /* 0.4.2, audio thread: Panic as last seen (it acts when pressed) */
-    int pad_held;               /* 0.5.3, audio thread: pads held (1 Hold fill, 2 Drop) */
+    int pad_held;               /* 0.5.3, audio thread: pads held (bit = pad: 0 Hold fill, 1 Drop, 3 Mutate, 7 Solo) */
     int pad_panic;              /* 0.5.3, audio thread: the Panic pad was pressed (taken by the next block) */
+    int pad_mute, pad_solo;     /* 0.5.6: parts muted / soloed by pads A09-A15 while held (bit per GEN-1 part) */
+    int pad_seed;               /* 0.5.6: the New seed pad was pressed (taken by the next block) */
+    int pad_style;              /* 0.5.6: style steps asked by the Prev / Next style pads (taken by the next block) */
+    int mute_sent, solo_sent;   /* 0.5.6, audio thread: the mutes / solos last sent (-1: none) */
+    uint32_t rng;               /* 0.5.6, audio thread: New seed's numbers (xorshift: rand() may lock) */
     int wait_vals[F_COUNT];     /* 0.4.3, audio thread: a set given to the engine that waits for its bar line */
     int waiting;
     uint8_t route[16];          /* 0.4.2, audio thread: each channel's port with Routing = 4 ports */
@@ -585,9 +595,11 @@ static void engine_from(Inst *s, const int *vals, const char *has, int slot, int
     static int ids[F_COUNT];
     static int v[F_COUNT];
     int m = 0;
-    if (!slot)                                   /* (a preset leaves the rest of the page as it was sent) */
+    if (!slot) {                                 /* (a preset leaves the rest of the page as it was sent) */
         for (int i = 0; i < NPAR; i++)
             s->applied[i] = -1;
+        s->mute_sent = s->solo_sent = -1;        /* (0.5.6: the pads' mutes go in again) */
+    }
     memset(s->wait_has, 0, sizeof s->wait_has);
     unsigned on = 0, on_has = 0;
     for (int id = 0; id < F_COUNT; id++) {
@@ -683,8 +695,11 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
     const int pz = par_get(s, P_PANIC);
     const int panic = (pz && !s->panic_was) | __atomic_exchange_n(&s->pad_panic, 0, __ATOMIC_RELAXED);
     s->panic_was = pz;
-    if (panic)              /* (0.5.3: Panic lets go of the pads too, should the host lose a note-off) */
+    if (panic) {            /* (0.5.3: Panic lets go of the pads too, should the host lose a note-off) */
         __atomic_store_n(&s->pad_held, 0, __ATOMIC_RELAXED);
+        __atomic_store_n(&s->pad_mute, 0, __ATOMIC_RELAXED);
+        __atomic_store_n(&s->pad_solo, 0, __ATOMIC_RELAXED);
+    }
     int n = 0;
     /* 0.4.5: Routing, or a channel's port, changed: what sounds ends where it went (its note-offs would follow
      * the new routing, and a track listening to the old port would hold the note for good) */
@@ -743,6 +758,25 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
             if (par_get(s, P_KEY) != s->applied[P_KEY]) br_set(F_ROOT, s->applied[P_KEY] = par_get(s, P_KEY), block_ns);
             if (par_get(s, P_SCALE) != s->applied[P_SCALE]) br_set(F_MINOR, (s->applied[P_SCALE] = par_get(s, P_SCALE)) == 0, block_ns);
             if (par_get(s, P_SEED) != s->applied[P_SEED]) br_set(F_SEED, s->applied[P_SEED] = par_get(s, P_SEED), block_ns);
+            /* 0.5.6: the pads' presses: a new seed (0..999, as the app's button), the style one up or down */
+            if (__atomic_exchange_n(&s->pad_seed, 0, __ATOMIC_RELAXED)) {
+                s->rng ^= s->rng << 13;
+                s->rng ^= s->rng >> 17;
+                s->rng ^= s->rng << 5;
+                par_set(s, P_SEED, (int)(s->rng % 1000u));
+                br_set(F_SEED, s->applied[P_SEED] = par_get(s, P_SEED), block_ns);
+            }
+            const int steps = __atomic_exchange_n(&s->pad_style, 0, __ATOMIC_RELAXED) % GEN_NSTYLES;
+            if (steps) {
+                par_set(s, P_STYLE, (par_get(s, P_STYLE) + steps + GEN_NSTYLES) % GEN_NSTYLES);
+                br_set(F_STYLE, s->applied[P_STYLE] = par_get(s, P_STYLE), block_ns);
+            }
+            const int mu = __atomic_load_n(&s->pad_mute, __ATOMIC_RELAXED) & 0x7F,
+                      so = __atomic_load_n(&s->pad_solo, __ATOMIC_RELAXED) & 0x7F;
+            if (mu != s->mute_sent)
+                br_set(F_PART_MUTE, s->mute_sent = mu, block_ns);
+            if (so != s->solo_sent)
+                br_set(F_PART_SOLO, s->solo_sent = so, block_ns);
             int parts_moved = 0;                    /* (0.5.5: the parts' own switches; Band sets them, set_parameter) */
             for (int p = 0; p < GEN_NPARTS; p++) {
                 const int k = par_get(s, P_ON0 + p) ? 1 : 0;
@@ -760,6 +794,8 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
                     k |= __atomic_load_n(&s->pad_held, __ATOMIC_RELAXED) & 1;
                 else if (EMAP[i].par == P_DROP)
                     k |= __atomic_load_n(&s->pad_held, __ATOMIC_RELAXED) >> 1 & 1;
+                else if (EMAP[i].par == P_MUTATE && (__atomic_load_n(&s->pad_held, __ATOMIC_RELAXED) >> PAD_MUTATE & 1))
+                    k = g_steps[P_MUTATE] - 1;      /* (0.5.6: Mutate's pad: the most, while held) */
                 if (k != s->applied[EMAP[i].par]) {
                     s->applied[EMAP[i].par] = k;
                     br_set(EMAP[i].id, g_lo[EMAP[i].par] + k, block_ns);
@@ -1029,7 +1065,9 @@ static void write_report(Inst *s, worker_t *w, long uptime_ms)
     fprintf(f, "state: saved %d times, restored %d (%d not ours, %d reached the engine), program %s (picked %d "
                "times, last asked %d)\n", st_get(s, S_CH_GET), st_get(s, S_CH_SET), st_get(s, S_CH_BAD),
             st_get(s, S_CH_APPLIED), prog_name(s, s->program), st_get(s, S_PROG_SET), st_get(s, S_PROG_ASKED));
-    fprintf(f, "pads: %d notes heard, the last %s%d (%d) on channel %d; Pads from %s%d (%d): Hold fill, Drop, Panic%s\n",
+    fprintf(f, "pads: %d notes heard, the last %s%d (%d) on channel %d; Pads from %s%d (%d): A01 Hold fill, A02 Drop, "
+               "A03 Panic, A04 Mutate, A05 New seed, A06 / A07 style down / up, A08 Solo, A09-A15 drums, bass, chords, "
+               "lead, arp, kick, Marble%s\n",
             st_get(s, S_PAD_N), KEY_TXT[st_get(s, S_PAD_LAST) % 12], st_get(s, S_PAD_LAST) / 12 - 2, st_get(s, S_PAD_LAST),
             st_get(s, S_PAD_CH), KEY_TXT[par_get(s, P_PAD_BASE) % 12], par_get(s, P_PAD_BASE) / 12 - 2,
             par_get(s, P_PAD_BASE), __atomic_load_n(&s->pad_held, __ATOMIC_RELAXED) ? " (one held now)" : "");
@@ -1595,13 +1633,28 @@ static intptr_t dispatcher(AEffect *e, int32_t op, int32_t idx, intptr_t val, vo
                 st_set(s, S_PAD_CH, ((unsigned char)m->midiData[0] & 15) + 1);
             }
             const int pad = note - base;
-            if (pad == 0 || pad == 1) {
+            if (pad == PAD_HOLD || pad == PAD_DROP || pad == PAD_MUTATE || pad == PAD_SOLO) {   /* while held */
                 if (on)
                     __atomic_fetch_or(&s->pad_held, 1 << pad, __ATOMIC_RELAXED);
                 else
                     __atomic_fetch_and(&s->pad_held, ~(1 << pad), __ATOMIC_RELAXED);
-            } else if (pad == 2 && on) {
+            } else if (pad == PAD_PANIC && on) {
                 __atomic_store_n(&s->pad_panic, 1, __ATOMIC_RELAXED);
+            } else if (pad == PAD_SEED && on) {
+                __atomic_store_n(&s->pad_seed, 1, __ATOMIC_RELAXED);
+            } else if ((pad == PAD_PREV || pad == PAD_NEXT) && on) {
+                __atomic_fetch_add(&s->pad_style, pad == PAD_NEXT ? 1 : -1, __ATOMIC_RELAXED);
+            } else if (pad >= PAD_PART0 && pad < PAD_COUNT) {
+                /* a part: muted while held, or soloed if Solo (A08) is held when it is pressed */
+                const int bit = 1 << PAD_PARTS[pad - PAD_PART0];
+                if (on && (__atomic_load_n(&s->pad_held, __ATOMIC_RELAXED) >> PAD_SOLO & 1))
+                    __atomic_fetch_or(&s->pad_solo, bit, __ATOMIC_RELAXED);
+                else if (on)
+                    __atomic_fetch_or(&s->pad_mute, bit, __ATOMIC_RELAXED);
+                else {
+                    __atomic_fetch_and(&s->pad_mute, ~bit, __ATOMIC_RELAXED);
+                    __atomic_fetch_and(&s->pad_solo, ~bit, __ATOMIC_RELAXED);
+                }
             }
         }
         return 1;
@@ -1664,6 +1717,14 @@ __attribute__((visibility("default"))) AEffect *VSTPluginMain(audioMasterCallbac
         s->par[EMAP[i].par] = g_def[EMAP[i].id] - g_lo[EMAP[i].par];
     for (unsigned i = 0; i < sizeof RIG_CHAN / sizeof *RIG_CHAN; i++)
         s->par[RIG_CHAN[i].par] = RIG_CHAN[i].chan - 1;
+    s->mute_sent = s->solo_sent = -1;
+    {
+        struct timespec t;
+        clock_gettime(CLOCK_MONOTONIC, &t);
+        s->rng = (uint32_t)t.tv_nsec * 2654435761u ^ (uint32_t)(uintptr_t)s;
+        if (!s->rng)
+            s->rng = 0x9E3779B9u;
+    }
     s->par[P_PAD_BASE] = 24;    /* (0.5.3: C0, where a plugin track's pads start on the MPC by default: pad A1) */
     s->par[P_SIM_CH] = 10;      /* (0.5.4: a channel nothing in the rig uses; notes 0 and 1: a CV track's A01, A02) */
     s->par[P_SIM1_NOTE] = 0;
