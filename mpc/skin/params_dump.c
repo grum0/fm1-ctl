@@ -76,6 +76,17 @@ int main(void)
             printf(", \"momentary\": true");
         printf("}%s\n", i + 1 < NPAR ? "," : "");
     }
+    printf("  ],\n  \"sounds\": [\n");   /* (0.6.1: each instrument's control names, for the SOUNDS page) */
+    for (int i = 0; i < NINST; i++) {
+        printf("    {\"name\": ");
+        json_str(INST[i].name);
+        printf(", \"controls\": [");
+        for (int c = 0; c < g_snd_n[i]; c++) {
+            printf("%s", c ? ", " : "");
+            json_str(g_snd[i][c].name ? g_snd[i][c].name : "");
+        }
+        printf("]}%s\n", i + 1 < NINST ? "," : "");
+    }
     printf("  ]\n}\n");
     e->dispatcher(e, effClose, 0, 0, NULL, 0.0f);
     return 0;

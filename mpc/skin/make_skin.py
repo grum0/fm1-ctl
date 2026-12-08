@@ -115,6 +115,7 @@ EDIT = [action("Mouse Down", "Q-Link"), action("Double Click", "Show Overlay", "
         action("Enter Pressed", "Show Overlay", "Data", "knob overlay")]
 KW, KH = 130, 132          # a knob slot: knob, value under it (the MPC's), name under that
 SW = 70                    # a slider slot's width
+SKW, SKH = 116, 92         # a small knob slot (SOUNDS): knob and value; its name is baked per instrument
 
 
 def library():
@@ -129,7 +130,15 @@ def library():
         entry("name", "Label", O([("version", 1), ("textStyle", text_style(19, LABEL)), ("type", "Name"),
                                   ("handleName", "Data")]), bounds(0, 104, KW, 26)),
     ], EDIT)
-    lib = [("knob slot", knob)]
+    small = component([
+        entry("focus", "Focus", FOCUS, O([("version", 1), ("acceptsHWFocus", "No"), ("showWhenDataModelInvalid", "Show"),
+                                          ("whenVisible", "WhenFocussed"), ("boundsType", "Absolute"),
+                                          ("bounds", "0 0 %d %d" % (SKW, SKH))])),
+        entry("knob", "Knob", O([("version", 5), ("knobType", "GenericLegacy"), ("polarity", "UniPolar"),
+                                 ("dragOrientation", "Vertical"), ("handleName", "Data")]),
+              bounds((SKW - 84) // 2, 0, 84, 92)),
+    ], EDIT)
+    lib = [("knob slot", knob), ("small knob slot", small)]
     for nm, col, bi in (("top", TOP, False), ("drums", DRUMS, False), ("bass", BASS, False), ("chords", CHORDS, False),
                         ("lead", LEAD, False), ("arp", ARP, False), ("marble", MARBLE, False), ("drums bi", DRUMS, True)):
         bar = component([
@@ -157,8 +166,8 @@ def library():
 
 # ---- a page: entries over a drawn background, its Q-Links, its preview -----------------------------------------------
 class Page:
-    def __init__(self, sk, name, fn):
-        self.sk, self.name, self.fn = sk, name, fn
+    def __init__(self, sk, name, fn, sub=0):
+        self.sk, self.name, self.fn, self.sub = sk, name, fn, sub
         self.kids, self.qlinks = [], []
         self.img = Image.new("RGB", (W, H), RACK)
         self.d = ImageDraw.Draw(self.img)
@@ -189,6 +198,39 @@ class Page:
                                                                                          case="Original")),
                                                ("type", "Value"), ("handleName", "Parameter %d" % i)]), bounds(x, y, w, h)))
         self.prev_ops.append(("readout", (x, y, w, h, i, size)))
+
+    def small_knob(self, x, y, key, when=None):
+        i = self.sk.idx(key)
+        self.kids.append(entry(key, "small knob slot", O([("version", 1), ("handleName", "Data")]),
+                               bounds(x, y, SKW, SKH, "Yes", True, when), [("Data", "Parameter %d" % i)]))
+        self.prev_ops.append(("sknob", (x, y, i, when)))
+
+    def names(self, tag, items, when):
+        """Names baked into a transparent picture shown with `when` (one per instrument on the SOUNDS page):
+        items = [(cx, top y, text)], wrapped to two lines under each small knob."""
+        im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        f = font(16, False)
+        for cx, y, txt in items:
+            words, lines = txt.split(), [""]
+            for wd in words:
+                t = (lines[-1] + " " + wd).strip()
+                if f.getlength(t) <= SKW - 6:
+                    lines[-1] = t
+                elif len(lines) < 2:
+                    lines.append(wd)
+                else:
+                    while f.getlength(lines[-1] + "...") > SKW - 6 and len(lines[-1]) > 1:
+                        lines[-1] = lines[-1][:-1]
+                    lines[-1] += "..."
+                    break
+            for n, ln in enumerate(lines):
+                d.text((cx, y + 9 + n * 17), ln.upper(), font=f, fill=LABEL, anchor="mm")
+        path = "names_%s.png" % tag
+        im.save(os.path.join(self.sk.skin_dir, path))
+        self.kids.append(entry("names " + tag, "Image", O([("version", 2), ("imageType", "Regular"), ("colour", "0"), ("image", path)]),
+                               bounds(0, 0, W, H, when=when)))
+        self.prev_ops.append(("names", (path, when)))
 
     def bar(self, x, y, key, colour="top"):
         i = self.sk.idx(key)
@@ -224,7 +266,7 @@ class Page:
         path = "page_%s.png" % self.name.lower()
         self.img.save(os.path.join(self.sk.skin_dir, path))
         root = component(self.kids, background=bg(argb(RACK), path))
-        return O([("version", 1), ("tabName", self.name), ("fnKeyIndex", self.fn), ("fnKeySubIndex", 0),
+        return O([("version", 1), ("tabName", self.name), ("fnKeyIndex", self.fn), ("fnKeySubIndex", self.sub),
                   ("componentDefinition", root), ("qlinkBoundsData", [])])
 
     def qlink_map(self):
@@ -234,7 +276,7 @@ class Page:
         for slot, key in enumerate(self.qlinks[:16]):
             if key:
                 q[order[slot] - 1] = ("Q-Link %d" % order[slot], self.sk.idx(key))
-        return O([("Tab", self.fn + 1), ("SubTab", 1), ("Bank Direction", "Row"), ("Q-Links", q)])
+        return O([("Tab", self.fn + 1), ("SubTab", self.sub + 1), ("Bank Direction", "Row"), ("Q-Links", q)])
 
     def preview(self):
         """The artwork with rough stand-ins for what the MPC draws (knobs, bars, values, lit buttons) at the defaults."""
@@ -265,6 +307,20 @@ class Page:
                     d.rectangle((bx + 2, y + 164 - int(156 * f), bx + 24, y + 164), fill=col)
                 d.text((x + SW // 2, y + 182), self.sk.text(i), font=font(18, False), fill=CAP, anchor="mm")
                 d.text((x + SW // 2, y + 210), self.sk.params[i]["name"].upper(), font=font(15, False), fill=LABEL, anchor="mm")
+            elif what == "sknob":
+                x, y, i, when = a
+                if when and not self.sk.when_ok(when):
+                    continue
+                cx, cy, r = x + SKW // 2, y + 38, 28
+                d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(0x16, 0x17, 0x19), outline=(0x55, 0x58, 0x5d), width=3)
+                ang = math.radians(225 - 270 * self.sk.norm(i))
+                d.line((cx, cy, cx + r * 0.8 * math.cos(ang), cy - r * 0.8 * math.sin(ang)), fill=CAP, width=3)
+                d.text((cx, y + 80), self.sk.text(i), font=font(17, False), fill=CAP, anchor="mm")
+            elif what == "names":
+                path, when = a
+                if self.sk.when_ok(when):
+                    nm = Image.open(os.path.join(self.sk.skin_dir, path))
+                    im.paste(nm, (0, 0), nm)
             elif what == "readout":
                 x, y, w, h, i, size = a
                 t = "OK" if self.sk.params[i]["key"] == "status" else self.sk.text(i)   # (the plugin's text on the MPC)
@@ -273,7 +329,7 @@ class Page:
                 x, y, i, step, on, off, when = a
                 if when and not self.sk.when_ok(when):
                     continue
-                lit = self.sk.params[i].get("default", 0) == step
+                lit = self.sk.value(i) == step
                 im.paste(Image.open(os.path.join(self.sk.skin_dir, on if lit else off)), (x, y))
         return im
 
@@ -287,6 +343,7 @@ class Skin:
         os.makedirs(self.skin_dir, exist_ok=True)
         self.images = {}
         self.repl = {}
+        self.over = {}          # previews only: values other than the defaults
 
     def idx(self, key):
         if key not in self.keys:
@@ -300,13 +357,18 @@ class Skin:
         p = self.params[i]
         return len(p["options"]) if p.get("options") else p["max"] + 1
 
+    def value(self, i):
+        return self.over.get(i, self.params[i].get("default", 0))
+
     def norm(self, i):
         n = self.steps(i)
-        return self.params[i].get("default", 0) / (n - 1) if n > 1 else 0.0
+        return self.value(i) / (n - 1) if n > 1 else 0.0
 
     def text(self, i):
         p = self.params[i]
-        v = p.get("default", 0)
+        v = self.value(i)
+        if p["key"].startswith("tz_"):
+            return "%+d" % (v - 127)
         return str(p["options"][v]) if p.get("options") else str(v)
 
     def discrete(self, key):
@@ -320,10 +382,10 @@ class Skin:
         return "IndexedEnabling/%d/%d/Parameter %d" % (step, self.steps(i), i)
 
     def when_ok(self, handles):
-        for h in handles:
+        for h in handles or ():
             _, s, n, par = h.split("/")
             i = int(par.split()[1])
-            if self.params[i].get("default", 0) != int(s):
+            if self.value(i) != int(s):
                 return False
         return True
 
@@ -375,7 +437,7 @@ class Skin:
             p.preview().save(os.path.join(prev, "%s.png" % p.name.lower()))
 
 
-def build(params, out, version):
+def build(params, out, version, params_extra):
     sk = Skin(params, out)
     pages = []
 
@@ -486,14 +548,59 @@ def build(params, out, version):
                  "blip", "pattern", "parts", "source", "report", "cv_out", None, None]
     pages.append(pg)
 
+    # TANZBAER and SOUNDS (0.6.1): the app's Control page on one function key, two sub-pages (press it again): the
+    # Tanzbaer's offsets on its style sound, then any instrument's controls with their names
+    sounds = params_extra["sounds"]
+    cols, x0, dy = 8, 34, 122
+
+    def grid(pg, y0, keys, names, when, tag):
+        if len(keys) > 3 * cols:
+            raise SystemExit("make_skin: %s: %d controls, a page shows 24" % (tag, len(keys)))
+        items = []
+        for c, (k, nm) in enumerate(zip(keys, names)):
+            x, y = x0 + (c % cols) * (SKW + 8), y0 + (c // cols) * dy
+            pg.small_knob(x, y, k, when)
+            items.append((x + SKW // 2, y + SKH - 4, nm))
+        pg.names(tag, items, when)
+
+    tz = [p["key"] for p in params if p["key"].startswith("tz_")]
+    pg = Page(sk, "TANZBAER", 5, 0)
+    pg.panel(16, 8, 1002, 612, "TANZBAER: OFFSETS ON THE STYLE'S SOUND", DRUMS)
+    pg.label(517, 60, "0 = the style's own sound. Tunings follow the key. Other instruments: press this key again", 18)
+    grid(pg, 110, tz, [sk.param(k)["name"][3:] for k in tz], None, "tanzbar")
+    pg.qlinks = tz[:16]
+    pages.append(pg)
+
+    pg = Page(sk, "SOUNDS", 5, 1)
+    pg.panel(16, 8, 1002, 140, "SOUNDS OF", TOP)
+    pg.radio(30, 50, 188, 40, "sounds_of", 5, gap=8, small=True)
+    pg.panel(16, 156, 1002, 464, "CONTROLS", TOP)
+    for inst, snd in enumerate(sounds):
+        when = [sk.enabled("sounds_of", inst)]
+        if inst == 0:
+            pg.names("i0", [(517, 380, "The Tanzbaer's knobs are on the TANZBAER page (press the key again)")], when)
+        elif snd["controls"]:
+            grid(pg, 196, ["sound_%d" % (c + 1) for c in range(len(snd["controls"]))], snd["controls"], when, "i%d" % inst)
+        else:
+            pg.names("i%d" % inst, [(517, 380, "No controls for %s: it is played by hand" % snd["name"])], when)
+    pg.qlinks = ["sound_%d" % (c + 1) for c in range(16)]
+    pages.append(pg)
+
     program = ["style", "key", "scale", "seed", "swing", "feel", "mutate", "macro",
                "drums_dens", "bass_dens", "chord_dens", "lead_dens", "fill_every", "space", "band", "changes"]
     sk.write(pages, version, program)
+    # a second SOUNDS preview: the Monologue's controls
+    sk.over = {sk.idx("sounds_of"): 4}
+    pages[-1].preview().save(os.path.join(out, "preview", "sounds_monologue.png"))
+    sk.over = {sk.idx("sounds_of"): 5}
+    pages[-1].preview().save(os.path.join(out, "preview", "sounds_jv1010.png"))
+    sk.over = {}
     return pages
 
 
 if __name__ == "__main__":
-    params = json.load(open(sys.argv[1]))["params"]
+    extra = json.load(open(sys.argv[1]))
+    params = extra["params"]
     out = sys.argv[2]
-    pages = build(params, out, sys.argv[3])
+    pages = build(params, out, sys.argv[3], extra)
     print("skin: %d pages -> %s" % (len(pages), out))
