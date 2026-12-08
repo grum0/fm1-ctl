@@ -60,6 +60,11 @@ int br_claim(const void *owner)
     return __atomic_load_n(&owner_of, __ATOMIC_ACQUIRE) == owner;
 }
 
+int br_owned(void)
+{
+    return __atomic_load_n(&owner_of, __ATOMIC_ACQUIRE) != 0;
+}
+
 void br_release(const void *owner)
 {
     const void *me = owner;

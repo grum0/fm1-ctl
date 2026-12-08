@@ -218,7 +218,7 @@ Off at a stop; 0.4.3 saving right after a load while playing; 0.4.4 this read-me
 0.5.0 the app's presets in the preset list; 0.5.1 presets reviewed (new files in any new copy, the
 page shows a picked preset at once, same names numbered); 0.5.2 short style names on the page and in the
 preset list; 0.5.3 pads A01-A03 (Hold fill, Drop, Panic) and "Pads from", CV Watch only while stopped
-(it restarted the MPC while playing) and no Ramp, read-me fixes (Merge, T8, G8, G11); 0.5.4 the Simmons: Drum set, Simmons ch, Simmons 1 and 2.
+(it restarted the MPC while playing) and no Ramp, read-me fixes (Merge, T8, G8, G11); 0.5.4 the Simmons: Drum set, Simmons ch, Simmons 1 and 2; only the playing copy writes the report.
 
 Remove
 ------

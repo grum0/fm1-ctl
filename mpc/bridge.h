@@ -27,6 +27,7 @@ void br_reinit(void);
  * a copy without it tries again on its audio thread, so it takes over when the owner closes (0.4.1). */
 int br_claim(const void *owner);
 void br_release(const void *owner);
+int br_owned(void);                      /* 0.5.4: 1 if a copy has the engine */
 
 /* A setting, by the engine's id (gen1_engine.h F_*), clamped by the engine. Audio thread. */
 void br_set(int id, int value, int64_t now_ns);

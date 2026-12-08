@@ -1090,6 +1090,15 @@ static int quiet(Inst *s)
     return st_get(s, S_BLOCKS) > 0 && !st_get(s, S_PLAYING);
 }
 
+/* 0.5.4: every copy writes the same file, so a second copy (G11: two in one project) wrote over the playing one's
+ * report every 2 s. The copy with the engine writes it; a copy without, only if none has it and it plays the test. */
+static int reports(Inst *s)
+{
+    if (__atomic_load_n(&s->owner, __ATOMIC_ACQUIRE))
+        return 1;
+    return par_get(s, P_SOURCE) != 1 && !br_owned();
+}
+
 static void *worker(void *arg)
 {
     Inst *s = (Inst *)arg;
@@ -1187,7 +1196,7 @@ static void *worker(void *arg)
             ramp_off(w);
         }
 
-        if (par_get(s, P_REPORT) && s->report_path[0] && now >= next_report) {
+        if (par_get(s, P_REPORT) && s->report_path[0] && now >= next_report && reports(s)) {
             write_report(s, w, now - t0);
             next_report = now + 2000;
         }
@@ -1195,7 +1204,7 @@ static void *worker(void *arg)
     }
     ramp_off(w);
     cv_close(&w->w);
-    if (par_get(s, P_REPORT) && s->report_path[0])
+    if (par_get(s, P_REPORT) && s->report_path[0] && reports(s))
         write_report(s, w, ms_now() - t0);
     return NULL;
 }
