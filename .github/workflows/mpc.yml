@@ -30,14 +30,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: ALSA headers
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libasound2-dev
+      - name: ALSA headers, Pillow (the skin's artwork)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libasound2-dev python3-pil
 
       - name: Host tests (gcc)
         run: CC=gcc sh mpc/test/run.sh
 
       - name: Host tests (clang)
         run: CC=clang sh mpc/test/run.sh
+
+      # 0.5.9: the touchscreen skin (TUI.json, Q-Links.json, artwork) from the plugin's own parameter list; build.sh
+      # copies it into the plugin folder
+      - name: Skin
+        run: sh mpc/skin/build_skin.sh
 
       - uses: docker/setup-qemu-action@v3
         with:
@@ -54,6 +59,12 @@ jobs:
         with:
           name: gen1-mpc-plugin-${{ steps.v.outputs.version }}
           path: mpc/out/
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gen1-mpc-skin-preview-${{ steps.v.outputs.version }}
+          path: mpc/skin/out/preview/
           if-no-files-found: error
 
   # Each plugin version gets a git tag, mpc-v<version>, once it has built; never moved. Same token rule as

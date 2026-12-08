@@ -1,0 +1,429 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""GEN-1 Port Test's touchscreen skin for the MPC (0.5.9), written from Akai's documented TUI.json / Q-Links.json
+format (inMusic's MPC Plugin SDK, docs/ui-reference.md, MIT): our own generator, no third-party code.
+
+usage: make_skin.py <params.json> <out dir> <version>
+  params.json: the plugin's parameter list (skin/params_dump.c: key, name, options or min/max, default; list order =
+               the VST parameter index)
+Writes <out>/Plugin Skins/ (TUI.json, Q-Links.json, the artwork) and <out>/version.xml, which mpc/build.sh copies into
+the plugin's folder, and <out>/preview/<tab>.png: an approximation of each page for checking the layout off the MPC
+(the MPC draws its own knobs, sliders and live text over the artwork).
+
+Pages (tabs on the function keys): PLAY, STYLE, PARTS. The look follows the app's reskin (Skin.kt): dark panels with
+an accent strip per device, LED buttons, the GRUMO cyan for the top level. Baked text uses the app's bundled Barlow
+Condensed (SIL OFL 1.1); live names and values are the MPC's own font (Titillium Web).
+
+What the MPC can't do for plugins, and what this does instead (from Open MPC's hardware notes, read only):
+- its drop-down menus open empty for plugin parameters, so choices are radio groups of image buttons (a style picker
+  is a genre's grid of style tiles, shown while that genre is picked: IndexedEnabling);
+- it does not re-read values the plugin changes by itself: the plugin reports them (plugin.c report_params)."""
+import json
+import math
+import os
+import sys
+
+from PIL import Image, ImageDraw, ImageFont
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FONTS = os.path.join(HERE, "..", "..", "android", "app", "src", "main", "res", "font")
+W, H = 1280, 628
+
+# the app's colours (Skin.kt)
+RACK = (0x0B, 0x0C, 0x0D)
+PANEL = (0x23, 0x25, 0x28)
+PANEL_TOP = (0x2B, 0x2D, 0x31)
+EDGE = (0x06, 0x07, 0x07)
+LABEL = (0xA2, 0xA8, 0xAF)
+CAP = (0xD0, 0xD4, 0xD9)
+TOP = (0x8F, 0xE3, 0xFF)
+DRUMS = (0xFF, 0x8A, 0x2A)
+BASS = (0x2E, 0xC4, 0xB6)
+CHORDS = (0xA9, 0x8B, 0xFF)
+ARP = (0xFF, 0xD2, 0x3F)
+LEAD = (0xFF, 0x6F, 0xA8)
+MARBLE = (0x8F, 0xE3, 0xFF)
+MUTE = (0xFF, 0x5A, 0x3C)
+PART_COL = {"drums": DRUMS, "chords": CHORDS, "arp": ARP, "bass": BASS, "lead": LEAD, "kick": DRUMS, "marble": MARBLE}
+
+
+def argb(c, a=0xFF):
+    return "%02x%02x%02x%02x" % (a, c[0], c[1], c[2])
+
+
+def font(size, bold=True):
+    f = "barlow_condensed_bold.ttf" if bold else "barlow_condensed_semibold.ttf"
+    return ImageFont.truetype(os.path.join(FONTS, f), size)
+
+
+# ---- JSON with the documented key order and the overlays' duplicate "version" keys ----------------------------------
+class O(list):
+    """An object as an ordered list of (key, value): keys may repeat (the overlay widgets' two "version" keys)."""
+
+
+def dump(v, ind=0):
+    sp = "  " * ind
+    if isinstance(v, O):
+        if not v:
+            return "{}"
+        return "{\n" + ",\n".join("%s  %s: %s" % (sp, json.dumps(k), dump(x, ind + 1)) for k, x in v) + "\n" + sp + "}"
+    if isinstance(v, list):
+        if not v:
+            return "[]"
+        return "[\n" + ",\n".join(sp + "  " + dump(x, ind + 1) for x in v) + "\n" + sp + "]"
+    if isinstance(v, float):
+        return "%.1f" % v
+    return json.dumps(v)
+
+
+def bg(colour="0", image=""):
+    return O([("version", 1), ("focussed", O([("version", 1), ("colour", colour), ("image", image)])),
+              ("unfocussed", O([("version", 1), ("colour", colour), ("image", image)]))])
+
+
+def bounds(x, y, w, h, focus="No", hide=False, when=None):
+    b = [("version", 2 if when else 1), ("acceptsHWFocus", focus), ("showWhenDataModelInvalid", "Hide" if hide else "Show"),
+         ("whenVisible", "Always"), ("boundsType", "Absolute"), ("bounds", "%d %d %d %d" % (x, y, w, h))]
+    if when:
+        b.append(("additionalInvalidatingHandles", list(when)))
+    return O(b)
+
+
+def entry(name, typ, data, b, remap=()):
+    return O([("version", 2), ("componentData", O([("version", 1), ("name", name), ("type", typ), ("data", data)])),
+              ("handle remapping", O([("version", 1), ("map", [O([("key", k), ("value", v)]) for k, v in remap])])),
+              ("bounds", b)])
+
+
+def component(children, actions=(), background=None, ignore=False):
+    return O([("version", 2), ("actions", list(actions)), ("backgroundData", background or bg()),
+              ("ignoreMousePresses", ignore), ("disableCoarseDataWheel", False), ("componentsData", list(children))])
+
+
+def action(on, handler, handle="Data", extra=""):
+    return O([("version", 1), ("onAction", on), ("handler", handler), ("handleName", handle), ("additionalData", extra)])
+
+
+def text_style(size, colour, just="horizontallyCentred verticallyCentred", style="SemiBold", case="Upper Case"):
+    return O([("version", 1), ("font", O([("version", 1), ("name", "Titillium Web"), ("style", style), ("height", float(size))])),
+              ("colour", argb(colour)), ("justification", just), ("case", case)])
+
+
+FOCUS = O([("version", 1), ("backgroundColour", "19ffffff"), ("outlineColour", argb(TOP)), ("backgroundInset", 2.0),
+           ("outlineThickness", 1.0)])
+EDIT = [action("Mouse Down", "Q-Link"), action("Double Click", "Show Overlay", "Data", "knob overlay"),
+        action("Enter Pressed", "Show Overlay", "Data", "knob overlay")]
+KW, KH = 130, 132          # a knob slot: knob, value under it (the MPC's), name under that
+SW = 70                    # a slider slot's width
+
+
+def library():
+    """The custom components every page uses: a knob slot, a slider slot per colour, the knob overlay."""
+    knob = component([
+        entry("focus", "Focus", FOCUS, O([("version", 1), ("acceptsHWFocus", "No"), ("showWhenDataModelInvalid", "Show"),
+                                          ("whenVisible", "WhenFocussed"), ("boundsType", "Absolute"),
+                                          ("bounds", "0 0 %d %d" % (KW, KH))])),
+        entry("knob", "Knob", O([("version", 5), ("knobType", "GenericLegacy"), ("polarity", "UniPolar"),
+                                 ("dragOrientation", "Vertical"), ("handleName", "Data")]),
+              bounds((KW - 96) // 2, 0, 96, 104)),
+        entry("name", "Label", O([("version", 1), ("textStyle", text_style(19, LABEL)), ("type", "Name"),
+                                  ("handleName", "Data")]), bounds(0, 104, KW, 26)),
+    ], EDIT)
+    lib = [("knob slot", knob)]
+    for nm, col in (("top", TOP), ("drums", DRUMS), ("bass", BASS), ("chords", CHORDS), ("lead", LEAD), ("arp", ARP),
+                    ("marble", MARBLE)):
+        bar = component([
+            entry("focus", "Focus", FOCUS, O([("version", 1), ("acceptsHWFocus", "No"), ("showWhenDataModelInvalid", "Show"),
+                                              ("whenVisible", "WhenFocussed"), ("boundsType", "Absolute"),
+                                              ("bounds", "0 0 %d 230" % SW)])),
+            entry("bar", "Slider", O([("version", 2), ("sliderType", "ColourBar"), ("direction", "Vertical"),
+                                      ("backgroundColour", argb(EDGE)), ("outlineColour", argb(PANEL_TOP)),
+                                      ("valueColour", argb(col)), ("isBipolar", False), ("handleName", "Data")]),
+                  bounds((SW - 26) // 2, 6, 26, 160)),
+            entry("value", "Label", O([("version", 1), ("textStyle", text_style(20, CAP, style="Regular")), ("type", "Value"),
+                                       ("handleName", "Data")]), bounds(0, 168, SW, 28)),
+            entry("name", "Label", O([("version", 1), ("textStyle", text_style(17, LABEL)), ("type", "Name"),
+                                      ("handleName", "Data")]), bounds(0, 196, SW, 28)),
+        ], EDIT)
+        lib.append(("bar " + nm, bar))
+    overlay = component([entry("overlay", "KnobOverlay", O([
+        ("version", 2), ("version", 1), ("actions", [O([("version", 1), ("onAction", "Focus Lost"), ("handler", "Focus Lost"),
+                                                     ("handleName", "Focus Lost"), ("additionalData", "")])]),
+        ("overlayType", "Knob With Header"), ("scaleType", "Linear"), ("polarityType", "Unipolar"), ("showMinusSign", True),
+        ("handleName", "Data")]), bounds(0, 0, 1280, 800, focus="Yes"))], ignore=True)
+    lib.append(("knob overlay", overlay))
+    return lib
+
+
+# ---- a page: entries over a drawn background, its Q-Links, its preview -----------------------------------------------
+class Page:
+    def __init__(self, sk, name, fn):
+        self.sk, self.name, self.fn = sk, name, fn
+        self.kids, self.qlinks = [], []
+        self.img = Image.new("RGB", (W, H), RACK)
+        self.d = ImageDraw.Draw(self.img)
+        self.prev_ops = []      # (what, args) to draw the MPC's own parts on the preview
+
+    def panel(self, x, y, w, h, title, col=TOP):
+        d = self.d
+        d.rounded_rectangle((x, y, x + w, y + h), 10, fill=PANEL, outline=EDGE, width=2)
+        d.rounded_rectangle((x + 2, y + 2, x + w - 2, y + 34), 8, fill=PANEL_TOP)
+        d.rectangle((x + 2, y + 30, x + w - 2, y + 34), fill=PANEL_TOP)
+        d.rectangle((x + 12, y + 33, x + w - 12, y + 35), fill=col)
+        d.text((x + 16, y + 17), title.upper(), font=font(22), fill=CAP, anchor="lm")
+
+    def label(self, cx, cy, txt, size=18, col=LABEL):
+        self.d.text((cx, cy), txt.upper(), font=font(size, False), fill=col, anchor="mm")
+
+    def knob(self, x, y, key):
+        i = self.sk.idx(key)
+        self.kids.append(entry(key, "knob slot", O([("version", 1), ("handleName", "Data")]), bounds(x, y, KW, KH, "Yes", True),
+                               [("Data", "Parameter %d" % i)]))
+        self.prev_ops.append(("knob", (x, y, i)))
+
+    def bar(self, x, y, key, colour="top"):
+        i = self.sk.idx(key)
+        self.kids.append(entry(key, "bar " + colour, O([("version", 1), ("handleName", "Data")]), bounds(x, y, SW, 230, "Yes", True),
+                               [("Data", "Parameter %d" % i)]))
+        self.prev_ops.append(("bar", (x, y, i, colour)))
+
+    def button(self, x, y, w, h, key, step, steps, text, col=TOP, momentary=False, when=None, small=False, toggle=False):
+        """One image button: a toggle (steps 2, step 1) or one of a radio group (the parameter's steps); lit = the
+        parameter at `step`. Momentary: back to off when the finger lifts (ResetOnGestureEnd)."""
+        i = self.sk.idx(key)
+        on, off = self.sk.button_images(w, h, text, col, small)
+        handle = ("ResetOnGestureEnd/" if momentary else "") + "Parameter %d" % i
+        data = O([("version", 2), ("onImage", on), ("offImage", off), ("buttonId", step), ("numButtonsInGroup", 1 if toggle else steps),
+                  ("handleName", handle), ("gestureBehaviour", "Instant")])
+        self.kids.append(entry("%s %d" % (key, step), "Button", data, bounds(x, y, w, h, "Yes", True, when)))
+        self.prev_ops.append(("button", (x, y, i, step, on, off, when)))
+
+    def radio(self, x, y, w, h, key, cols, col=TOP, gap=8, skip=(), when=None, small=False):
+        """A parameter's choices as a grid of buttons (cols across), option texts from the plugin."""
+        p = self.sk.param(key)
+        n = len(p["options"])
+        self.sk.discrete(key)
+        k = 0
+        for s in range(n):
+            if s in skip:
+                continue
+            cx, cy = x + (k % cols) * (w + gap), y + (k // cols) * (h + gap)
+            self.button(cx, cy, w, h, key, s, n, p["options"][s], col, when=when, small=small)
+            k += 1
+
+    def tab(self):
+        path = "page_%s.png" % self.name.lower()
+        self.img.save(os.path.join(self.sk.skin_dir, path))
+        root = component(self.kids, background=bg(argb(RACK), path))
+        return O([("version", 1), ("tabName", self.name), ("fnKeyIndex", self.fn), ("fnKeySubIndex", 0),
+                  ("componentDefinition", root), ("qlinkBoundsData", [])])
+
+    def qlink_map(self):
+        q = O([("Q-Link %d" % (n + 1), -1) for n in range(16)])
+        # screen order: top row first (Q-Links 13-16), then 9-12, 5-8, 1-4, as the knobs sit beside the screen
+        order = [13, 14, 15, 16, 9, 10, 11, 12, 5, 6, 7, 8, 1, 2, 3, 4]
+        for slot, key in enumerate(self.qlinks[:16]):
+            if key:
+                q[order[slot] - 1] = ("Q-Link %d" % order[slot], self.sk.idx(key))
+        return O([("Tab", self.fn + 1), ("SubTab", 1), ("Bank Direction", "Row"), ("Q-Links", q)])
+
+    def preview(self):
+        """The artwork with rough stand-ins for what the MPC draws (knobs, bars, values, lit buttons) at the defaults."""
+        im = self.img.copy()
+        d = ImageDraw.Draw(im)
+        for what, a in self.prev_ops:
+            if what == "knob":
+                x, y, i = a
+                cx, cy, r = x + KW // 2, y + 46, 34
+                d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(0x16, 0x17, 0x19), outline=(0x55, 0x58, 0x5d), width=3)
+                f = self.sk.norm(i)
+                ang = math.radians(225 - 270 * f)
+                d.line((cx, cy, cx + r * 0.8 * math.cos(ang), cy - r * 0.8 * math.sin(ang)), fill=CAP, width=4)
+                d.text((cx, y + 92), self.sk.text(i), font=font(18, False), fill=CAP, anchor="mm")
+                d.text((cx, y + 117), self.sk.params[i]["name"].upper(), font=font(17, False), fill=LABEL, anchor="mm")
+            elif what == "bar":
+                x, y, i, colour = a
+                col = {"top": TOP, "drums": DRUMS, "bass": BASS, "chords": CHORDS, "lead": LEAD, "arp": ARP, "marble": MARBLE}[colour]
+                bx = x + (SW - 26) // 2
+                d.rectangle((bx, y + 6, bx + 26, y + 166), fill=EDGE, outline=PANEL_TOP)
+                f = self.sk.norm(i)
+                d.rectangle((bx + 2, y + 164 - int(156 * f), bx + 24, y + 164), fill=col)
+                d.text((x + SW // 2, y + 182), self.sk.text(i), font=font(18, False), fill=CAP, anchor="mm")
+                d.text((x + SW // 2, y + 210), self.sk.params[i]["name"].upper(), font=font(15, False), fill=LABEL, anchor="mm")
+            elif what == "button":
+                x, y, i, step, on, off, when = a
+                if when and not self.sk.when_ok(when):
+                    continue
+                lit = self.sk.params[i].get("default", 0) == step
+                im.paste(Image.open(os.path.join(self.sk.skin_dir, on if lit else off)), (x, y))
+        return im
+
+
+class Skin:
+    def __init__(self, params, out):
+        self.params = params
+        self.keys = {p["key"]: i for i, p in enumerate(params)}
+        self.out = out
+        self.skin_dir = os.path.join(out, "Plugin Skins")
+        os.makedirs(self.skin_dir, exist_ok=True)
+        self.images = {}
+        self.repl = {}
+
+    def idx(self, key):
+        if key not in self.keys:
+            raise SystemExit("make_skin: no parameter %r" % key)
+        return self.keys[key]
+
+    def param(self, key):
+        return self.params[self.idx(key)]
+
+    def steps(self, i):
+        p = self.params[i]
+        return len(p["options"]) if p.get("options") else p["max"] + 1
+
+    def norm(self, i):
+        n = self.steps(i)
+        return self.params[i].get("default", 0) / (n - 1) if n > 1 else 0.0
+
+    def text(self, i):
+        p = self.params[i]
+        v = p.get("default", 0)
+        return str(p["options"][v]) if p.get("options") else str(v)
+
+    def discrete(self, key):
+        """A choice the MPC steps through as the plugin's options (data wheel, Q-Link, buttons)."""
+        i = self.idx(key)
+        self.repl[i] = self.param(key)["options"]
+
+    def enabled(self, key, step):
+        i = self.idx(key)
+        self.discrete(key)
+        return "IndexedEnabling/%d/%d/Parameter %d" % (step, self.steps(i), i)
+
+    def when_ok(self, handles):
+        for h in handles:
+            _, s, n, par = h.split("/")
+            i = int(par.split()[1])
+            if self.params[i].get("default", 0) != int(s):
+                return False
+        return True
+
+    def button_images(self, w, h, text, col, small=False):
+        """A key cap with an LED: off (dark LED) and on (lit LED, accent glow); the text baked in."""
+        k = (w, h, text, col, small)
+        if k in self.images:
+            return self.images[k]
+        n = len(self.images)
+        names = ("btn%d_on.png" % n, "btn%d_off.png" % n)
+        for lit, nm in zip((True, False), names):
+            im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+            d = ImageDraw.Draw(im)
+            d.rounded_rectangle((0, 0, w - 1, h - 1), 8, fill=(0x30, 0x33, 0x37) if not lit else (0x38, 0x3b, 0x40),
+                                outline=col if lit else EDGE, width=2)
+            led = (8, 8, 8 + 18, 8 + 6)
+            d.rounded_rectangle(led, 3, fill=col if lit else (0x1a, 0x1b, 0x1d))
+            size = 20 if small else 24
+            f = font(size)
+            t = text
+            while f.getlength(t) > w - 12 and len(t) > 3:
+                t = t[:-1]
+            d.text((w / 2, h / 2 + 5), t, font=f, fill=CAP if lit else LABEL, anchor="mm")
+            im.save(os.path.join(self.skin_dir, nm))
+        self.images[k] = names
+        return names
+
+    def write(self, pages, version, program_qlinks):
+        tabs = [p.tab() for p in pages]
+        tui = O([("pageData", O([
+            ("version", 1),
+            ("componentDefinitions", O([("version", 2), ("importFiles", []),
+                                        ("localComponentDefinitions", [O([("key", k), ("value", v)]) for k, v in library()])])),
+            ("replacementStrings", [O([("key", "Parameter %d" % i), ("value", list(o))]) for i, o in sorted(self.repl.items())]),
+            ("info", O([("version", 1), ("type", "CompleteDescription")])),
+            ("tabs", tabs)]))])
+        open(os.path.join(self.skin_dir, "TUI.json"), "w").write(dump(tui) + "\n")
+        prog = O([("Q-Link %d" % (n + 1), self.idx(k) if k else -1) for n, k in enumerate(program_qlinks)])
+        ql = O([("version", 4), ("info", O([("version", 1), ("type", "CompleteDescription")])),
+                ("Screen Mode Q-Links", O([("version", 4), ("map", [p.qlink_map() for p in pages])])),
+                ("Program Mode Q-Links", prog)])
+        open(os.path.join(self.skin_dir, "Q-Links.json"), "w").write(dump(ql) + "\n")
+        open(os.path.join(self.out, "version.xml"), "w").write(
+            '<?xml version="1.0" encoding="utf-8"?>\n<plugincontent version="1.0">\n    <version>%s</version>\n'
+            '    <uiversion>0.1.0.0</uiversion>\n</plugincontent>\n' % version)
+        prev = os.path.join(self.out, "preview")
+        os.makedirs(prev, exist_ok=True)
+        for p in pages:
+            p.preview().save(os.path.join(prev, "%s.png" % p.name.lower()))
+
+
+def build(params, out, version):
+    sk = Skin(params, out)
+    pages = []
+
+    # PLAY: the app's Play page
+    pg = Page(sk, "PLAY", 0)
+    pg.panel(16, 8, 300, 300, "GEN-1")
+    pg.radio(30, 56, 130, 52, "source", 2)
+    pg.radio(30, 120, 130, 52, "scale", 2)
+    pg.knob(24, 176, "key")
+    pg.knob(174, 176, "seed")
+    pg.panel(328, 8, 690, 300, "GROOVE")
+    for n, k in enumerate(("swing", "feel", "mutate", "fill_every", "space")):
+        pg.knob(340 + n * 134, 50, k)
+    pg.label(470, 214, "changes")
+    pg.radio(340, 236, 140, 56, "changes", 3)
+    pg.panel(16, 318, 330, 302, "DENSITY", DRUMS)
+    for n, (k, c) in enumerate((("drums_dens", "drums"), ("bass_dens", "bass"), ("chord_dens", "chords"), ("lead_dens", "lead"))):
+        pg.bar(30 + n * 78, 358, k, c)
+    pg.panel(358, 318, 660, 302, "PERFORM", LEAD)
+    pg.button(372, 360, 200, 110, "hold_fill", 1, 2, "HOLD FILL", LEAD, momentary=True, toggle=True)
+    pg.button(584, 360, 200, 110, "drop", 1, 2, "DROP", LEAD, momentary=True, toggle=True)
+    pg.button(796, 360, 206, 110, "panic", 1, 2, "PANIC", MUTE, momentary=True, toggle=True)
+    pg.knob(372, 482, "macro")
+    pg.label(650, 498, "macro to")
+    pg.radio(516, 522, 150, 56, "macro_to", 3)
+    pg.qlinks = ["swing", "feel", "mutate", "fill_every", "space", "key", "seed", "macro",
+                 "drums_dens", "bass_dens", "chord_dens", "lead_dens", "changes", "macro_to", "source", "scale"]
+    pages.append(pg)
+
+    # STYLE: genre first, then that genre's styles (Grumo, 2026-12-08)
+    pg = Page(sk, "STYLE", 1)
+    pg.panel(16, 8, 1002, 150, "GENRE")
+    pg.radio(30, 50, 188, 46, "genre", 5, gap=8)
+    pg.panel(16, 168, 1002, 452, "STYLE", DRUMS)
+    genres = sk.param("genre")["options"]
+    for g in range(len(genres)):
+        key = "style_" + ("hip fnk rnb elc brk hse bas idm wld".split()[g])
+        pg.radio(30, 210, 188, 74, key, 5, DRUMS, gap=8, skip=(0,), when=[sk.enabled("genre", g)], small=True)
+    pg.qlinks = ["genre", "style"]
+    pages.append(pg)
+
+    # PARTS: each part on / off, its instrument and channel; Band as the shortcut
+    pg = Page(sk, "PARTS", 2)
+    pg.panel(16, 8, 1002, 612, "PARTS")
+    parts = [("drums", "Drums"), ("bass", "Bass"), ("chords", "Chords"), ("lead", "Lead"), ("arp", "Arp"), ("kick", "Kick"),
+             ("marble", "Marble")]
+    ch = {"drums": "drums_ch", "bass": "bass_ch", "chords": "chords_ch", "lead": "lead_ch", "arp": "arp_ch", "kick": "kick_ch",
+          "marble": "marble_ch"}
+    for n, (p, name) in enumerate(parts):
+        x = 30 + n * 140
+        pg.button(x, 52, 128, 70, p + "_on", 1, 2, name, PART_COL[p], toggle=True)
+        pg.knob(x - 1, 136, p + "_inst")
+        pg.knob(x - 1, 276, ch[p])
+    pg.label(110, 448, "band")
+    pg.radio(30, 470, 182, 56, "band", 5)
+    pg.qlinks = [p + "_inst" for p, _ in parts[:4]] + [p + "_inst" for p, _ in parts[4:]] + [None] + \
+        [ch[p] for p, _ in parts[:4]] + [ch[p] for p, _ in parts[4:]] + ["band"]
+    pages.append(pg)
+
+    program = ["style", "key", "scale", "seed", "swing", "feel", "mutate", "macro",
+               "drums_dens", "bass_dens", "chord_dens", "lead_dens", "fill_every", "space", "band", "changes"]
+    sk.write(pages, version, program)
+    return pages
+
+
+if __name__ == "__main__":
+    params = json.load(open(sys.argv[1]))["params"]
+    out = sys.argv[2]
+    pages = build(params, out, sys.argv[3])
+    print("skin: %d pages -> %s" % (len(pages), out))

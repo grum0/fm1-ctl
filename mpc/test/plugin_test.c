@@ -11,9 +11,15 @@ static int fails;
 
 static VstTimeInfo ti;
 
+static int automated[200], updates;   /* 0.5.9: what the plugin reported (from its worker thread) */
+
 static intptr_t host(AEffect *e, int32_t op, int32_t idx, intptr_t val, void *ptr, float opt)
 {
-    (void)e; (void)idx; (void)val; (void)ptr; (void)opt;
+    (void)e; (void)val; (void)ptr; (void)opt;
+    if (op == 0 && idx >= 0 && idx < 200)
+        __atomic_fetch_add(&automated[idx], 1, __ATOMIC_RELAXED);
+    if (op == 42)
+        __atomic_fetch_add(&updates, 1, __ATOMIC_RELAXED);
     return op == audioMasterGetTime ? (intptr_t)&ti : 0;
 }
 
@@ -659,6 +665,21 @@ int main(void)
                     CHECK(pst && !strstr((const char *)pst, "PART_MUTE") && !strstr((const char *)pst, "PART_SOLO"),
                           "mutes and solos not saved");
 #undef PAD
+                    /* 0.5.9: what the pads moved goes back to the host (the worker reports it within about 100 ms);
+                     * what the host set itself doesn't */
+                    {
+                        struct timespec w = { 0, 350000000L };
+                        nanosleep(&w, NULL);
+                        const int a_style = __atomic_load_n(&automated[P_STYLE], __ATOMIC_RELAXED),
+                                  a_seed = __atomic_load_n(&automated[P_SEED], __ATOMIC_RELAXED),
+                                  a_genre = __atomic_load_n(&automated[P_GSTYLE0 + gen_style_cat(par_get(s, P_STYLE))],
+                                                            __ATOMIC_RELAXED),
+                                  a_base = __atomic_load_n(&automated[P_PAD_BASE], __ATOMIC_RELAXED);
+                        CHECK(a_style >= 1 && a_seed >= 1 && a_genre >= 1 && a_base == 0 &&
+                                  __atomic_load_n(&updates, __ATOMIC_RELAXED) >= 1,
+                              "reported: style %d seed %d genre picker %d, Pads from (host-set) %d, updates %d", a_style,
+                              a_seed, a_genre, a_base, updates);
+                    }
                     e->setParameter(e, P_STYLE, (float)style0 / (float)(GEN_NSTYLES - 1));
                 }
             }

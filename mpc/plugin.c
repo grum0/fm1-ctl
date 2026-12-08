@@ -88,7 +88,7 @@ enum {
     effGetPlugCategory = 35, effGetEffectName = 45, effGetVendorString = 47, effGetProductString = 48,
     effGetVendorVersion = 49, effCanDo = 51, effGetVstVersion = 58,
     kPlugCategSynth = 2,
-    audioMasterGetTime = 7,
+    audioMasterAutomate = 0, audioMasterGetTime = 7, audioMasterUpdateDisplay = 42,
     kVstTransportPlaying = 1 << 1, kVstTransportCycleActive = 1 << 2,
     kVstPpqPosValid = 1 << 9, kVstTempoValid = 1 << 10, kVstCyclePosValid = 1 << 12
 };
@@ -338,6 +338,7 @@ enum {
     S_SLOT,                                /* 0.5.0: app presets loaded */
     S_PAD_N, S_PAD_LAST, S_PAD_CH,         /* 0.5.3: notes heard from the track's pads, the last one and its channel */
     S_SND_SENT,                            /* 0.5.8: instrument controls sent */
+    S_REPORTED,                            /* 0.5.9: display updates asked of the host */
     NSTAT
 };
 
@@ -400,6 +401,7 @@ typedef struct {
     /* worker */
     pthread_t thread;
     int thread_on, stop;
+    int rep[NPAR];              /* 0.5.9: each parameter's value as the host last knew it (set by it, or reported) */
     char report_path[512];
     char preset_dir[512];       /* 0.5.0: where the app's presets were looked for */
     PresetTable *presets;       /* 0.5.1: this copy's (NULL: none could be read) */
@@ -1337,6 +1339,38 @@ static int reports(Inst *s)
     return par_get(s, P_SOURCE) != 1 && !br_owned();
 }
 
+/* 0.5.9: the host only knows the values it set itself. What the plugin moves on its own (pads, Band's switches, the
+ * genre pickers following Style, an instrument's channel, the Sounds slots, presets) goes back to it here, so the
+ * plugin page and a skin's controls and when= panels follow. As Open MPC's wrapper does: audioMasterAutomate per
+ * moved value from a thread of our own (on the audio thread it can wait on the MPC's UI thread), and an
+ * UpdateDisplay at most once a second (the MPC rebuilds its preset list on each). A restore and a program change
+ * are not news: the host reads those back itself. */
+static void report_params(Inst *s, long now, long *upd_at)
+{
+    int any = 0;
+    for (int i = 0; i < NPAR; i++) {
+        if (i == P_STATUS || g_steps[i] < 2)
+            continue;
+        const int v = par_get(s, i);
+        int last = __atomic_load_n(&s->rep[i], __ATOMIC_RELAXED);
+        if (v != last && __atomic_compare_exchange_n(&s->rep[i], &last, v, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+            s->master(&s->fx, audioMasterAutomate, i, 0, NULL, (float)v / (float)(g_steps[i] - 1));
+            any = 1;
+        }
+    }
+    if (any && now - *upd_at >= 1000) {
+        s->master(&s->fx, audioMasterUpdateDisplay, 0, 0, NULL, 0.0f);
+        *upd_at = now;
+        st_inc(s, S_REPORTED);
+    }
+}
+
+static void rep_sync(Inst *s)       /* (the host has these values: nothing to report) */
+{
+    for (int i = 0; i < NPAR; i++)
+        __atomic_store_n(&s->rep[i], par_get(s, i), __ATOMIC_RELAXED);
+}
+
 static void *worker(void *arg)
 {
     Inst *s = (Inst *)arg;
@@ -1346,7 +1380,7 @@ static void *worker(void *arg)
     w->open_tried = -100000;
 
     const long t0 = ms_now();
-    long next_report = t0, last = t0;
+    long next_report = t0, last = t0, upd_at = t0 - 1000;
     while (!__atomic_load_n(&s->stop, __ATOMIC_RELAXED)) {
         const long now = ms_now();
         const double dt = (double)(now - last) / 1000.0;
@@ -1438,6 +1472,7 @@ static void *worker(void *arg)
             write_report(s, w, now - t0);
             next_report = now + 2000;
         }
+        report_params(s, now, &upd_at);     /* (0.5.9) */
         sleep_ms(100);
     }
     ramp_off(w);
@@ -1478,6 +1513,7 @@ static void set_parameter(AEffect *e, int32_t i, float v)
     if (v > 1.0f) v = 1.0f;
     int k = (int)(v * (float)(n - 1) + 0.5f);
     k = k < 0 ? 0 : k >= n ? n - 1 : k;
+    __atomic_store_n(&s->rep[i], k, __ATOMIC_RELAXED);   /* (0.5.9: the host knows this one) */
     if (i == P_BAND && k != par_get(s, P_BAND))
         set_on_mask(s, BAND_PARTS[k % 5]);     /* (0.5.5: Band is a shortcut: it sets the seven parts' switches) */
     if (i >= P_GSTYLE0 && i <= P_GSTYLE_LAST && k != par_get(s, i)) {
@@ -1748,6 +1784,7 @@ static void set_chunk(Inst *s, const char *data, intptr_t size)
     }
     __atomic_store_n(&s->genre_style, -1, __ATOMIC_RELAXED);   /* (0.5.7: the pickers follow the restored Style) */
     snd_load(s, par_get(s, P_SND_INST));       /* (0.5.8: the slots as the state's controls; sent after the restore) */
+    rep_sync(s);                                /* (0.5.9: the host has the state it gave) */
     if (!saw_on)                    /* (0.5.5: a state from before the parts' own parameters: its parts, exactly) */
         for (int p = 0; p < GEN_NPARTS; p++)
             par_set(s, P_ON0 + p, s->pend_vals[F_PART(p, PF_ON)] == 1);
@@ -1807,6 +1844,7 @@ static void set_program(Inst *s, int idx)
                 par_set(s, P_INST0 + p, best);
         }
         genre_follow(s, par_get(s, P_STYLE));
+        rep_sync(s);                            /* (0.5.9: hosts read the parameters again after a program change) */
         __atomic_store_n(&s->prog_req, idx, __ATOMIC_RELEASE);
         return;
     }
@@ -1814,6 +1852,7 @@ static void set_program(Inst *s, int idx)
         if (!strcmp(gen_style_short(st), PROGRAMS[idx])) {
             par_set(s, P_STYLE, st);
             genre_follow(s, st);
+            rep_sync(s);
             break;
         }
 }
@@ -2050,6 +2089,7 @@ __attribute__((visibility("default"))) AEffect *VSTPluginMain(audioMasterCallbac
         g_pdef_ok = 1;
         memcpy(g_pdef, s->par, sizeof g_pdef);
     }
+    memcpy(s->rep, s->par, sizeof s->rep);      /* (0.5.9: the defaults are the host's too) */
     xp_reset(&s->xp);
     tp_reset(&s->tp);
     out_init(&s->out);

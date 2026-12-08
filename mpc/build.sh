@@ -78,6 +78,13 @@ cat > "$DIR/plugin.json" <<JSON
 }
 JSON
 cp porttest-readme.txt "out/$NAME - read me.txt"
+# 0.5.9: the touchscreen skin, when skin/build_skin.sh has made it (CI does, on the host, before this)
+if [ -d "skin/out/Plugin Skins" ]; then
+    cp -r "skin/out/Plugin Skins" "$DIR/"
+    cp skin/out/version.xml "$DIR/"
+else
+    echo "no skin (run skin/build_skin.sh first): the MPC shows its default page"
+fi
 # 0.5.0: where the app's exported preset slots go (read when the plugin loads)
 mkdir -p "$DIR/GEN-1 presets"
 printf '%s\n' "Put preset slots exported from the GEN-1 app (Rig > Preset slots > Export) in this folder." \
