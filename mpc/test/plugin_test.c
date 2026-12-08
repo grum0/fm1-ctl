@@ -68,7 +68,7 @@ int main(void)
     CHECK(e && e->magic == kEffectMagic && e->object && e->resvd2 == 0, "identity");
     if (!e)
         return 1;
-    CHECK(e->numParams == NPAR && NPAR == 81 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
+    CHECK(e->numParams == NPAR && NPAR == 123 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
     CHECK(e->processReplacing && e->setParameter && e->getParameter && e->process, "functions");
 
     char buf[64];
@@ -350,6 +350,61 @@ int main(void)
                 e->dispatcher(e, effGetChunk, 0, 0, &gst, 0.0f);
                 CHECK(gst && strstr((const char *)gst, "\nplugin.Style ELC=") && strstr((const char *)gst, "\nplugin.Bass inst=2\n"),
                       "pickers and instruments saved");
+            }
+            /* 0.5.8: the Sounds page. The Tanzbaer's offsets resend its sound; an instrument's controls go on the
+             * channel of the part that plays it, are kept per instrument, saved, and sent again after a restore */
+            {
+                const int tz0 = st_get(s, S_TZ_SENT);
+                e->setParameter(e, P_TZOFS0, 137.0f / 254.0f);           /* BD decay +10 */
+                e->processReplacing(e, NULL, out, 128);
+                e->dispatcher(e, effGetParamDisplay, P_TZOFS0, 0, buf, 0.0f);
+                CHECK(br_get(F_TANZ_OFS0) == 10 && st_get(s, S_TZ_SENT) == tz0 + 1 && !strcmp(buf, "+10"),
+                      "Tanzbaer offset: engine %d, sound sent %d, '%s'", br_get(F_TANZ_OFS0), st_get(s, S_TZ_SENT) - tz0, buf);
+                e->setParameter(e, P_TZOFS0, 127.0f / 254.0f);
+                e->setParameter(e, P_SND_INST, 4.0f / (float)(NINST - 1));   /* Monologue */
+                e->dispatcher(e, effGetParamDisplay, P_SND_INST, 0, buf, 0.0f);
+                CHECK(!strcmp(buf, "Monologue") && g_snd_n[4] == 22 && g_snd[4][11].num == 43, "Monologue's page: %s, %d controls",
+                      buf, g_snd_n[4]);
+                const int sent0 = st_get(s, S_SND_SENT);
+                e->setParameter(e, P_SND0 + 11, 100.0f / 127.0f);   /* its filter cutoff, CC 43 */
+                e->processReplacing(e, NULL, out, 128);
+                int cut = 0;
+                for (int i = 0; i < s->last_n; i++)
+                    cut += s->ev[i].st == (0xB0 | par_get(s, P_CH_LEAD)) && s->ev[i].note == 43 && s->ev[i].vel == 100 &&
+                           s->ev[i].frame == 0;
+                e->dispatcher(e, effGetParamDisplay, P_SND0 + 11, 0, buf, 0.0f);
+                CHECK(cut == 1 && st_get(s, S_SND_SENT) == sent0 + 1 && !strcmp(buf, "100"), "cutoff sent %d, text '%s'", cut, buf);
+                e->setParameter(e, P_SND_INST, 2.0f / (float)(NINST - 1));   /* the MB-33: no controls */
+                e->dispatcher(e, effGetParamDisplay, P_SND0, 0, buf, 0.0f);
+                CHECK(!strcmp(buf, "-"), "MB-33 slot '%s'", buf);
+                e->setParameter(e, P_SND_INST, 9.0f / (float)(NINST - 1));   /* the ST-224: its effect type, by name */
+                e->setParameter(e, P_SND0, (float)snd_slot(9, 0, 3) / 127.0f);
+                e->dispatcher(e, effGetParamDisplay, P_SND0, 0, buf, 0.0f);
+                e->processReplacing(e, NULL, out, 128);
+                int pc = 0;
+                for (int i = 0; i < s->last_n; i++)
+                    pc += (s->ev[i].st & 0xF0) == 0xC0 && s->ev[i].note == 3;
+                CHECK(!strcmp(buf, "Chorus") && pc == 1, "ST-224 effect '%s', program changes %d", buf, pc);
+                e->setParameter(e, P_SND_INST, 4.0f / (float)(NINST - 1));
+                CHECK(par_get(s, P_SND0 + 11) == 100, "back on the Monologue: its cutoff %d", par_get(s, P_SND0 + 11));
+                void *sst = NULL;
+                intptr_t sn = e->dispatcher(e, effGetChunk, 0, 0, &sst, 0.0f);
+                static char sv[65536];
+                CHECK(sn > 0 && sn < (intptr_t)sizeof sv && strstr((const char *)sst, "\nsound.monologue.11=100\n") &&
+                          strstr((const char *)sst, "\nsound.st224.0=3\n") && !strstr((const char *)sst, "sound.mb33"),
+                      "controls saved");
+                if (sn > 0 && sn < (intptr_t)sizeof sv) {
+                    memcpy(sv, sst, (size_t)sn);
+                    e->dispatcher(e, effSetChunk, 0, 22, (void *)"GEN-1 plugin state 1\n\n", 0.0f);
+                    CHECK(s->snd[4][11] == 0xFF, "an empty state clears them");
+                    e->processReplacing(e, NULL, out, 128);
+                    const int sent1 = st_get(s, S_SND_SENT);
+                    e->dispatcher(e, effSetChunk, 0, sn, sv, 0.0f);
+                    e->processReplacing(e, NULL, out, 128);
+                    CHECK(s->snd[4][11] == 100 && par_get(s, P_SND0 + 11) == 100 && st_get(s, S_SND_SENT) == sent1 + 2,
+                          "restored and sent again: %d", st_get(s, S_SND_SENT) - sent1);
+                }
+                e->setParameter(e, P_SND_INST, 0.0f);
             }
             /* programs: names, a style each, and picking the same one again changes nothing */
             CHECK(e->dispatcher(e, effGetProgramNameIndexed, 2, 0, buf, 0.0f) == 1 && !strcmp(buf, "Boom Bap"), "program 2 '%s'", buf);
@@ -798,7 +853,7 @@ int main(void)
         CHECK(strstr(text, "GEN-1 Port Test") && strstr(text, "starts 7, stops 7") && strstr(text, "CV out: Ramp (n/a)"),
               "report contents:\n%s", text);
         CHECK(strstr(text, "Private") != NULL, "report says what it found of the Private port");
-        CHECK(strstr(text, "state: saved 9 times, restored 10 (1 not ours, 8 reached the engine)") &&
+        CHECK(strstr(text, "state: saved 10 times, restored 12 (1 not ours, 10 reached the engine)") &&
               strstr(text, "GEN-1 page: swing 10"), "report's state lines:\n%s", text);
         remove(path);
     }

@@ -121,6 +121,8 @@ enum {
     P_ON0, P_ON_LAST = P_ON0 + GEN_NPARTS - 1,  /* 0.5.5: each part on / off (GEN-1's part order) */
     P_GENRE, P_GSTYLE0, P_GSTYLE_LAST = P_GSTYLE0 + GEN_NCATS - 1,   /* 0.5.7: genre, then a style per genre */
     P_INST0, P_INST_LAST = P_INST0 + GEN_NPARTS - 1,                /* 0.5.7: each part's instrument */
+    P_TZOFS0, P_TZOFS_LAST = P_TZOFS0 + TANZ_NOFS - 1,              /* 0.5.8: the Tanzbaer's offsets */
+    P_SND_INST, P_SND0, P_SND_LAST = P_SND0 + 24,                   /* 0.5.8: an instrument's controls */
     NPAR
 };
 
@@ -137,7 +139,13 @@ static const char *const PAR_NAME[NPAR] = {
     "Drums on", "Chords on", "Arp on", "Bass on", "Lead on", "Kick on", "Marble on",
     "Genre", "Style HIP", "Style FNK", "Style RNB", "Style ELC", "Style BRK", "Style HSE", "Style BAS", "Style IDM",
     "Style WLD",
-    "Drums inst", "Chords inst", "Arp inst", "Bass inst", "Lead inst", "Kick inst", "Marble inst"
+    "Drums inst", "Chords inst", "Arp inst", "Bass inst", "Lead inst", "Kick inst", "Marble inst",
+    "Tz BD decay", "Tz BD tone", "Tz SD tone", "Tz SD noise", "Tz SD decay", "Tz CP filter", "Tz CP decay",
+    "Tz CP attack", "Tz TT decay", "Tz CO decay", "Tz CB decay", "Tz CL decay", "Tz CY tone", "Tz CY decay",
+    "Tz CH decay", "Tz OH decay",
+    "Sounds of", "Sound 1", "Sound 2", "Sound 3", "Sound 4", "Sound 5", "Sound 6", "Sound 7", "Sound 8", "Sound 9",
+    "Sound 10", "Sound 11", "Sound 12", "Sound 13", "Sound 14", "Sound 15", "Sound 16", "Sound 17", "Sound 18",
+    "Sound 19", "Sound 20", "Sound 21", "Sound 22", "Sound 23", "Sound 24", "Sound 25"
 };
 static const int PAR_STEPS[NPAR] = { 3, 2, 16, 16, 16, 16, 5, 1, 2, 41, 2, 3, 8, 3, 4, 2, 2, GEN_NSTYLES, 12, 2, 10000, 5,
                                      /* 0.4.0: from the engine's ranges at load (g_steps) */ };
@@ -165,6 +173,14 @@ static const EngMap EMAP[] = {
     /* 0.5.5: for the skin's Drums page (Grids X and Y as two knobs, Grumo 2026-12-08) */
     { P_GX, F_GX }, { P_GY, F_GY }, { P_CHAOS, F_CHAOS }, { P_KDENS, F_DENS_GRP0 }, { P_SDENS, F_DENS_GRP0 + 1 },
     { P_PDENS, F_DENS_GRP0 + 2 }, { P_GHOSTS, F_GHOSTS },
+    /* 0.5.8: the Tanzbaer's offsets on its style sound (TANZ_CCS order, no tunings: they follow the key), as the app's
+     * Control page keeps them */
+    { P_TZOFS0, F_TANZ_OFS0 }, { P_TZOFS0 + 1, F_TANZ_OFS0 + 1 }, { P_TZOFS0 + 2, F_TANZ_OFS0 + 2 },
+    { P_TZOFS0 + 3, F_TANZ_OFS0 + 3 }, { P_TZOFS0 + 4, F_TANZ_OFS0 + 4 }, { P_TZOFS0 + 5, F_TANZ_OFS0 + 5 },
+    { P_TZOFS0 + 6, F_TANZ_OFS0 + 6 }, { P_TZOFS0 + 7, F_TANZ_OFS0 + 7 }, { P_TZOFS0 + 8, F_TANZ_OFS0 + 8 },
+    { P_TZOFS0 + 9, F_TANZ_OFS0 + 9 }, { P_TZOFS0 + 10, F_TANZ_OFS0 + 10 }, { P_TZOFS0 + 11, F_TANZ_OFS0 + 11 },
+    { P_TZOFS0 + 12, F_TANZ_OFS0 + 12 }, { P_TZOFS0 + 13, F_TANZ_OFS0 + 13 }, { P_TZOFS0 + 14, F_TANZ_OFS0 + 14 },
+    { P_TZOFS0 + 15, F_TANZ_OFS0 + 15 },
 };
 /* Grumo's rig as the app has it (Store.kt: INSTRUMENTS, DEFAULT_TARGET): Tanzbaer Lite 4, JV-1010 13, Volca FM 2,
  * MB-33 12, Monologue 3, MBase 11 8, JV-1010 part 2 7 (1-based here). */
@@ -285,6 +301,12 @@ static const struct { const char *key, *name; uint8_t dev, chan; } INST[] = {
 };
 #define NINST ((int)(sizeof INST / sizeof *INST))
 static const uint8_t INST_DEFAULT[GEN_NPARTS] = { 0, 5, 7, 2, 4, 1, 6 };   /* (Store.kt DEFAULT_TARGET) */
+/* 0.5.8: each instrument's controls from the core's profiles (eng_prof_*), copied once at load so the audio thread
+ * only reads tables: CC or program change, number, range, default (-1 none), options ("a|b|c" or "") */
+#define NSND 25
+enum { SK_NONE = -1 };
+static struct { int8_t kind; uint8_t num, lo, hi; int16_t def; const char *name, *opts; } g_snd[NINST][NSND];
+static uint8_t g_snd_n[NINST];
 /* 0.5.7: each genre's styles in the app's order (the style enum's), filled once at load */
 static uint8_t g_cat_n[GEN_NCATS], g_cat_style[GEN_NCATS][GEN_NSTYLES], g_style_pos[GEN_NSTYLES];
 static const char *const BLIP_TXT[3] = { "Off", "Low", "High" };
@@ -315,6 +337,7 @@ enum {
     S_PANIC,                               /* 0.4.2 */
     S_SLOT,                                /* 0.5.0: app presets loaded */
     S_PAD_N, S_PAD_LAST, S_PAD_CH,         /* 0.5.3: notes heard from the track's pads, the last one and its channel */
+    S_SND_SENT,                            /* 0.5.8: instrument controls sent */
     NSTAT
 };
 
@@ -363,6 +386,9 @@ typedef struct {
     int mute_sent, solo_sent;   /* 0.5.6, audio thread: the mutes / solos last sent (-1: none) */
     uint32_t rng;               /* 0.5.6, audio thread: New seed's numbers (xorshift: rand() may lock) */
     int genre_style;            /* 0.5.7: the style the genre pickers last followed (-1: follow again) */
+    uint8_t snd[NINST][NSND];   /* 0.5.8: each instrument's controls as set (0xFF: never set, not sent) */
+    uint32_t snd_dirty[NINST];  /* 0.5.8: controls to send (bit per control; set by the host's thread, taken here) */
+    int snd_all;                /* 0.5.8: send every set control again (Start, GEN-1 on, a restore, Panic) */
     int wait_vals[F_COUNT];     /* 0.4.3, audio thread: a set given to the engine that waits for its bar line */
     int waiting;
     uint8_t route[16];          /* 0.4.2, audio thread: each channel's port with Routing = 4 ports */
@@ -403,6 +429,32 @@ static void set_on_mask(Inst *s, unsigned m)
 }
 /* 0.5.7: Genre and the per-genre pickers follow a style: its genre, its place in that genre's list (1..), and "-" (0)
  * in the other genres' pickers, so picking any style there is always a change the host sends */
+/* 0.5.8: a Sound slot's 0..127 and the control's own range */
+static int snd_value(int inst, int i, int k)
+{
+    const int lo = g_snd[inst][i].lo, hi = g_snd[inst][i].hi;
+    return hi > lo ? lo + (k * (hi - lo) + 63) / 127 : lo;
+}
+static int snd_slot(int inst, int i, int v)
+{
+    const int lo = g_snd[inst][i].lo, hi = g_snd[inst][i].hi;
+    return hi > lo ? ((v - lo) * 127 + (hi - lo) / 2) / (hi - lo) : 0;
+}
+/* the slots show the chosen instrument's controls (as set, else their default, else the middle) */
+static void snd_load(Inst *s, int inst)
+{
+    inst %= NINST;
+    for (int i = 0; i < NSND; i++) {
+        if (i >= g_snd_n[inst]) {
+            par_set(s, P_SND0 + i, 0);
+            continue;
+        }
+        const int set = __atomic_load_n(&s->snd[inst][i], __ATOMIC_RELAXED);
+        const int v = set != 0xFF ? set : g_snd[inst][i].def >= 0 ? g_snd[inst][i].def
+                                                                  : (g_snd[inst][i].lo + g_snd[inst][i].hi + 1) / 2;
+        par_set(s, P_SND0 + i, snd_slot(inst, i, v));
+    }
+}
 static void genre_follow(Inst *s, int style)
 {
     style = style < 0 ? 0 : style % GEN_NSTYLES;
@@ -622,6 +674,60 @@ static int tz_emit(Inst *s, int n, int frame, int from)
     return n + s->tz_n;
 }
 
+/* 0.5.8: the instruments' controls that changed (or all that were set, after Start, GEN-1 on, a restore, Panic), as
+ * the app's Control page sends them: on the channel of the part that plays the instrument (else its own), at the
+ * block's start after anything already there. At most 48 a block; the rest go in the next. Audio thread. */
+static int snd_emit(Inst *s, int n)
+{
+    if (__atomic_exchange_n(&s->snd_all, 0, __ATOMIC_ACQ_REL))
+        for (int inst = 0; inst < NINST; inst++) {
+            uint32_t m = 0;
+            for (int c = 0; c < g_snd_n[inst]; c++)
+                if (__atomic_load_n(&s->snd[inst][c], __ATOMIC_RELAXED) != 0xFF)
+                    m |= 1u << c;
+            if (m)
+                __atomic_fetch_or(&s->snd_dirty[inst], m, __ATOMIC_RELAXED);
+        }
+    int at = 0;
+    while (at < n && s->ev[at].frame <= 0)
+        at++;
+    int budget = 48;
+    for (int inst = 0; inst < NINST && budget > 0; inst++) {
+        uint32_t m = __atomic_exchange_n(&s->snd_dirty[inst], 0, __ATOMIC_ACQUIRE);
+        if (!m)
+            continue;
+        int ch = INST[inst].chan - 1;
+        for (int p = GEN_NPARTS - 1; p >= 0; p--)   /* (the first part that plays it) */
+            if (par_get(s, P_INST0 + p) % NINST == inst)
+                ch = par_get(s, P_CH_DRUMS + p) & 15;
+        for (int c = 0; c < g_snd_n[inst] && m; c++) {
+            if (!(m >> c & 1u))
+                continue;
+            if (budget <= 0 || n >= MAX_EV) {
+                __atomic_fetch_or(&s->snd_dirty[inst], m, __ATOMIC_RELAXED);   /* (next block) */
+                budget = 0;
+                break;
+            }
+            m &= ~(1u << c);
+            const int v = __atomic_load_n(&s->snd[inst][c], __ATOMIC_RELAXED);
+            if (v == 0xFF || (g_snd[inst][c].kind != PK_CC && g_snd[inst][c].kind != PK_PC))
+                continue;
+            memmove(&s->ev[at + 1], &s->ev[at], (size_t)(n - at) * sizeof *s->ev);
+            tp_ev *e = &s->ev[at++];
+            n++;
+            budget--;
+            e->frame = 0;
+            e->part = 0xFF;
+            e->port = par_get(s, P_ROUTING) == 1 ? s->route[ch] : 0;
+            e->st = (unsigned char)((g_snd[inst][c].kind == PK_PC ? 0xC0 : 0xB0) | ch);
+            e->note = g_snd[inst][c].kind == PK_PC ? (unsigned char)(v & 127) : g_snd[inst][c].num;
+            e->vel = g_snd[inst][c].kind == PK_PC ? 0 : (unsigned char)(v & 127);
+            st_inc(s, S_SND_SENT);
+        }
+    }
+    return n;
+}
+
 /* The engine's settings from a whole set of values (a restored state, or the defaults for a copy that has just
  * taken the engine), leaving out what the plugin's own parameters set and what is never saved. Audio thread. */
 static void engine_from(Inst *s, const int *vals, const char *has, int slot, int64_t now_ns)
@@ -688,8 +794,10 @@ static void engine_from(Inst *s, const int *vals, const char *has, int slot, int
     for (int i = 0; i < m; i++)
         s->wait_vals[ids[i]] = v[i];
     s->waiting = 1;
-    if (!slot)
+    if (!slot) {
         s->tz_force = 1;                         /* (a preset's new style sends its sound at its bar line) */
+        __atomic_store_n(&s->snd_all, 1, __ATOMIC_RELAXED);   /* (0.5.8: and the instruments' controls) */
+    }
 }
 
 static void process_replacing(AEffect *e, float **in, float **out, int32_t frames)
@@ -759,6 +867,7 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
         tp_reset(&s->tp);
         s->src = src;
         s->tz_force = 1;                        /* (GEN-1 starts: the Tanzbaer's sound, as when the app's output opens) */
+        __atomic_store_n(&s->snd_all, 1, __ATOMIC_RELAXED);
     }
     int blip[8], nblip = 0;
     if (src) {
@@ -847,6 +956,8 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
                 if (k != s->applied[EMAP[i].par]) {
                     s->applied[EMAP[i].par] = k;
                     br_set(EMAP[i].id, g_lo[EMAP[i].par] + k, block_ns);
+                    if (EMAP[i].par >= P_TZOFS0 && EMAP[i].par <= P_TZOFS_LAST)
+                        s->tz_force = 1;            /* (0.5.8: an offset: the Tanzbaer's sound again) */
                 }
             }
         }
@@ -857,6 +968,7 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
         if (panic) {                            /* 0.4.2: the app's panic; the Tanzbaer's sound again after it */
             n += br_panic(block_ns, s->sr, bport, s->ev + n, MAX_EV - n, &dropped);
             s->tz_force = 1;
+            __atomic_store_n(&s->snd_all, 1, __ATOMIC_RELAXED);   /* (0.5.8: Panic resets the controllers) */
             st_inc(s, S_PANIC);
         }
         /* 0.4.1: the Tanzbaer's sound, as the app sends it: on Start, when GEN-1 starts, after a restore, and when
@@ -874,6 +986,9 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
         n += br_block(sp, nsp, flags, t.tempo_ok ? t.tempo : 0.0, s->sr, block_ns, bport, s->ev + n, MAX_EV - n, &dropped);
         if (flags & XP_STOP)
             n = notes_off_cc(s, n, bport);      /* (0.4.2: after the stop's own note-offs) */
+        if (flags & XP_START)
+            __atomic_store_n(&s->snd_all, 1, __ATOMIC_RELAXED);
+        n = snd_emit(s, n);                     /* (0.5.8: the instruments' controls) */
         if (tz_now) {
             n = tz_emit(s, n, 0, before);   /* (at the block's start: after the last source's note-offs, before the notes) */
         } else {
@@ -1119,6 +1234,14 @@ static void write_report(Inst *s, worker_t *w, long uptime_ms)
             st_get(s, S_PAD_N), KEY_TXT[st_get(s, S_PAD_LAST) % 12], st_get(s, S_PAD_LAST) / 12 - 2, st_get(s, S_PAD_LAST),
             st_get(s, S_PAD_CH), KEY_TXT[par_get(s, P_PAD_BASE) % 12], par_get(s, P_PAD_BASE) / 12 - 2,
             par_get(s, P_PAD_BASE), __atomic_load_n(&s->pad_held, __ATOMIC_RELAXED) ? " (one held now)" : "");
+    {
+        int set = 0;
+        for (int i = 0; i < NINST; i++)
+            for (int c = 0; c < g_snd_n[i]; c++)
+                set += __atomic_load_n(&s->snd[i][c], __ATOMIC_RELAXED) != 0xFF;
+        fprintf(f, "sounds: page on %s; %d instrument controls set, sent %d times\n", INST[par_get(s, P_SND_INST) % NINST].name,
+                set, st_get(s, S_SND_SENT));
+    }
     fprintf(f, "app presets: %d in \"%s\" (%d loaded here)\n", prog_count(s) - NPROG, s->preset_dir, st_get(s, S_SLOT));
     fprintf(f, "GEN-1 channels: drums %d, chords %d, arp %d, bass %d, lead %d, kick %d, marble %d (%s); Tanzbaer "
                "sound sent %d times (%d ahead of a bar line); engine taken over %d times; panics %d\n",
@@ -1369,6 +1492,18 @@ static void set_parameter(AEffect *e, int32_t i, float v)
         genre_follow(s, k);
     if (i >= P_INST0 && i <= P_INST_LAST && k != par_get(s, i))
         par_set(s, P_CH_DRUMS + (i - P_INST0), INST[k % NINST].chan - 1);   /* (0.5.7: its channel, as the app) */
+    if (i == P_SND_INST && k != par_get(s, i)) {
+        par_set(s, i, k);
+        snd_load(s, k);                         /* (0.5.8: the slots show this instrument's controls) */
+        return;
+    }
+    if (i >= P_SND0 && i <= P_SND_LAST && k != par_get(s, i)) {
+        const int inst = par_get(s, P_SND_INST) % NINST, c = i - P_SND0;
+        if (c < g_snd_n[inst]) {                /* (0.5.8: kept per instrument, sent by the next block) */
+            __atomic_store_n(&s->snd[inst][c], (uint8_t)snd_value(inst, c, k), __ATOMIC_RELAXED);
+            __atomic_fetch_or(&s->snd_dirty[inst], 1u << c, __ATOMIC_RELEASE);
+        }
+    }
     par_set(s, i, k);
 }
 
@@ -1384,6 +1519,29 @@ static void param_text(Inst *s, int i, char *dst)
 {
     char b[STR_MAX + 1];
     int k = par_get(s, i);
+    if (i >= P_SND0 && i <= P_SND_LAST) {        /* (0.5.8: the control's value, or its option's name) */
+        const int inst = par_get(s, P_SND_INST) % NINST, c = i - P_SND0;
+        if (c >= g_snd_n[inst]) {
+            snprintf(b, sizeof b, "-");
+        } else {
+            const int v = snd_value(inst, c, k);
+            const char *o = g_snd[inst][c].opts;
+            int idx = v - g_snd[inst][c].lo;
+            while (o && *o && idx > 0) {     /* (the idx-th of "a|b|c") */
+                const char *bar = strchr(o, '|');
+                o = bar ? bar + 1 : NULL;
+                idx--;
+            }
+            if (o && *o) {
+                size_t len = strcspn(o, "|");
+                snprintf(b, sizeof b, "%.*s", (int)(len > 12 ? 12 : len), o);
+            } else {
+                snprintf(b, sizeof b, "%d", v);
+            }
+        }
+        copy_str(dst, b);
+        return;
+    }
     if (i >= P_GSTYLE0 && i <= P_GSTYLE_LAST) {  /* (0.5.7: a genre's styles by short name; 0 "-") */
         const int c = i - P_GSTYLE0;
         snprintf(b, sizeof b, "%s", k > 0 && k <= g_cat_n[c] ? gen_style_short(g_cat_style[c][k - 1]) : "-");
@@ -1404,6 +1562,7 @@ static void param_text(Inst *s, int i, char *dst)
     case P_SOURCE: snprintf(b, sizeof b, "%s", SOURCE_TXT[k & 1]); break;
     case P_STYLE: snprintf(b, sizeof b, "%s", gen_style_short(k)); break;   /* (0.5.2: 12 characters at most) */
     case P_GENRE: snprintf(b, sizeof b, "%s", GENRE_TXT[k % GEN_NCATS]); break;
+    case P_SND_INST: snprintf(b, sizeof b, "%s", INST[k % NINST].name); break;
     case P_INST0: case P_INST0 + 1: case P_INST0 + 2: case P_INST0 + 3: case P_INST0 + 4: case P_INST0 + 5:
     case P_INST_LAST:
         snprintf(b, sizeof b, "%s", INST[k % NINST].name);
@@ -1437,6 +1596,11 @@ static void param_text(Inst *s, int i, char *dst)
     case P_GX: case P_GY: case P_CHAOS: case P_GHOSTS:
         snprintf(b, sizeof b, "%d", g_lo[i] + k); break;
     case P_KDENS: case P_SDENS: case P_PDENS: snprintf(b, sizeof b, "%+d", g_lo[i] + k); break;
+    case P_TZOFS0: case P_TZOFS0 + 1: case P_TZOFS0 + 2: case P_TZOFS0 + 3: case P_TZOFS0 + 4: case P_TZOFS0 + 5:
+    case P_TZOFS0 + 6: case P_TZOFS0 + 7: case P_TZOFS0 + 8: case P_TZOFS0 + 9: case P_TZOFS0 + 10:
+    case P_TZOFS0 + 11: case P_TZOFS0 + 12: case P_TZOFS0 + 13: case P_TZOFS0 + 14: case P_TZOFS_LAST:
+        snprintf(b, sizeof b, "%+d", g_lo[i] + k);
+        break;
     case P_STATUS: {
         unsigned long bad = count_get(&s->out.failed) + count_get(&s->out.dropped);
         if (!s->out.seq)
@@ -1466,7 +1630,7 @@ static intptr_t get_chunk(Inst *s, void **out)
 {
     const int pending = __atomic_load_n(&s->pend_flag, __ATOMIC_ACQUIRE) == 1;
     const int snap = __atomic_load_n(&s->snap_ok, __ATOMIC_ACQUIRE);
-    size_t cap = 64 + (size_t)NPAR * 48 + (size_t)F_COUNT * 40, len = 0;
+    size_t cap = 64 + (size_t)NPAR * 48 + (size_t)F_COUNT * 40 + (size_t)NINST * NSND * 32, len = 0;
     char *buf = (char *)malloc(cap);
     if (!buf)
         return 0;
@@ -1482,6 +1646,12 @@ static intptr_t get_chunk(Inst *s, void **out)
         int v = pending ? s->pend_vals[id] : snap ? __atomic_load_n(&s->snap[id], __ATOMIC_RELAXED) : g_def[id];
         len += (size_t)snprintf(buf + len, cap - len, "engine.%s=%d\n", br_name(id), v);
     }
+    for (int i = 0; i < NINST && len < cap; i++)  /* (0.5.8: the controls set, by instrument key and control) */
+        for (int c = 0; c < g_snd_n[i] && len < cap; c++) {
+            const int v = __atomic_load_n(&s->snd[i][c], __ATOMIC_RELAXED);
+            if (v != 0xFF)
+                len += (size_t)snprintf(buf + len, cap - len, "sound.%s.%d=%d\n", INST[i].key, c, v);
+        }
     if (len >= cap)
         len = cap - 1;
     free(s->chunk);
@@ -1518,6 +1688,9 @@ static void set_chunk(Inst *s, const char *data, intptr_t size)
     const char *p = data + sizeof CHUNK_HEAD - 1, *end = data + size;
     char line[160];
     int saw_on = 0;
+    for (int i = 0; i < NINST; i++)            /* (0.5.8: the state's controls replace these) */
+        for (int c = 0; c < NSND; c++)
+            __atomic_store_n(&s->snd[i][c], (uint8_t)0xFF, __ATOMIC_RELAXED);
     while (p < end) {
         size_t n = 0;
         while (p < end && *p != '\n' && n < sizeof line - 1)
@@ -1558,6 +1731,15 @@ static void set_chunk(Inst *s, const char *data, intptr_t size)
                     saw_on |= i >= P_ON0 && i <= P_ON_LAST;
                     break;
                 }
+        } else if (!strncmp(line, "sound.", 6)) {
+            char *dot = strrchr(line + 6, '.');
+            if (dot) {
+                *dot = 0;
+                const int c = atoi(dot + 1);
+                for (int i = 0; i < NINST; i++)
+                    if (!strcmp(line + 6, INST[i].key) && c >= 0 && c < g_snd_n[i] && v >= 0 && v <= 127)
+                        __atomic_store_n(&s->snd[i][c], (uint8_t)v, __ATOMIC_RELAXED);
+            }
         } else if (!strncmp(line, "engine.", 7)) {
             int id = br_find(line + 7);
             if (id >= 0 && id < F_COUNT && !not_saved(id))
@@ -1565,6 +1747,7 @@ static void set_chunk(Inst *s, const char *data, intptr_t size)
         }
     }
     __atomic_store_n(&s->genre_style, -1, __ATOMIC_RELAXED);   /* (0.5.7: the pickers follow the restored Style) */
+    snd_load(s, par_get(s, P_SND_INST));       /* (0.5.8: the slots as the state's controls; sent after the restore) */
     if (!saw_on)                    /* (0.5.5: a state from before the parts' own parameters: its parts, exactly) */
         for (int p = 0; p < GEN_NPARTS; p++)
             par_set(s, P_ON0 + p, s->pend_vals[F_PART(p, PF_ON)] == 1);
@@ -1799,6 +1982,25 @@ __attribute__((visibility("default"))) AEffect *VSTPluginMain(audioMasterCallbac
             g_steps[P_GSTYLE0 + c] = g_cat_n[c] + 1;
         for (int p = 0; p < GEN_NPARTS; p++)
             g_steps[P_INST0 + p] = NINST;
+        g_steps[P_SND_INST] = NINST;            /* (0.5.8: the controls of each instrument, from its profile) */
+        for (int c = 0; c < NSND; c++)
+            g_steps[P_SND0 + c] = 128;
+        for (int i = 0; i < NINST; i++) {
+            const int pr = eng_prof_find(INST[i].key);
+            /* (the Tanzbaer's page is its offsets, Tz ..: its style sets its sound and the key its tunings) */
+            const int nc = pr < 0 || INST[i].dev == DV_TANZBAR ? 0 : eng_prof_info(pr, PI_NCC);
+            g_snd_n[i] = (uint8_t)(nc < 0 ? 0 : nc > NSND ? NSND : nc);
+            for (int c = 0; c < g_snd_n[i]; c++) {
+                const int lo = eng_prof_cc(pr, c, PC_LO), hi = eng_prof_cc(pr, c, PC_HI);
+                g_snd[i][c].kind = (int8_t)eng_prof_cc(pr, c, PC_KIND);
+                g_snd[i][c].num = (uint8_t)(eng_prof_cc(pr, c, PC_NUM) & 127);
+                g_snd[i][c].lo = (uint8_t)(lo < 0 ? 0 : lo > 127 ? 127 : lo);
+                g_snd[i][c].hi = (uint8_t)(hi < lo ? g_snd[i][c].lo : hi > 127 ? 127 : hi);
+                g_snd[i][c].def = (int16_t)eng_prof_cc(pr, c, PC_DEF);
+                g_snd[i][c].name = eng_prof_str(pr, PS_CC_NAME, c);
+                g_snd[i][c].opts = eng_prof_str(pr, PS_CC_OPTIONS, c);
+            }
+        }
         for (int i = 0; i < NEMAP; i++) {
             int lo, hi;
             br_range(EMAP[i].id, &lo, &hi);
@@ -1821,6 +2023,8 @@ __attribute__((visibility("default"))) AEffect *VSTPluginMain(audioMasterCallbac
     for (int p = 0; p < GEN_NPARTS; p++)        /* (0.5.7: the app's pairing; the channels already match it) */
         s->par[P_INST0 + p] = INST_DEFAULT[p];
     s->genre_style = -1;
+    memset(s->snd, 0xFF, sizeof s->snd);        /* (0.5.8: nothing set, nothing sent) */
+    snd_load(s, s->par[P_SND_INST]);
     {
         struct timespec t;
         clock_gettime(CLOCK_MONOTONIC, &t);

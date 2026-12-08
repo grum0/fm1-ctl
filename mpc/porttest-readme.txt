@@ -218,6 +218,17 @@ Plugin page
              MBase 11, MB-33, Hades, Monologue, JV-1010, JV-1010 pt 2, Volca FM, Other, ST-224): it
              sets the part's channel to that instrument's and GEN-1 writes for it (range, accents,
              slides), as in the app. Change the channel afterwards if yours differs
+  Tz BD decay .. Tz OH decay   (0.5.8) the Tanzbaer's knobs as offsets on the style's sound (-127..+127,
+             0 = the style's own), as the app's Control page keeps them; tunings stay on the key. A
+             change sends the Tanzbaer's sound again
+  Sounds of, Sound 1 .. Sound 25   (0.5.8) an instrument's controls from the app's profiles (the
+             app's Control page): pick the instrument in "Sounds of" and the slots become its
+             controls (the Monologue's 22, the JV-1010's 24, the MBase's 16, the Volca FM's 11, the
+             ST-224's effect page; the MB-33 and "Other" have none; the Tanzbaer uses the Tz offsets).
+             A control is sent when you move it, on Start, when GEN-1 starts, after a project loads
+             and after Panic, on the channel of the part that plays that instrument. Each instrument
+             keeps its own values; a control you never moved is never sent. The skin will name them;
+             until then the report's "sounds:" line and the app's Control page say which is which
   Pads from  (0.5.3) the note of pad A01 on the plugin's track, C0 (24) by default; the 15 notes
              from it are the pads in "Pads". Any channel; other notes are ignored. The report's
              "pads:" line shows the last note the plugin heard.
@@ -249,7 +260,7 @@ preset list; 0.5.3 pads A01-A03 (Hold fill, Drop, Panic) and "Pads from", CV Wat
 0.5.5 Drum set starts on All, Grids X / Y / Chaos, the three group densities, Ghosts, each part on / off
 (Band sets them), for the coming touchscreen page; 0.5.6 the rest of bank A: Mutate, New seed, style
 down / up, Solo, a part muted or soloed per pad; 0.5.7 Genre and a style picker per genre, an
-instrument per part.
+instrument per part; 0.5.8 the Sounds page: the Tanzbaer's offsets, each instrument's controls.
 
 Remove
 ------
