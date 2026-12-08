@@ -158,11 +158,11 @@ notes); the timing numbers; and the file "GEN-1 report.txt" from the plugin's fo
 
 Pads (bank A of the plugin's own track, from "Pads from" up)
 --------------------------------------------------------------
-  A13 -         A14 -           A15 Marble      A16 (none)
+  A13 Arp       A14 Kick        A15 Marble      A16 (none)    (muted while held)
   A09 Drums     A10 Bass        A11 Chords      A12 Lead      (muted while held)
   A05 New seed  A06 Style down  A07 Style up    A08 Solo      (A08 held: a part pad solos instead)
   A01 Hold fill A02 Drop        A03 Panic       A04 Mutate
-A13 and A14 are the arp and the melodic kick (muted while held, like A09-A12); A16 does nothing.
+Kick is the melodic kick (MBase 11); A16 does nothing.
 Hold fill, Drop, Mutate (the most variation), Solo and the part pads act while held; New seed (0-999,
 as the app's button), the style steps and Panic act on the press. Panic also lets go of every pad.
 Style steps follow Changes (Now / Next bar / 4 bars). Mutes and solos are not saved.
