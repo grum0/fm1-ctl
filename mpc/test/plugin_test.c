@@ -68,7 +68,7 @@ int main(void)
     CHECK(e && e->magic == kEffectMagic && e->object && e->resvd2 == 0, "identity");
     if (!e)
         return 1;
-    CHECK(e->numParams == NPAR && NPAR == 50 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
+    CHECK(e->numParams == NPAR && NPAR == 64 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
     CHECK(e->processReplacing && e->setParameter && e->getParameter && e->process, "functions");
 
     char buf[64];
@@ -200,6 +200,7 @@ int main(void)
         unsigned rig = 0;
         for (unsigned i = 0; i < sizeof RIG_CHAN / sizeof *RIG_CHAN; i++)
             rig |= 1u << (RIG_CHAN[i].chan - 1);
+        rig |= 1u << 9;                     /* (0.5.5: the Simmons, Drum set All, on channel 10) */
         CHECK(chmask && !(chmask & 1u) && !(chmask & ~rig) && (chmask & 1u << 3), "GEN-1 channels %04x (rig %04x)", chmask, rig);
         CHECK(first_st == 0xB3 && st_get(s, S_TZ_SENT) >= 1, "Tanzbaer sound first: %02x, sent %d", first_st, st_get(s, S_TZ_SENT));
         unsigned long during = s->out.sent + s->out.failed - before;
@@ -263,6 +264,46 @@ int main(void)
             e->processReplacing(e, NULL, out, 128);
             e->dispatcher(e, effSetChunk, 0, 5, (void *)"junk\n", 0.0f);
             CHECK(par_get(s, P_STYLE) == 7, "junk ignored");
+            /* 0.5.5: the parts' own switches. A 0.5.4 state (no switches) keeps its exact parts: drums and lead,
+             * which no Band plays alone; Band shows the nearest. The switches send their own; Band sets them. */
+            {
+                char st[512];
+                int len = snprintf(st, sizeof st, "GEN-1 plugin state 1\nplugin.Band=4\n");
+                for (int p = 0; p < GEN_NPARTS; p++)
+                    len += snprintf(st + len, sizeof st - (size_t)len, "engine.%s=%d\n", br_name(F_PART(p, PF_ON)),
+                                    p == GP_DRUMS || p == GP_LEAD);
+                e->dispatcher(e, effSetChunk, 0, (intptr_t)len, st, 0.0f);
+                e->processReplacing(e, NULL, out, 128);
+                unsigned eng = 0;
+                for (int p = 0; p < GEN_NPARTS; p++)
+                    eng |= (unsigned)(br_get(F_PART(p, PF_ON)) == 1) << p;
+                CHECK(on_mask(s) == (1u << GP_DRUMS | 1u << GP_LEAD) && eng == on_mask(s) && par_get(s, P_BAND) == 3,
+                      "0.5.4 state: switches %02x, engine %02x, band %d", on_mask(s), eng, par_get(s, P_BAND));
+                e->setParameter(e, P_ON0 + GP_ARP, 1.0f);
+                e->processReplacing(e, NULL, out, 128);
+                CHECK(br_get(F_PART(GP_ARP, PF_ON)) == 1 && par_get(s, P_BAND) == 4, "Arp on: engine %d, band %d",
+                      br_get(F_PART(GP_ARP, PF_ON)), par_get(s, P_BAND));
+                void *st2 = NULL;
+                intptr_t n3 = e->dispatcher(e, effGetChunk, 0, 0, &st2, 0.0f);
+                CHECK(n3 > 0 && st2 && strstr((const char *)st2, "\nplugin.Arp on=1\n") &&
+                          strstr((const char *)st2, "\nplugin.Bass on=0\n"), "switches saved");
+                e->setParameter(e, P_BAND, 0.25f);           /* + Bass: drums and bass only */
+                CHECK(on_mask(s) == (1u << GP_DRUMS | 1u << GP_BASS), "Band sets the switches: %02x", on_mask(s));
+                e->processReplacing(e, NULL, out, 128);
+                CHECK(br_get(F_PART(GP_ARP, PF_ON)) == 0 && br_get(F_PART(GP_BASS, PF_ON)) == 1 &&
+                          br_get(F_PART(GP_LEAD, PF_ON)) == 0, "and the engine follows");
+                /* the Drums page's new parameters reach the engine */
+                e->setParameter(e, P_GX, 100.0f / 127.0f);
+                e->setParameter(e, P_KDENS, 74.0f / 127.0f);
+                e->processReplacing(e, NULL, out, 128);
+                e->dispatcher(e, effGetParamDisplay, P_KDENS, 0, buf, 0.0f);
+                CHECK(br_get(F_GX) == 100 && br_get(F_DENS_GRP0) == 10 && !strcmp(buf, "+10"),
+                      "Grids X %d, kick density %d '%s'", br_get(F_GX), br_get(F_DENS_GRP0), buf);
+                e->setParameter(e, P_GX, 0.0f);
+                e->setParameter(e, P_KDENS, 64.0f / 127.0f);
+                e->setParameter(e, P_BAND, 0.75f);
+                e->processReplacing(e, NULL, out, 128);
+            }
             /* programs: names, a style each, and picking the same one again changes nothing */
             CHECK(e->dispatcher(e, effGetProgramNameIndexed, 2, 0, buf, 0.0f) == 1 && !strcmp(buf, "Boom Bap"), "program 2 '%s'", buf);
             CHECK(e->dispatcher(e, effGetProgramNameIndexed, prog_count(s), 0, buf, 0.0f) == 0, "no program past the end");
@@ -485,14 +526,14 @@ int main(void)
             /* 0.5.4: the Simmons lanes: off with Drum set = Kit; with All, Electro's zaps on channel 10, notes 0 and 1
              * (a CV track's pads A01, A02), on the drums' port with Routing = 4 ports; with Simmons, no kit notes */
             {
-                CHECK(par_get(s, P_DSET) == DS_KIT && par_get(s, P_SIM_CH) == 10 && par_get(s, P_SIM1_NOTE) == 0 &&
+                CHECK(par_get(s, P_DSET) == DS_ALL && par_get(s, P_SIM_CH) == 10 && par_get(s, P_SIM1_NOTE) == 0 &&
                           par_get(s, P_SIM2_NOTE) == 1 && br_get(F_SIM_CHAN) == 10 && br_get(F_LANE0 + L_SIM1) == 0,
                       "Simmons defaults: set %d ch %d notes %d %d, engine ch %d", par_get(s, P_DSET),
                       par_get(s, P_SIM_CH), par_get(s, P_SIM1_NOTE), par_get(s, P_SIM2_NOTE), br_get(F_SIM_CHAN));
                 e->dispatcher(e, effGetParamDisplay, P_SIM_CH, 0, buf, 0.0f);
                 CHECK(!strcmp(buf, "10"), "Simmons ch text '%s'", buf);
                 e->dispatcher(e, effGetParamDisplay, P_DSET, 0, buf, 0.0f);
-                CHECK(!strcmp(buf, "Kit"), "Drum set text '%s'", buf);
+                CHECK(!strcmp(buf, "All"), "Drum set text '%s'", buf);   /* (0.5.5: All for a new copy) */
                 e->setParameter(e, P_STYLE, (float)GS_ELECTRO / (float)(GEN_NSTYLES - 1));
                 int sim[3] = { 0, 0, 0 }, kit[3] = { 0, 0, 0 }, badport[3] = { 0, 0, 0 }, badnote[3] = { 0, 0, 0 };
                 for (int phase = 0; phase < 3; phase++) {
@@ -673,7 +714,7 @@ int main(void)
         CHECK(strstr(text, "GEN-1 Port Test") && strstr(text, "starts 7, stops 7") && strstr(text, "CV out: Ramp (n/a)"),
               "report contents:\n%s", text);
         CHECK(strstr(text, "Private") != NULL, "report says what it found of the Private port");
-        CHECK(strstr(text, "state: saved 6 times, restored 9 (1 not ours, 7 reached the engine)") &&
+        CHECK(strstr(text, "state: saved 7 times, restored 10 (1 not ours, 8 reached the engine)") &&
               strstr(text, "GEN-1 page: swing 10"), "report's state lines:\n%s", text);
         remove(path);
     }

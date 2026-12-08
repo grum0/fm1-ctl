@@ -176,7 +176,9 @@ Plugin page
              (ports, timing numbers, CV findings, what the MPC did with saving and presets)
   Source     GEN-1 (the generator, the default) or Test (the fixed pattern)
   Style, Key, Scale, Seed, Band   GEN-1's, as in the app (0.5.2: styles by a short name of 12
-             characters at most, e.g. "Nep. T-click" for Neptunes Tongue-click; the report uses the full ones)
+             characters at most, e.g. "Nep. T-click" for Neptunes Tongue-click; the report uses the full ones).
+             0.5.5: Band is a shortcut that sets the seven "... on" switches below; it then shows the
+             nearest choice
   Swing .. Macro   the app's Play page: Swing (Style or 50..75 %), Feel (8 = as written), Mutate,
              Drum mode, Drums / Bass / Chord / Lead dens, Fill every, Space, Changes (Now / Next bar
              / 4 bars: when a style change comes in while playing), Hold fill and Drop (On while
@@ -185,12 +187,17 @@ Plugin page
              Marble 7 (the app's rig); set them if you move an instrument
   Panic      On: the app's panic (all notes off, all sound off, controllers reset except the
              Tanzbaer's and the ST-224's, pitch bend centred, on every channel). Not saved.
-  Drum set   (0.5.4) which drum lanes play: All, Kit (the default: the Tanzbaer's lanes, no
-             Simmons), Simmons (the Simmons alone), Kick, No kick
+  Drum set   (0.5.4) which drum lanes play: All (the default from 0.5.5), Kit (the Tanzbaer's
+             lanes, no Simmons), Simmons (the Simmons alone), Kick, No kick
   Simmons ch (0.5.4) the Simmons lanes' channel: Drums (the drums' channel) or 1..16, 10 by default.
              With Routing = 4 ports it goes to port A with the drums.
   Simmons 1, Simmons 2   (0.5.4) the notes of the zap lane and the second Simmons lane: 0 and 1 by
              default (pads A01 and A02 of a CV track)
+  Grids X, Grids Y, Chaos   (0.5.5) the Grids map position and its randomness (drum mode Grids),
+             0..127, as in the app's Drums page
+  Kick dens, Snare dens, Perc dens   (0.5.5) the app's per-group density offsets, -64..+63
+  Ghosts     (0.5.5) soft snares in the gaps, 0..127
+  Drums on .. Marble on   (0.5.5) each part on or off; a project saved before 0.5.5 keeps its parts
   Pads from  (0.5.3) the note of pad A01 on the plugin's track, C0 (24) by default: that note holds
              the fill, the next one drops the drums, the third is Panic. Any channel; other notes
              are ignored. The report's "pads:" line shows the last note the plugin heard.
@@ -218,7 +225,9 @@ Off at a stop; 0.4.3 saving right after a load while playing; 0.4.4 this read-me
 0.5.0 the app's presets in the preset list; 0.5.1 presets reviewed (new files in any new copy, the
 page shows a picked preset at once, same names numbered); 0.5.2 short style names on the page and in the
 preset list; 0.5.3 pads A01-A03 (Hold fill, Drop, Panic) and "Pads from", CV Watch only while stopped
-(it restarted the MPC while playing) and no Ramp, read-me fixes (Merge, T8, G8, G11); 0.5.4 the Simmons: Drum set, Simmons ch, Simmons 1 and 2; only the playing copy writes the report.
+(it restarted the MPC while playing) and no Ramp, read-me fixes (Merge, T8, G8, G11); 0.5.4 the Simmons: Drum set, Simmons ch, Simmons 1 and 2; only the playing copy writes the report;
+0.5.5 Drum set starts on All, Grids X / Y / Chaos, the three group densities, Ghosts, each part on / off
+(Band sets them), for the coming touchscreen page.
 
 Remove
 ------

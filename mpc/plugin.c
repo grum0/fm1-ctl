@@ -117,6 +117,8 @@ enum {
     P_PANIC,                                                                          /* 0.4.2 */
     P_PAD_BASE,                                                                       /* 0.5.3 */
     P_DSET, P_SIM_CH, P_SIM1_NOTE, P_SIM2_NOTE,                                       /* 0.5.4 */
+    P_GX, P_GY, P_CHAOS, P_KDENS, P_SDENS, P_PDENS, P_GHOSTS,                         /* 0.5.5 */
+    P_ON0, P_ON_LAST = P_ON0 + GEN_NPARTS - 1,  /* 0.5.5: each part on / off (GEN-1's part order) */
     NPAR
 };
 
@@ -128,7 +130,9 @@ static const char *const PAR_NAME[NPAR] = {
     "Fill every", "Space", "Changes", "Hold fill", "Drop", "Macro to", "Macro",
     "Drums ch", "Chords ch", "Arp ch", "Bass ch", "Lead ch", "Kick ch", "Marble ch",
     "Panic", "Pads from",
-    "Drum set", "Simmons ch", "Simmons 1", "Simmons 2"
+    "Drum set", "Simmons ch", "Simmons 1", "Simmons 2",
+    "Grids X", "Grids Y", "Chaos", "Kick dens", "Snare dens", "Perc dens", "Ghosts",
+    "Drums on", "Chords on", "Arp on", "Bass on", "Lead on", "Kick on", "Marble on"
 };
 static const int PAR_STEPS[NPAR] = { 3, 2, 16, 16, 16, 16, 5, 1, 2, 41, 2, 3, 8, 3, 4, 2, 2, GEN_NSTYLES, 12, 2, 10000, 5,
                                      /* 0.4.0: from the engine's ranges at load (g_steps) */ };
@@ -153,6 +157,9 @@ static const EngMap EMAP[] = {
      * track's pads A01 and A02 take. */
     { P_DSET, F_DSET }, { P_SIM_CH, F_SIM_CHAN },
     { P_SIM1_NOTE, F_LANE0 + L_SIM1 }, { P_SIM2_NOTE, F_LANE0 + L_SIM2 },
+    /* 0.5.5: for the skin's Drums page (Grids X and Y as two knobs, Grumo 2026-12-08) */
+    { P_GX, F_GX }, { P_GY, F_GY }, { P_CHAOS, F_CHAOS }, { P_KDENS, F_DENS_GRP0 }, { P_SDENS, F_DENS_GRP0 + 1 },
+    { P_PDENS, F_DENS_GRP0 + 2 }, { P_GHOSTS, F_GHOSTS },
 };
 /* Grumo's rig as the app has it (Store.kt: INSTRUMENTS, DEFAULT_TARGET): Tanzbaer Lite 4, JV-1010 13, Volca FM 2,
  * MB-33 12, Monologue 3, MBase 11 8, JV-1010 part 2 7 (1-based here). */
@@ -191,7 +198,8 @@ static int par_for(int id, int val, int *par, int *k)
             i++;
         if (i == NEMAP)
             return 0;
-        *par = EMAP[i].par, *k = val - g_lo[EMAP[i].par];
+        const long long d = (long long)val - g_lo[EMAP[i].par];   /* (0.5.5: a negative low end can overflow) */
+        *par = EMAP[i].par, *k = d < 0 ? 0 : d > 1000000 ? 1000000 : (int)d;
     }
     if (*k < 0)
         *k = 0;
@@ -342,6 +350,19 @@ static const char *prog_name(const Inst *s, int i)
 static Inst *self(AEffect *e) { return (Inst *)e->object; }
 static int par_get(const Inst *s, int i) { return __atomic_load_n(&s->par[i], __ATOMIC_RELAXED); }
 static void par_set(Inst *s, int i, int v) { __atomic_store_n(&s->par[i], v, __ATOMIC_RELAXED); }
+static unsigned on_mask(const Inst *s)
+{
+    unsigned m = 0;
+    for (int p = 0; p < GEN_NPARTS; p++)
+        if (par_get(s, P_ON0 + p))
+            m |= 1u << p;
+    return m;
+}
+static void set_on_mask(Inst *s, unsigned m)
+{
+    for (int p = 0; p < GEN_NPARTS; p++)
+        par_set(s, P_ON0 + p, (int)(m >> p & 1u));
+}
 static int32_t st_get(const Inst *s, int i) { return __atomic_load_n(&s->st[i], __ATOMIC_RELAXED); }
 static void st_set(Inst *s, int i, int32_t v) { __atomic_store_n(&s->st[i], v, __ATOMIC_RELAXED); }
 static void st_inc(Inst *s, int i) { st_set(s, i, st_get(s, i) + 1); }
@@ -372,7 +393,7 @@ static int route_now(Inst *s)
     uint8_t map[16] = { 0 };
     if (par_get(s, P_ROUTING) != 1)
         return 0;
-    const unsigned on = BAND_PARTS[par_get(s, P_BAND) % 5];
+    const unsigned on = on_mask(s);
     for (int pass = 0; pass < 2; pass++)         /* (parts that play last, so they win a shared channel) */
         for (int p = 0; p < GEN_NPARTS; p++)
             if ((int)(on >> p & 1u) == pass)
@@ -389,7 +410,7 @@ static int route_now(Inst *s)
  * sounding if a note-off went missing on the way. Appended at frame 0 (a stop's events are all there). */
 static int notes_off_cc(Inst *s, int n, int port)
 {
-    const unsigned on = BAND_PARTS[par_get(s, P_BAND) % 5];
+    const unsigned on = on_mask(s);
     unsigned done = 0;
     for (int p = 0; p < GEN_NPARTS && n < MAX_EV; p++) {
         const int ch = par_get(s, P_CH_DRUMS + p) & 15;
@@ -597,19 +618,21 @@ static void engine_from(Inst *s, const int *vals, const char *has, int slot, int
         s->wait_has[id] = 1;
     }
     if (on_has) {
-        /* (parts the set doesn't hold: as the page's Band has them, the same sum set_program makes) */
-        const int band = best_band(on | (BAND_PARTS[par_get(s, P_BAND) % 5] & ~on_has));
+        /* (0.5.5: the parts' own parameters. A preset sets them (parts it doesn't hold stay as they are, the same
+         * sum set_program makes); for a restore they already hold the state's parts (set_chunk), and a part whose
+         * parameter differs sends its own just after, like the other parameters. Band shows the nearest.) */
         if (slot)
-            par_set(s, P_BAND, band);
-        if (par_get(s, P_BAND) == band) {
-            for (int p = 0; p < GEN_NPARTS; p++)
-                if (on_has >> p & 1u) {
-                    ids[m] = F_PART(p, PF_ON);
-                    v[m++] = (int)(on >> p & 1u);
-                    s->wait_has[F_PART(p, PF_ON)] = 1;
-                }
-            s->applied[P_BAND] = band;
-        }
+            set_on_mask(s, (on & on_has) | (on_mask(s) & ~on_has));
+        const unsigned mask = on_mask(s);
+        par_set(s, P_BAND, best_band(mask));
+        s->applied[P_BAND] = par_get(s, P_BAND);
+        for (int p = 0; p < GEN_NPARTS; p++)
+            if ((on_has >> p & 1u) && (on >> p & 1u) == (mask >> p & 1u)) {
+                ids[m] = F_PART(p, PF_ON);
+                v[m++] = (int)(on >> p & 1u);
+                s->wait_has[F_PART(p, PF_ON)] = 1;
+                s->applied[P_ON0 + p] = (int)(on >> p & 1u);
+            }
     }
     br_set_many(ids, v, m, now_ns);              /* while playing: at the next bar line, as the app's slots */
     for (int i = 0; i < m; i++)
@@ -720,11 +743,17 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
             if (par_get(s, P_KEY) != s->applied[P_KEY]) br_set(F_ROOT, s->applied[P_KEY] = par_get(s, P_KEY), block_ns);
             if (par_get(s, P_SCALE) != s->applied[P_SCALE]) br_set(F_MINOR, (s->applied[P_SCALE] = par_get(s, P_SCALE)) == 0, block_ns);
             if (par_get(s, P_SEED) != s->applied[P_SEED]) br_set(F_SEED, s->applied[P_SEED] = par_get(s, P_SEED), block_ns);
-            if (par_get(s, P_BAND) != s->applied[P_BAND]) {
-                const unsigned parts = BAND_PARTS[(s->applied[P_BAND] = par_get(s, P_BAND)) % 5];
-                for (int p = 0; p < GEN_NPARTS; p++)
-                    br_set(F_PART(p, PF_ON), (int)(parts >> p & 1u), block_ns);
+            int parts_moved = 0;                    /* (0.5.5: the parts' own switches; Band sets them, set_parameter) */
+            for (int p = 0; p < GEN_NPARTS; p++) {
+                const int k = par_get(s, P_ON0 + p) ? 1 : 0;
+                if (k != s->applied[P_ON0 + p]) {
+                    s->applied[P_ON0 + p] = k;
+                    br_set(F_PART(p, PF_ON), k, block_ns);
+                    parts_moved = 1;
+                }
             }
+            if (parts_moved)                        /* (Band shows the nearest) */
+                par_set(s, P_BAND, best_band(on_mask(s)));
             for (int i = 0; i < NEMAP; i++) {
                 int k = par_get(s, EMAP[i].par);
                 if (EMAP[i].par == P_HOLD)          /* (0.5.3: or its pad held) */
@@ -1239,7 +1268,10 @@ static void set_parameter(AEffect *e, int32_t i, float v)
     if (!(v > 0.0f)) v = 0.0f;          /* (0.4.5: and NaN) */
     if (v > 1.0f) v = 1.0f;
     int k = (int)(v * (float)(n - 1) + 0.5f);
-    par_set(s, i, k < 0 ? 0 : k >= n ? n - 1 : k);
+    k = k < 0 ? 0 : k >= n ? n - 1 : k;
+    if (i == P_BAND && k != par_get(s, P_BAND))
+        set_on_mask(s, BAND_PARTS[k % 5]);     /* (0.5.5: Band is a shortcut: it sets the seven parts' switches) */
+    par_set(s, i, k);
 }
 
 static float get_parameter(AEffect *e, int32_t i)
@@ -1277,6 +1309,9 @@ static void param_text(Inst *s, int i, char *dst)
     case P_FILL: snprintf(b, sizeof b, "%s", FILL_TXT[k % 7]); break;
     case P_QUANT: snprintf(b, sizeof b, "%s", QUANT_TXT[k % 3]); break;
     case P_HOLD: case P_DROP: case P_PANIC: snprintf(b, sizeof b, "%s", k ? "On" : "Off"); break;
+    case P_ON0: case P_ON0 + 1: case P_ON0 + 2: case P_ON0 + 3: case P_ON0 + 4: case P_ON0 + 5: case P_ON_LAST:
+        snprintf(b, sizeof b, "%s", k ? "On" : "Off");
+        break;
     case P_PAD_BASE: case P_SIM1_NOTE: case P_SIM2_NOTE:   /* (the MPC's note names: C-2 = 0) */
         snprintf(b, sizeof b, "%s%d %d", KEY_TXT[(k & 127) % 12], (k & 127) / 12 - 2, k & 127);
         break;
@@ -1290,7 +1325,9 @@ static void param_text(Inst *s, int i, char *dst)
     case P_MACRO_TO: snprintf(b, sizeof b, "%s", MTGT_TXT[k % 3]); break;
     case P_MACRO: snprintf(b, sizeof b, "%+d", g_lo[P_MACRO] + k); break;
     case P_MUTATE: case P_DDENS: case P_BDENS: case P_CDENS: case P_LDENS: case P_SPACE:
+    case P_GX: case P_GY: case P_CHAOS: case P_GHOSTS:
         snprintf(b, sizeof b, "%d", g_lo[i] + k); break;
+    case P_KDENS: case P_SDENS: case P_PDENS: snprintf(b, sizeof b, "%+d", g_lo[i] + k); break;
     case P_STATUS: {
         unsigned long bad = count_get(&s->out.failed) + count_get(&s->out.dropped);
         if (!s->out.seq)
@@ -1371,6 +1408,7 @@ static void set_chunk(Inst *s, const char *data, intptr_t size)
             par_set(s, i, g_pdef[i]);
     const char *p = data + sizeof CHUNK_HEAD - 1, *end = data + size;
     char line[160];
+    int saw_on = 0;
     while (p < end) {
         size_t n = 0;
         while (p < end && *p != '\n' && n < sizeof line - 1)
@@ -1408,6 +1446,7 @@ static void set_chunk(Inst *s, const char *data, intptr_t size)
             for (int i = 0; i < NPAR; i++)
                 if (i != P_STATUS && !strcmp(line + 7, PAR_NAME[i])) {
                     par_set(s, i, v < 0 ? 0 : v >= g_steps[i] ? g_steps[i] - 1 : v);
+                    saw_on |= i >= P_ON0 && i <= P_ON_LAST;
                     break;
                 }
         } else if (!strncmp(line, "engine.", 7)) {
@@ -1416,6 +1455,9 @@ static void set_chunk(Inst *s, const char *data, intptr_t size)
                 s->pend_vals[id] = v;
         }
     }
+    if (!saw_on)                    /* (0.5.5: a state from before the parts' own parameters: its parts, exactly) */
+        for (int p = 0; p < GEN_NPARTS; p++)
+            par_set(s, P_ON0 + p, s->pend_vals[F_PART(p, PF_ON)] == 1);
     __atomic_store_n(&s->pend_flag, 1, __ATOMIC_RELEASE);
 }
 
@@ -1450,8 +1492,11 @@ static void set_program(Inst *s, int idx)
             if (id >= 0 && id < F_COUNT && g_by_par[id] && !not_saved(id) && par_for(id, ps->val[k], &par, &pk))
                 par_set(s, par, pk);
         }
-        if (on_has)
-            par_set(s, P_BAND, best_band(on | (BAND_PARTS[par_get(s, P_BAND) % 5] & ~on_has)));
+        if (on_has) {
+            const unsigned mask = (on & on_has) | (on_mask(s) & ~on_has);
+            set_on_mask(s, mask);
+            par_set(s, P_BAND, best_band(mask));
+        }
         __atomic_store_n(&s->prog_req, idx, __ATOMIC_RELEASE);
         return;
     }
@@ -1623,6 +1668,9 @@ __attribute__((visibility("default"))) AEffect *VSTPluginMain(audioMasterCallbac
     s->par[P_SIM_CH] = 10;      /* (0.5.4: a channel nothing in the rig uses; notes 0 and 1: a CV track's A01, A02) */
     s->par[P_SIM1_NOTE] = 0;
     s->par[P_SIM2_NOTE] = 1;
+    s->par[P_DSET] = DS_ALL;    /* (0.5.5: the Simmons has a channel of its own here, so All is safe; Grumo 2026-12-08) */
+    for (int p = 0; p < GEN_NPARTS; p++)                  /* (0.5.5: the parts as the default Band plays them) */
+        s->par[P_ON0 + p] = (int)(BAND_PARTS[s->par[P_BAND] % 5] >> p & 1u);
     for (int i = 0; i < NPAR; i++)
         s->applied[i] = -1;
     s->par[P_STYLE] = g_def[F_STYLE];       /* (cached: reading a default touches the engine, which may be playing) */
