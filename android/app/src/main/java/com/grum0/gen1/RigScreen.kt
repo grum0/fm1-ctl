@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -253,7 +254,9 @@ private fun ExportMidi(s: Store) {
     val ctx = LocalContext.current
     var pending by remember { mutableStateOf<ByteArray?>(null) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/midi")) { uri ->
-        val bytes = pending
+        // (0.7.6: the bytes are gone if Android made the screen again while the picker was open; still stopped,
+        // the same bars render again)
+        val bytes = pending ?: if (uri != null && !s.running) s.exportMidi() else null
         pending = null
         if (uri == null || bytes == null) return@rememberLauncherForActivityResult
         s.exportNote = try {
@@ -289,7 +292,7 @@ private fun ExportMidi(s: Store) {
 @Composable
 private fun PresetSlots(s: Store) {
     val ctx = LocalContext.current
-    var exporting by remember { mutableStateOf<String?>(null) }
+    var exporting by rememberSaveable { mutableStateOf<String?>(null) }   // (0.7.6: kept if the screen is made again)
     val exportOne = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         val n = exporting
         exporting = null

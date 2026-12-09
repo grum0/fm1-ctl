@@ -70,7 +70,7 @@ class Presets(private val s: Store, dir: File) {
         val st = o.optJSONObject("settings") ?: JSONObject()
         val rig = rigIds()
         if (kind != "song") {
-            o.optJSONObject("chan")?.let { c -> INSTRUMENTS.forEachIndexed { i, ins -> if (c.has(ins.key)) s.chan[i] = c.getInt(ins.key).coerceIn(1, 16) } }
+            o.optJSONObject("chan")?.let { c -> INSTRUMENTS.forEachIndexed { i, ins -> s.chan[i] = c.optInt(ins.key, s.chan[i]).coerceIn(1, 16) } }
             o.optJSONObject("target")?.let { t ->
                 for (p in 0 until F.NPARTS) INSTRUMENTS.indexOfFirst { it.key == t.optString("$p") }.takeIf { it >= 0 }?.let { s.target[p] = it }
             }
@@ -86,7 +86,8 @@ class Presets(private val s: Store, dir: File) {
             if (kind == "rig" && id !in rig || kind == "song" && id in rig) continue
             if (kind != "song" && id in routed) continue               // (the parts' channels and devices: applyRig)
             ids.add(id)
-            vs.add(if (st.has(F.NAMES[id])) st.getInt(F.NAMES[id]) else Native.nDefault(id))   // (newer than the slot: default)
+            val v = st.optInt(F.NAMES[id], Int.MIN_VALUE)                // (0.7.6: no getInt, which threw on a non-number)
+            vs.add(if (v != Int.MIN_VALUE) v else Native.nDefault(id))   // (newer than the slot, or not a number: default)
         }
         return finish(ids, vs, name)
     }

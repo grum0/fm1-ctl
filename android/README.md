@@ -279,6 +279,17 @@ hid it on a phone in portrait).
 - **Touch sizes**: every LED button and cap is 48 dp to touch, faders 44 dp tall. **Contrast**: every text colour
   on its background is 5.7:1 or better (body text 12.7:1).
 
+**0.7.5** (slots for the MPC plugin): Rig → Preset slots → **Export** (one slot, through Android's Save as) and
+**Export all to a folder…** (pick a folder such as "GEN-1 presets" beside the plugin on the MPC's stick; files of the
+same name are replaced). The plugin (0.5.0 on) lists them after its own presets.
+
+**0.7.6** (three small fixes from the review of 0.7.5):
+
+- An export (a slot or a .mid) no longer leaves an empty file when Android makes the screen again while its Save as
+  is open (when the phone is short of memory).
+- A slot file with a value that isn't a number loads with the default for it instead of stopping the app.
+- A MIDI-in packet longer than 256 bytes is read to the end (the rest was dropped).
+
 **0.5.3** (full Grids controls, density per lane group, Ghosts):
 
 - **Density per lane group** (Drums): kick, snare / clap / rim, and percussion and hats, each on top of Density, in

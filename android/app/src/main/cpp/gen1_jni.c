@@ -299,21 +299,26 @@ static void in_byte(uint8_t b, int64_t t)
         in_st = 0;
 }
 
+/* 0.7.6: a packet longer than the buffer is taken in pieces (it used to stop at 256 bytes; the parser carries a
+ * message across pieces as it does across packets). The lock is let go between pieces. */
 JNIEXPORT void JNICALL J(nMidiIn)(JNIEnv *env, jobject self, jbyteArray data, jint off, jint count, jlong ts)
 {
     jbyte buf[256];
-    int i, n = count > 256 ? 256 : count;
     int64_t now = now_ns(), t = (int64_t)ts;
     (void)self;
-    if (n <= 0)
-        return;
-    (*env)->GetByteArrayRegion(env, data, off, n, buf);
     if (t <= 0 || t > now || t < now - 1000000000LL)
         t = now;
-    pthread_mutex_lock(&mu);
-    for (i = 0; i < n; i++)
-        in_byte((uint8_t)buf[i], t);
-    pthread_mutex_unlock(&mu);
+    for (int done = 0; done < count;) {
+        const int n = count - done > (int)sizeof buf ? (int)sizeof buf : count - done;
+        (*env)->GetByteArrayRegion(env, data, off + done, n, buf);
+        if ((*env)->ExceptionCheck(env))
+            return;                             /* (a range outside the array: Java throws on return) */
+        pthread_mutex_lock(&mu);
+        for (int i = 0; i < n; i++)
+            in_byte((uint8_t)buf[i], t);
+        pthread_mutex_unlock(&mu);
+        done += n;
+    }
 }
 
 
