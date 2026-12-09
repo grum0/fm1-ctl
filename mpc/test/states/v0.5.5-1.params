@@ -1,0 +1,64 @@
+Blip	Low
+Routing	4 ports
+Part A ch	2
+Part B ch	15
+Part C ch	10
+Part D ch	16
+Parts	B
+Status	No ALSA
+Timing	Direct
+Delay ms	25
+Pattern	Test
+CV out	Off
+CV slot	1
+CV level	50%
+CV time	16 s
+Report	On
+Source	GEN-1
+Style	Detroit bell
+Key	Eb
+Scale	Minor
+Seed	453
+Band	All 7
+Swing	73%
+Feel	16
+Mutate	7
+Drum mode	Lo-Fi
+Drums dens	72
+Bass dens	85
+Chord dens	39
+Lead dens	100
+Fill every	Never
+Space	24
+Changes	Next bar
+Hold fill	Off
+Drop	Off
+Macro to	Filter
+Macro	+0
+Drums ch	5
+Chords ch	11
+Arp ch	11
+Bass ch	11
+Lead ch	7
+Kick ch	8
+Marble ch	4
+Panic	Off
+Pads from	E2 52
+Drum set	Kit
+Simmons ch	2
+Simmons 1	Ab2 56
+Simmons 2	F#5 90
+Grids X	34
+Grids Y	97
+Chaos	96
+Kick dens	+35
+Snare dens	-47
+Perc dens	+16
+Ghosts	64
+Drums on	On
+Chords on	On
+Arp on	On
+Bass on	Off
+Lead on	Off
+Kick on	Off
+Marble on	On

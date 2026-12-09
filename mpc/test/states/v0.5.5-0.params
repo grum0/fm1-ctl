@@ -1,0 +1,64 @@
+Blip	Low
+Routing	1 port
+Part A ch	4
+Part B ch	12
+Part C ch	3
+Part D ch	13
+Parts	All
+Status	No ALSA
+Timing	Direct
+Delay ms	0
+Pattern	Test
+CV out	Off
+CV slot	1
+CV level	50%
+CV time	4 s
+Report	On
+Source	GEN-1
+Style	P-Funk
+Key	E
+Scale	Minor
+Seed	1
+Band	+ Lead
+Swing	Style
+Feel	8 as is
+Mutate	0
+Drum mode	Style
+Drums dens	64
+Bass dens	64
+Chord dens	64
+Lead dens	64
+Fill every	Phrase
+Space	0
+Changes	Now
+Hold fill	Off
+Drop	Off
+Macro to	Velocity
+Macro	+0
+Drums ch	4
+Chords ch	13
+Arp ch	2
+Bass ch	12
+Lead ch	3
+Kick ch	8
+Marble ch	7
+Panic	Off
+Pads from	C0 24
+Drum set	All
+Simmons ch	10
+Simmons 1	C-2 0
+Simmons 2	C#-2 1
+Grids X	64
+Grids Y	64
+Chaos	0
+Kick dens	+0
+Snare dens	+0
+Perc dens	+0
+Ghosts	0
+Drums on	On
+Chords on	On
+Arp on	Off
+Bass on	On
+Lead on	On
+Kick on	Off
+Marble on	Off

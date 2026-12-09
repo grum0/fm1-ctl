@@ -1543,13 +1543,15 @@ static void set_parameter(AEffect *e, int32_t i, float v)
     k = k < 0 ? 0 : k >= n ? n - 1 : k;
     /* 0.6.2: a slow Q-Link turn or data-wheel click arrives as the value read back plus 1/128 (or 1/100) of the
      * range, less than half a step on a short list, so it rounded back to where it was and the knob seemed stuck
-     * (Open MPC's notes, "Q-Links stuck on integer params"). A move that rounds back goes one step its way. */
+     * (Open MPC's notes, "Q-Links stuck on integer params"). A move that rounds back goes one step its way.
+     * 0.6.4: only a move of more than 1/192: a value re-sent at 7 bits (automation, a controller) is up to 1/254 off
+     * its step and must not move it (it would rock between two steps on every re-send). */
     if (n > 1 && n <= 64) {                     /* (longer lists move a step per 1/128 anyway) */
         const int cur = par_get(s, i);
         const float d = v - (float)cur / (float)(n - 1);
-        if (k == cur && d > 1.0f / 512.0f && cur < n - 1)
+        if (k == cur && d > 1.0f / 192.0f && cur < n - 1)
             k = cur + 1;
-        else if (k == cur && d < -1.0f / 512.0f && cur > 0)
+        else if (k == cur && d < -1.0f / 192.0f && cur > 0)
             k = cur - 1;
     }
     __atomic_store_n(&s->rep[i], k, __ATOMIC_RELAXED);   /* (0.5.9: the host knows this one) */
@@ -1786,6 +1788,7 @@ static void set_chunk(Inst *s, const char *data, intptr_t size)
     const char *p = data + sizeof CHUNK_HEAD - 1, *end = data + size;
     char line[160];
     int saw_on = 0;
+    unsigned char saw_par[NPAR] = { 0 }, saw_eng[F_COUNT] = { 0 };
     for (int i = 0; i < NINST; i++)            /* (0.5.8: the state's controls replace these) */
         for (int c = 0; c < NSND; c++)
             __atomic_store_n(&s->snd[i][c], (uint8_t)0xFF, __ATOMIC_RELAXED);
@@ -1827,6 +1830,7 @@ static void set_chunk(Inst *s, const char *data, intptr_t size)
                 if (i != P_STATUS && !strcmp(line + 7, PAR_NAME[i])) {
                     par_set(s, i, v < 0 ? 0 : v >= g_steps[i] ? g_steps[i] - 1 : v);
                     saw_on |= i >= P_ON0 && i <= P_ON_LAST;
+                    saw_par[i] = 1;
                     break;
                 }
         } else if (!strncmp(line, "sound.", 6)) {
@@ -1840,9 +1844,21 @@ static void set_chunk(Inst *s, const char *data, intptr_t size)
             }
         } else if (!strncmp(line, "engine.", 7)) {
             int id = br_find(line + 7);
-            if (id >= 0 && id < F_COUNT && !not_saved(id))
+            if (id >= 0 && id < F_COUNT && !not_saved(id)) {
                 s->pend_vals[id] = v;
+                saw_eng[id] = 1;
+            }
         }
+    }
+    /* (0.6.4: a parameter added since the state was saved shows the setting the state holds, so an older project
+     * plays as it did: a 0.5.2-0.5.3 project stays on Drum set Kit with the Simmons on the drums' channel instead
+     * of taking the new copies' All and channel 10. Only the parameters appended from 0.5.4 on: older ones carry
+     * their own defaults on purpose, e.g. the rig's channels over 0.4.0's channel 1.) */
+    for (int m = 0; m < NEMAP; m++) {
+        int par, k;
+        if (EMAP[m].par >= P_DSET && !saw_par[EMAP[m].par] && saw_eng[EMAP[m].id] &&
+            par_for(EMAP[m].id, s->pend_vals[EMAP[m].id], &par, &k))
+            par_set(s, par, k);
     }
     __atomic_store_n(&s->genre_style, -1, __ATOMIC_RELAXED);   /* (0.5.7: the pickers follow the restored Style) */
     snd_load(s, par_get(s, P_SND_INST));       /* (0.5.8: the slots as the state's controls; sent after the restore) */

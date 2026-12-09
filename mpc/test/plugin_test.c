@@ -454,6 +454,22 @@ int main(void)
                 CHECK(par_get(s, P_SWING) == sw, "and back: %d", par_get(s, P_SWING));
                 e->setParameter(e, P_SWING, (float)sw / (float)(nsw - 1));
                 CHECK(par_get(s, P_SWING) == sw, "an exact value stays");
+                /* 0.6.4: a value re-sent at 7 bits never moves a step, on any short list */
+                static const int q7[] = { P_SWING, P_BAND, P_KEY, P_DMODE, P_GENRE, P_GRID_LANE, P_FILL, P_DSET };
+                for (size_t q = 0; q < sizeof q7 / sizeof *q7; q++) {
+                    const int pi = q7[q], np = g_steps[pi];
+                    for (int k = 0; k < np; k++) {
+                        e->setParameter(e, pi, (float)k / (float)(np - 1));
+                        const float v7 = (float)(int)((float)k / (float)(np - 1) * 127.0f + 0.5f) / 127.0f;
+                        for (int rs = 0; rs < 3; rs++) {   /* (each re-send: the old rule rocked between two) */
+                            e->setParameter(e, pi, v7);
+                            CHECK(par_get(s, pi) == k, "%s step %d of %d re-sent at 7 bits: %d", PAR_NAME[pi], k, np,
+                                  par_get(s, pi));
+                        }
+                    }
+                }
+                e->setParameter(e, P_GRID_LANE, 0.0f);
+                e->setParameter(e, P_SWING, (float)sw / (float)(nsw - 1));
             }
             /* programs: names, a style each, and picking the same one again changes nothing */
             CHECK(e->dispatcher(e, effGetProgramNameIndexed, 2, 0, buf, 0.0f) == 1 && !strcmp(buf, "Boom Bap"), "program 2 '%s'", buf);
