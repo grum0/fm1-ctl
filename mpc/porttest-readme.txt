@@ -160,7 +160,7 @@ notes); the timing numbers; and the file "GEN-1 report.txt" from the plugin's fo
 Touchscreen pages (0.5.9, first version: please test)
 -----------------------------------------------------
 The plugin now brings its own pages (the "Plugin Skins" folder in its folder). On the plugin's screen the
-function keys show PLAY, STYLE, PARTS, DRUMS, SETUP and TANZBAER / SOUNDS instead of the plain list of
+function keys show PLAY, STYLE, PARTS, DRUMS / GRID, SETUP and TANZBAER / SOUNDS instead of the plain list of
 parameters.
   PLAY   Source and Scale buttons, Key and Seed knobs; Swing, Feel, Mutate, Fill every, Space knobs;
          Changes buttons; the four densities as coloured bars; HOLD FILL, DROP, PANIC; Macro and Macro to
@@ -168,6 +168,8 @@ parameters.
   PARTS  each part on / off (LED buttons in the part's colour), its instrument and channel knobs; Band
   DRUMS  (0.6.0) drum mode tiles; Grids X, Y, Chaos and Ghosts knobs; the drums' density and the kick /
          snare / percussion offsets as bars; Drum set; the Simmons' channel and notes; Fill every
+  GRID   (0.6.3, the DRUMS key pressed again) the pattern grid: a lane's button, then 16 On buttons (the
+         step always plays) and 16 Out buttons (it never plays). Q-Links: On 1-16
   SETUP  (0.6.0) Routing, Timing, Delay, Blip; Status; Source, Report, CV out; the test pattern, its
          parts and channels; Pads from
   TANZBAER (0.6.1) the Tanzbaer's 16 knobs as offsets on the style's sound (0 = the style's own)
@@ -186,6 +188,9 @@ Knobs and bars: drag up and down, or double-tap for the big knob. The Q-Links fo
  S6. DRUMS and SETUP (0.6.0): each control does what its name says (the same parameters as the list).
  S7. TANZBAER (0.6.1): turn BD decay: the kick gets longer or shorter, and stays so on the next style.
      Press the key again for SOUNDS: pick the Monologue, turn Filter cutoff while the lead plays.
+ S8. GRID (0.6.3): press DRUMS twice. Pick Snare, tap On 5 and Out 13 while playing: a snare on step 5
+     every bar, none on step 13. Tap Out 5: On 5 goes dark. Pick Kick: its own (empty) steps show; back on
+     Snare, yours are still there. Save and reload: they stay.
 Send photos of anything that looks wrong; the pages were drawn without an MPC to look at.
 
 Pads (bank A of the plugin's own track, from "Pads from" up)
@@ -302,7 +307,7 @@ instrument per part; 0.5.8 the Sounds page: the Tanzbaer's offsets, each instrum
 0.5.9 the first touchscreen pages (PLAY, STYLE, PARTS); the page follows what the plugin changes itself;
 0.6.0 DRUMS and SETUP pages, a check of the skin's bindings in the tests; 0.6.1 TANZBAER and SOUNDS pages;
 0.6.2 the pattern grid as parameters (Grid lane, On and Out per step), a slow Q-Link turn moves a
-short list one step (it could get stuck on the same choice).
+short list one step (it could get stuck on the same choice); 0.6.3 the GRID page (DRUMS key, twice).
 
 Remove
 ------

@@ -34,7 +34,18 @@ for rs in json.loads(t)["pageData"]["replacementStrings"]:
     i = int(rs["key"].split()[1])
     if len(rs["value"]) != len(params[i].get("options") or []):
         bad.append("replacementStrings for " + params[i]["key"])
+keys = {}                                       # (0.6.3) each function key's sub-pages: 0, 1, .. once each
+for tab in json.loads(t)["pageData"]["tabs"]:
+    keys.setdefault(tab["fnKeyIndex"], []).append(tab["fnKeySubIndex"])
+for fn, subs in keys.items():
+    if sorted(subs) != list(range(len(subs))):
+        bad.append("function key %d: sub-pages %s" % (fn, subs))
+if sorted(keys) != list(range(len(keys))):
+    bad.append("function keys %s" % sorted(keys))
 q = json.load(open(os.path.join(skin, "Q-Links.json")))
+tabs = sorted((fn + 1, s + 1) for fn, subs in keys.items() for s in subs)
+if sorted((m["Tab"], m["SubTab"]) for m in q["Screen Mode Q-Links"]["map"]) != tabs:
+    bad.append("Q-Link maps don't match the pages")
 for tab in q["Screen Mode Q-Links"]["map"]:
     for k, v in tab["Q-Links"].items():
         if v >= n:

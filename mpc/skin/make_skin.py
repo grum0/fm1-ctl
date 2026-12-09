@@ -10,7 +10,8 @@ Writes <out>/Plugin Skins/ (TUI.json, Q-Links.json, the artwork) and <out>/versi
 the plugin's folder, and <out>/preview/<tab>.png: an approximation of each page for checking the layout off the MPC
 (the MPC draws its own knobs, sliders and live text over the artwork).
 
-Pages (tabs on the function keys): PLAY, STYLE, PARTS. The look follows the app's reskin (Skin.kt): dark panels with
+Pages (tabs on the function keys): PLAY, STYLE, PARTS, DRUMS (press again: GRID, 0.6.3), SETUP, TANZBAER (press
+again: SOUNDS). The look follows the app's reskin (Skin.kt): dark panels with
 an accent strip per device, LED buttons, the GRUMO cyan for the top level. Baked text uses the app's bundled Barlow
 Condensed (SIL OFL 1.1); live names and values are the MPC's own font (Titillium Web).
 
@@ -505,6 +506,7 @@ def build(params, out, version, params_extra):
     for n, k in enumerate(("grids_x", "grids_y", "chaos", "ghosts")):
         pg.knob(472 + n * 134, 60, k)
     pg.label(737, 228, "Grids X / Y / Chaos: drum mode Grids. Ghosts: soft snares in the gaps", 17)
+    pg.label(737, 262, "Step locks: press this key again (GRID)", 17)
     pg.panel(16, 318, 430, 302, "DENSITY", DRUMS)
     pg.bar(30, 358, "drums_dens", "drums")
     for n, k in enumerate(("kick_dens", "snare_dens", "perc_dens")):
@@ -516,6 +518,25 @@ def build(params, out, version, params_extra):
     pg.knob(874, 440, "fill_every")
     pg.qlinks = ["grids_x", "grids_y", "chaos", "ghosts", "drums_dens", "kick_dens", "snare_dens", "perc_dens",
                  "drum_mode", "drum_set", "fill_every", "space", "simmons_ch", "simmons_1", "simmons_2", None]
+    pages.append(pg)
+
+    # GRID (0.6.3): the app's pattern grid for one drum lane (plugin 0.6.2's Grid lane, On 1-16, Out 1-16), the second
+    # page on the DRUMS key; still (no running light: the MPC's screen thread pays for animation)
+    pg = Page(sk, "GRID", 3, 1)
+    pg.panel(16, 8, 1002, 170, "GRID LANE", DRUMS)
+    pg.radio(30, 52, 114, 50, "grid_lane", 8, DRUMS, small=True)
+    pg.panel(16, 188, 1002, 432, "STEPS", DRUMS)
+    sw, sg, beat = 52, 6, 16                    # step width, gap, extra gap between beats
+    x0g = 16 + (1002 - (16 * sw + 15 * sg + 3 * beat)) // 2
+    pg.label(517, 230, "On: the step always plays", 18)
+    pg.label(517, 390, "Out: the step never plays", 18)
+    for st in range(16):
+        x = x0g + st * (sw + sg) + (st // 4) * beat
+        pg.button(x, 248, sw, 110, "on_%d" % (st + 1), 1, 2, str(st + 1), DRUMS, toggle=True)
+        pg.button(x, 408, sw, 110, "out_%d" % (st + 1), 1, 2, str(st + 1), MUTE, toggle=True)
+    pg.label(517, 552, "One lane at a time; each lane keeps its own steps. A step is On, Out or neither.", 17)
+    pg.label(517, 580, "Conditions (A:B, PRE) stay in the app. Q-Links: On 1-16", 17)
+    pg.qlinks = ["on_%d" % (st + 1) for st in range(16)]
     pages.append(pg)
 
     # SETUP: output, the test pattern, pads, report, CV
@@ -594,6 +615,10 @@ def build(params, out, version, params_extra):
     pages[-1].preview().save(os.path.join(out, "preview", "sounds_monologue.png"))
     sk.over = {sk.idx("sounds_of"): 5}
     pages[-1].preview().save(os.path.join(out, "preview", "sounds_jv1010.png"))
+    # a GRID example: the snare lane with steps forced and silenced
+    grid_pg = next(p for p in pages if p.name == "GRID")
+    sk.over = {sk.idx("grid_lane"): 1, sk.idx("on_5"): 1, sk.idx("on_13"): 1, sk.idx("on_16"): 1, sk.idx("out_12"): 1}
+    grid_pg.preview().save(os.path.join(out, "preview", "grid_snare.png"))
     sk.over = {}
     return pages
 
