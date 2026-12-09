@@ -5,7 +5,7 @@
 set -e
 cd "$(dirname "$0")"
 mkdir -p build
-python3 check_instruments.py   # (0.5.7: the plugin's instruments as the app's)
+python3 ../../android/tools/profiles/make_profiles.py --check   # (0.6.6: the one instrument list, generated up to date)
 if python3 -c "import PIL" 2>/dev/null; then   # (0.6.0: the touchscreen skin, built and checked against the parameters)
     sh ../skin/build_skin.sh "$PWD/build/skin" > /dev/null
     python3 skin_check.py build/skin

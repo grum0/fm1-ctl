@@ -126,6 +126,16 @@ enum { PK_CC, PK_PC, PK_TEMPO };                          /* a CC, a program cha
 enum { PI_CHAN, PI_VOICES, PI_PARTS, PI_CUTOFF, PI_NCC, PI_NDRUM };
 enum { PS_KEY, PS_NAME, PS_SOURCE, PS_CC_NAME, PS_CC_SECTION, PS_CC_OPTIONS, PS_DRUM_NAME };
 enum { PC_KIND, PC_NUM, PC_LO, PC_HI, PC_DEF, PC_DRUM_NOTE };
+/* 0.7.7: the instrument list (tools/profiles/instruments.tsv, the one list for the app's Rig, the core and the MPC
+ * plugin): in its order, by key, never reordered; each with a name, a short name (the plugin page), its device
+ * (DV_*), default channel and profile (-1 none), and each part's instrument in a new setup. */
+#define ENG_NINST 10                                      /* (checked against the list when the core builds) */
+enum { II_DEV, II_CHAN, II_PROF };
+enum { IS_KEY, IS_NAME, IS_SHORT };
+int eng_inst_count(void);
+int eng_inst_info(int i, int what);                       /* II_*; -1 if out of range */
+const char *eng_inst_str(int i, int what);                /* IS_*; "" if out of range */
+int eng_inst_part(int part);                              /* a part's instrument in a new setup, or -1 */
 int eng_prof_count(void);
 int eng_prof_find(const char *key);                       /* the profile of an instrument key, or -1 */
 int eng_prof_info(int p, int what);                       /* PI_*; -1 if none (no cutoff CC) */

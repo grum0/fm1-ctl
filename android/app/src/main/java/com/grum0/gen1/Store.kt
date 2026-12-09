@@ -14,20 +14,8 @@ import androidx.compose.runtime.setValue
 /** A piece of hardware on the MIDI splitter: its profile in the generators and the channel it listens on. */
 data class Instrument(val key: String, val name: String, val dev: Int, val defChan: Int)
 
-// The channels as Grumo's instruments are set (2026-11-15; the JV-1010's two 2026-11-17).
-// New instruments go at the end. Channels and choices are saved by key, so the list can grow.
-val INSTRUMENTS = listOf(
-    Instrument("tanzbar", "Tanzbär Lite", F.DV_TANZBAR, 4),
-    Instrument("mbase", "Jomox MBase 11", F.DV_MBASE, 8),
-    Instrument("mb33", "MAM MB-33", F.DV_MB33, 12),
-    Instrument("hades", "Dreadbox Hades", F.DV_HADES, 9),
-    Instrument("monologue", "Korg Monologue", F.DV_MONOLOGUE, 3),
-    Instrument("jv1010", "Roland JV-1010", F.DV_JV1010, 13),
-    Instrument("jv1010b", "Roland JV-1010, 2nd part", F.DV_JV1010, 7),   // (it is multitimbral: a second part, a second channel)
-    Instrument("volca", "Volca FM", F.DV_VOLCAFM, 2),
-    Instrument("other", "Other (generic)", F.DV_GENERIC, 16),
-    Instrument("st224", "Zoom ST-224", F.DV_ST224, 1),   // 0.5.5 (it goes back to channel 1 at power-on)
-)
+// The instrument list and each part's default (INSTRUMENTS, DEFAULT_TARGET) are in InstrumentData.kt, generated
+// from tools/profiles/instruments.tsv (0.7.7: the one list, shared with the core and the MPC plugin).
 
 /** The first build's placeholder channels: saved channels equal to these were never set by hand, and give way to the real ones. */
 val OLD_DEFAULT_CHAN = listOf(4, 8, 1, 2, 3, 6, 7, 5, 16)
@@ -38,8 +26,6 @@ const val RIG_VERSION = 3
 /** The JV-1010's placeholder channel before 0.2.1: a saved 6 on its first part was never set by hand. */
 const val OLD_JV_CHAN = 6
 
-/** The firmware's own pairing: drums Tanzbär, chords JV-1010, arp Volca FM, bass MB-33, lead Monologue, kick MBase, Marble JV-1010 (2nd part). */
-val DEFAULT_TARGET = listOf(0, 5, 7, 2, 4, 1, 6)
 
 val LANE_DEFAULT = listOf(36, 37, 38, 41, 43, 39, 40, 40, 44, 44, 45, 46, 47, 0, 1)
 

@@ -290,6 +290,12 @@ same name are replaced). The plugin (0.5.0 on) lists them after its own presets.
 - A slot file with a value that isn't a number loads with the default for it instead of stopping the app.
 - A MIDI-in packet longer than 256 bytes is read to the end (the rest was dropped).
 
+**0.7.7** (one instrument list; nothing you see changes): the Rig's instruments (key, name, device, channel) and
+each part's instrument in a new setup now come from `tools/profiles/instruments.tsv`, the same list the core and
+the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing the list in `Store.kt`) and the C
+table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
+profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
+
 **0.5.3** (full Grids controls, density per lane group, Ghosts):
 
 - **Density per lane group** (Drums): kick, snare / clap / rim, and percussion and hats, each on top of Density, in

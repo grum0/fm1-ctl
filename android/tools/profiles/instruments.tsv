@@ -11,3 +11,21 @@ jv1010b	Roland JV-1010, 2nd part	7	poly	16	midiguide/JV-1010.csv	74	-
 volca	Volca FM	2	poly	1	midiguide/volca fm.csv	-	-
 st224	Zoom ST-224	1	drum	1	own/st224.csv	-	Kick 36,Snare 37,Clap 38,Rim 39,Closed hat 40,Open hat 41,Crash/ride 42,Ghost snare 43,Low tom 44,High tom 45,Low conga 46,High conga 47,Cowbell 48,Clave 49,Shaker 50,Kick 2 51,Chop 1 52,Chop 2 53,Chop 3 54,Chop 4 55,Chop 5 56,Chop 6 57,Chop 7 58,Chop 8 59
 rename	hades	1	Filter movement (mod wheel to a CV; depth on the trim knob)
+# The instrument list (0.6.6 / app 0.7.7: the one list for the app's Rig, the core and the MPC plugin; make_profiles.py
+# writes it into profile_data.h and the app's InstrumentData.kt). The app saves by key and the plugin its instrument
+# parameters by position: never reorder or drop a line; new ones at the end (and ENG_NINST in gen1_engine.h, which
+# the core's build checks).
+# inst	key	short name (the plugin's page, 12 at most)	device (gen.h DV_*)	[name	channel: only for one without a profile row]
+inst	tanzbar	Tanzbaer	DV_TANZBAR
+inst	mbase	MBase 11	DV_MBASE
+inst	mb33	MB-33	DV_MB33
+inst	hades	Hades	DV_HADES
+inst	monologue	Monologue	DV_MONOLOGUE
+inst	jv1010	JV-1010	DV_JV1010
+inst	jv1010b	JV-1010 pt 2	DV_JV1010
+inst	volca	Volca FM	DV_VOLCAFM
+inst	other	Other	DV_GENERIC	Other (generic)	16
+inst	st224	ST-224	DV_ST224
+# Each part's instrument in a new setup, by key, in the engine's part order (gen.h GP_*: drums, chords, arp, bass,
+# lead, kick, Marble): the firmware's own pairing.
+parts	tanzbar	jv1010	volca	mb33	monologue	mbase	jv1010b

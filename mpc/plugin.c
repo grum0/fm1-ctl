@@ -290,22 +290,12 @@ static const uint8_t PAD_PARTS[7] = { GP_DRUMS, GP_BASS, GP_CHORD, GP_LEAD, GP_A
 static const char *const GENRE_TXT[GEN_NCATS] = {
     "Hip-hop", "Funk", "R&B / pop", "Electro", "Breaks", "House/techno", "UK bass", "IDM", "World",
 };
-/* 0.5.7: the app's instruments (Store.kt INSTRUMENTS, same order and keys; test/check_instruments.py compares them):
- * a short name for the page, the profile (PF_DEV) and the default channel. New ones go at the end. */
-static const struct { const char *key, *name; uint8_t dev, chan; } INST[] = {
-    { "tanzbar", "Tanzbaer", DV_TANZBAR, 4 },
-    { "mbase", "MBase 11", DV_MBASE, 8 },
-    { "mb33", "MB-33", DV_MB33, 12 },
-    { "hades", "Hades", DV_HADES, 9 },
-    { "monologue", "Monologue", DV_MONOLOGUE, 3 },
-    { "jv1010", "JV-1010", DV_JV1010, 13 },
-    { "jv1010b", "JV-1010 pt 2", DV_JV1010, 7 },
-    { "volca", "Volca FM", DV_VOLCAFM, 2 },
-    { "other", "Other", DV_GENERIC, 16 },
-    { "st224", "ST-224", DV_ST224, 1 },
-};
-#define NINST ((int)(sizeof INST / sizeof *INST))
-static const uint8_t INST_DEFAULT[GEN_NPARTS] = { 0, 5, 7, 2, 4, 1, 6 };   /* (Store.kt DEFAULT_TARGET) */
+/* 0.5.7: the app's instruments: a short name for the page, the profile (PF_DEV) and the default channel, in the
+ * app's order (instrument parameters are saved by position). 0.6.6: from the core's list (instruments.tsv, the one
+ * list for the app, the core and the plugin), copied once at load like the controls below. */
+#define NINST ENG_NINST
+static struct { const char *key, *name; uint8_t dev, chan; } INST[NINST];
+static uint8_t INST_DEFAULT[GEN_NPARTS];        /* (each part's instrument in a new setup) */
 /* 0.5.8: each instrument's controls from the core's profiles (eng_prof_*), copied once at load so the audio thread
  * only reads tables: CC or program change, number, range, default (-1 none), options ("a|b|c" or "") */
 #define NSND 25
@@ -2112,8 +2102,16 @@ __attribute__((visibility("default"))) AEffect *VSTPluginMain(audioMasterCallbac
         g_steps[P_GENRE] = GEN_NCATS;
         for (int c = 0; c < GEN_NCATS; c++)
             g_steps[P_GSTYLE0 + c] = g_cat_n[c] + 1;
-        for (int p = 0; p < GEN_NPARTS; p++)
+        for (int i = 0; i < NINST; i++) {       /* (0.6.6: the core's instrument list) */
+            INST[i].key = eng_inst_str(i, IS_KEY);
+            INST[i].name = eng_inst_str(i, IS_SHORT);
+            INST[i].dev = (uint8_t)eng_inst_info(i, II_DEV);
+            INST[i].chan = (uint8_t)eng_inst_info(i, II_CHAN);
+        }
+        for (int p = 0; p < GEN_NPARTS; p++) {
+            INST_DEFAULT[p] = (uint8_t)eng_inst_part(p);
             g_steps[P_INST0 + p] = NINST;
+        }
         g_steps[P_SND_INST] = NINST;            /* (0.5.8: the controls of each instrument, from its profile) */
         g_steps[P_GRID_LANE] = GEN_NLANES;      /* (0.6.2) */
         for (int c = 0; c < NSND; c++)

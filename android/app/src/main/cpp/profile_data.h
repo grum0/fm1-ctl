@@ -184,4 +184,21 @@ static const prof_t PROF[] = {
 };
 #define PROF_N 9
 
+/* The instrument list: key, name, short name (the plugin page), device, default channel, profile (-1 none). */
+static const inst_t INST_DATA[] = {
+    {"tanzbar", "Tanzbär Lite", "Tanzbaer", DV_TANZBAR, 4, 0},
+    {"mbase", "Jomox MBase 11", "MBase 11", DV_MBASE, 8, 1},
+    {"mb33", "MAM MB-33", "MB-33", DV_MB33, 12, 2},
+    {"hades", "Dreadbox Hades", "Hades", DV_HADES, 9, 3},
+    {"monologue", "Korg Monologue", "Monologue", DV_MONOLOGUE, 3, 4},
+    {"jv1010", "Roland JV-1010", "JV-1010", DV_JV1010, 13, 5},
+    {"jv1010b", "Roland JV-1010, 2nd part", "JV-1010 pt 2", DV_JV1010, 7, 6},
+    {"volca", "Volca FM", "Volca FM", DV_VOLCAFM, 2, 7},
+    {"other", "Other (generic)", "Other", DV_GENERIC, 16, -1},
+    {"st224", "Zoom ST-224", "ST-224", DV_ST224, 1, 8},
+};
+#define INST_N 10
+/* Each part's instrument in a new setup, in the engine's part order (an index into INST_DATA). */
+static const uint8_t INST_PART_DEFAULT[] = {0, 5, 7, 2, 4, 1, 6};
+
 #endif

@@ -324,7 +324,7 @@ short list one step (it could get stuck on the same choice); 0.6.3 the GRID page
 switched them to All and channel 10), a re-sent value never moves a step (only a Q-Link's turn does), this
 read-me's part S in test order; 0.6.5 a real-time review of the audio thread, the pads and the worker: the
 instruments' controls go into a block with one move (a Start or Panic with many set cost up to 48 moves of
-the whole block).
+the whole block); 0.6.6 the instruments from the same list as the app's (nothing on the page changes).
 
 Remove
 ------

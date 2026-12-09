@@ -367,6 +367,21 @@ int main(void)
                 CHECK(br_get(F_TANZ_OFS0) == 10 && st_get(s, S_TZ_SENT) == tz0 + 1 && !strcmp(buf, "+10"),
                       "Tanzbaer offset: engine %d, sound sent %d, '%s'", br_get(F_TANZ_OFS0), st_get(s, S_TZ_SENT) - tz0, buf);
                 e->setParameter(e, P_TZOFS0, 127.0f / 254.0f);
+                /* 0.6.6: the instruments from the core's list, as the plugin's own table had them */
+                {
+                    static const char *shortn[] = { "Tanzbaer", "MBase 11", "MB-33", "Hades", "Monologue", "JV-1010",
+                                                    "JV-1010 pt 2", "Volca FM", "Other", "ST-224" };
+                    static const int chans[] = { 4, 8, 12, 9, 3, 13, 7, 2, 16, 1 }, defs[GEN_NPARTS] = { 0, 5, 7, 2, 4, 1, 6 };
+                    int same = NINST == 10;
+                    for (int i = 0; i < NINST && i < 10; i++) {
+                        e->setParameter(e, P_SND_INST, (float)i / (float)(NINST - 1));
+                        e->dispatcher(e, effGetParamDisplay, P_SND_INST, 0, buf, 0.0f);
+                        same &= !strcmp(buf, shortn[i]) && INST[i].chan == chans[i];
+                    }
+                    for (int p = 0; p < GEN_NPARTS; p++)
+                        same &= INST_DEFAULT[p] == defs[p];
+                    CHECK(same, "the instrument list as before");
+                }
                 e->setParameter(e, P_SND_INST, 4.0f / (float)(NINST - 1));   /* Monologue */
                 e->dispatcher(e, effGetParamDisplay, P_SND_INST, 0, buf, 0.0f);
                 CHECK(!strcmp(buf, "Monologue") && g_snd_n[4] == 22 && g_snd[4][11].num == 43, "Monologue's page: %s, %d controls",

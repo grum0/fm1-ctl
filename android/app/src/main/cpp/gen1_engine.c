@@ -12,6 +12,7 @@ typedef struct {
     int16_t cutoff;
     uint16_t cc0, ncc, dr0, ndr;
 } prof_t;
+typedef struct { const char *key, *name, *shrt; uint8_t dev, chan; int8_t prof; } inst_t;   /* 0.7.7 */
 #include "profile_data.h"                       /* (generated: tools/profiles/make_profiles.py) */
 #include "field_names.h"                        /* (generated: tools/gen_fields.sh) */
 
@@ -610,6 +611,30 @@ void eng_render(int playing, uint32_t pos, uint32_t n, int64_t t0, int64_t per_n
 }
 
 /* ------------------------------------------------------- instrument profiles --- */
+/* 0.7.7: the instrument list (instruments.tsv's inst / parts lines, the one list for the app, the core and the MPC
+ * plugin). ENG_NINST is the plugin's compile-time size for it. */
+_Static_assert(INST_N == ENG_NINST, "gen1_engine.h ENG_NINST: the instrument count of instruments.tsv");
+_Static_assert(sizeof INST_PART_DEFAULT == GEN_NPARTS, "instruments.tsv parts: one per part");
+int eng_inst_count(void) { return INST_N; }
+int eng_inst_info(int i, int what)
+{
+    if (i < 0 || i >= INST_N)
+        return -1;
+    switch (what) {
+    case II_DEV: return INST_DATA[i].dev;
+    case II_CHAN: return INST_DATA[i].chan;
+    case II_PROF: return INST_DATA[i].prof;
+    default: return -1;
+    }
+}
+const char *eng_inst_str(int i, int what)
+{
+    if (i < 0 || i >= INST_N)
+        return "";
+    return what == IS_KEY ? INST_DATA[i].key : what == IS_NAME ? INST_DATA[i].name : what == IS_SHORT ? INST_DATA[i].shrt : "";
+}
+int eng_inst_part(int part) { return part >= 0 && part < GEN_NPARTS ? INST_PART_DEFAULT[part] : -1; }
+
 int eng_prof_count(void) { return PROF_N; }
 int eng_prof_find(const char *key)
 {
