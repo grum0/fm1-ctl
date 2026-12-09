@@ -322,7 +322,9 @@ instrument per part; 0.5.8 the Sounds page: the Tanzbaer's offsets, each instrum
 short list one step (it could get stuck on the same choice); 0.6.3 the GRID page (DRUMS key, twice);
 0.6.4 review: projects from 0.5.2-0.5.3 keep Drum set Kit and the Simmons on the drums' channel (0.5.5-0.6.3
 switched them to All and channel 10), a re-sent value never moves a step (only a Q-Link's turn does), this
-read-me's part S in test order.
+read-me's part S in test order; 0.6.5 a real-time review of the audio thread, the pads and the worker: the
+instruments' controls go into a block with one move (a Start or Panic with many set cost up to 48 moves of
+the whole block).
 
 Remove
 ------

@@ -410,6 +410,34 @@ int main(void)
                     CHECK(s->snd[4][11] == 100 && par_get(s, P_SND0 + 11) == 100 && st_get(s, S_SND_SENT) == sent1 + 2,
                           "restored and sent again: %d", st_get(s, S_SND_SENT) - sent1);
                 }
+                /* 0.6.5: more controls at once than a block takes (48): 48 now, the rest in the next block, each at
+                 * the block's start, the block still in time order */
+                {
+                    static const int insts[3] = { 4, 5, 7 };   /* the Monologue, the JV-1010, the Volca FM */
+                    int want = 0;
+                    for (int q = 0; q < 3; q++) {
+                        e->setParameter(e, P_SND_INST, (float)insts[q] / (float)(NINST - 1));
+                        for (int c = 0; c < g_snd_n[insts[q]]; c++) {
+                            e->setParameter(e, P_SND0 + c, (float)((par_get(s, P_SND0 + c) + 5) % 128) / 127.0f);
+                            want += g_snd[insts[q]][c].kind == PK_CC || g_snd[insts[q]][c].kind == PK_PC;
+                        }
+                    }
+                    const int sent2 = st_get(s, S_SND_SENT);
+                    e->processReplacing(e, NULL, out, 128);
+                    const int first = st_get(s, S_SND_SENT) - sent2;
+                    int ordered = 1, at_start = 0;
+                    for (int i = 0; i < s->last_n; i++) {
+                        ordered &= i == 0 || s->ev[i].frame >= s->ev[i - 1].frame;
+                        at_start += s->ev[i].part == 0xFF && s->ev[i].frame == 0 && (s->ev[i].st & 0xF0) == 0xB0;
+                    }
+                    e->processReplacing(e, NULL, out, 128);
+                    const int second = st_get(s, S_SND_SENT) - sent2 - first;
+                    e->processReplacing(e, NULL, out, 128);
+                    CHECK(want > 48 && first == 48 && first + second == want && ordered && at_start >= 48 &&
+                              st_get(s, S_SND_SENT) - sent2 == want,
+                          "controls in two blocks: %d of %d, then %d (ordered %d, at the start %d)", first, want, second,
+                          ordered, at_start);
+                }
                 e->setParameter(e, P_SND_INST, 0.0f);
             }
             /* 0.6.2: the pattern grid (one lane's 16 steps: On / Out, not both) and the Q-Link step on short lists */

@@ -696,7 +696,9 @@ static int tz_emit(Inst *s, int n, int frame, int from)
 
 /* 0.5.8: the instruments' controls that changed (or all that were set, after Start, GEN-1 on, a restore, Panic), as
  * the app's Control page sends them: on the channel of the part that plays the instrument (else its own), at the
- * block's start after anything already there. At most 48 a block; the rest go in the next. Audio thread. */
+ * block's start after anything already there. At most 48 a block; the rest go in the next. Audio thread.
+ * (0.6.5: gathered first and put in with one move: one move per control cost up to 48 moves of the whole block.) */
+#define SND_BLOCK 48
 static int snd_emit(Inst *s, int n)
 {
     if (__atomic_exchange_n(&s->snd_all, 0, __ATOMIC_ACQ_REL))
@@ -708,14 +710,15 @@ static int snd_emit(Inst *s, int n)
             if (m)
                 __atomic_fetch_or(&s->snd_dirty[inst], m, __ATOMIC_RELAXED);
         }
-    int at = 0;
-    while (at < n && s->ev[at].frame <= 0)
-        at++;
-    int budget = 48;
-    for (int inst = 0; inst < NINST && budget > 0; inst++) {
-        uint32_t m = __atomic_exchange_n(&s->snd_dirty[inst], 0, __ATOMIC_ACQUIRE);
-        if (!m)
+    tp_ev add[SND_BLOCK];
+    int k = 0;
+    const int room = MAX_EV - n < SND_BLOCK ? MAX_EV - n : SND_BLOCK;
+    for (int inst = 0; inst < NINST; inst++) {
+        if (!__atomic_load_n(&s->snd_dirty[inst], __ATOMIC_RELAXED))
             continue;
+        if (k >= room)
+            break;                               /* (the rest stay marked: next block) */
+        uint32_t m = __atomic_exchange_n(&s->snd_dirty[inst], 0, __ATOMIC_ACQUIRE);
         int ch = INST[inst].chan - 1;
         for (int p = GEN_NPARTS - 1; p >= 0; p--)   /* (the first part that plays it) */
             if (par_get(s, P_INST0 + p) % NINST == inst)
@@ -723,19 +726,15 @@ static int snd_emit(Inst *s, int n)
         for (int c = 0; c < g_snd_n[inst] && m; c++) {
             if (!(m >> c & 1u))
                 continue;
-            if (budget <= 0 || n >= MAX_EV) {
+            if (k >= room) {
                 __atomic_fetch_or(&s->snd_dirty[inst], m, __ATOMIC_RELAXED);   /* (next block) */
-                budget = 0;
                 break;
             }
             m &= ~(1u << c);
             const int v = __atomic_load_n(&s->snd[inst][c], __ATOMIC_RELAXED);
             if (v == 0xFF || (g_snd[inst][c].kind != PK_CC && g_snd[inst][c].kind != PK_PC))
                 continue;
-            memmove(&s->ev[at + 1], &s->ev[at], (size_t)(n - at) * sizeof *s->ev);
-            tp_ev *e = &s->ev[at++];
-            n++;
-            budget--;
+            tp_ev *e = &add[k++];
             e->frame = 0;
             e->part = 0xFF;
             e->port = par_get(s, P_ROUTING) == 1 ? s->route[ch] : 0;
@@ -745,7 +744,14 @@ static int snd_emit(Inst *s, int n)
             st_inc(s, S_SND_SENT);
         }
     }
-    return n;
+    if (!k)
+        return n;
+    int at = 0;
+    while (at < n && s->ev[at].frame <= 0)
+        at++;
+    memmove(&s->ev[at + k], &s->ev[at], (size_t)(n - at) * sizeof *s->ev);
+    memcpy(&s->ev[at], add, (size_t)k * sizeof *add);
+    return n + k;
 }
 
 /* The engine's settings from a whole set of values (a restored state, or the defaults for a copy that has just
