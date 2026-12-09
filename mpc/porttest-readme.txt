@@ -93,7 +93,8 @@ Same tracks. Band picks the parts (Drums / + Bass / + Chords / + Lead / All 7; d
      look at the report's "pads:" line: it names the note pad A01 sent. Set "Pads from" (the
      plugin's last parameter) to that note; A02 and A03 must be the next two notes (the track's
      Pad Perform on Chromatic). Then map Macro to a Q-Link (the plugin's parameters are in the
-     MPC's Q-Link pages); Hold fill, Drop and Panic can be Q-Links too.
+     MPC's Q-Link pages); Hold fill, Drop and Panic can be Q-Links too. 0.6.2: turn a Q-Link slowly
+     on a short list (Band, Swing, Key): each small turn moves one choice.
      0.5.6: the rest of bank A (table under "Pads"): hold A04 (Mutate up), press A05 (a new seed)
      and A06 / A07 (style down / up), hold A09 (drums muted), hold A08 then press A10 (bass alone).
  G9. Save the project, load another, load this one back: the plugin page and the sound come back
@@ -260,6 +261,12 @@ Plugin page
              and after Panic, on the channel of the part that plays that instrument. Each instrument
              keeps its own values; a control you never moved is never sent. The skin will name them;
              until then the report's "sounds:" line and the app's Control page say which is which
+  Grid lane, On 1 .. On 16, Out 1 .. Out 16   (0.6.2) the app's pattern grid for one drum lane
+             at a time: pick the lane (Kick .. the Simmons), then On forces a step to play and Out
+             keeps it silent, on every bar, whatever the style writes (a step is On, Out or neither;
+             setting one clears the other). The switches show the lane picked; each lane keeps its
+             own steps. Saved with the project; app presets with a grid set it. A project from
+             before 0.6.2 has no steps locked
   Pads from  (0.5.3) the note of pad A01 on the plugin's track, C0 (24) by default; the 15 notes
              from it are the pads in "Pads". Any channel; other notes are ignored. The report's
              "pads:" line shows the last note the plugin heard.
@@ -293,7 +300,9 @@ preset list; 0.5.3 pads A01-A03 (Hold fill, Drop, Panic) and "Pads from", CV Wat
 down / up, Solo, a part muted or soloed per pad; 0.5.7 Genre and a style picker per genre, an
 instrument per part; 0.5.8 the Sounds page: the Tanzbaer's offsets, each instrument's controls.
 0.5.9 the first touchscreen pages (PLAY, STYLE, PARTS); the page follows what the plugin changes itself;
-0.6.0 DRUMS and SETUP pages, a check of the skin's bindings in the tests; 0.6.1 TANZBAER and SOUNDS pages.
+0.6.0 DRUMS and SETUP pages, a check of the skin's bindings in the tests; 0.6.1 TANZBAER and SOUNDS pages;
+0.6.2 the pattern grid as parameters (Grid lane, On and Out per step), a slow Q-Link turn moves a
+short list one step (it could get stuck on the same choice).
 
 Remove
 ------

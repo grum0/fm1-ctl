@@ -74,7 +74,7 @@ int main(void)
     CHECK(e && e->magic == kEffectMagic && e->object && e->resvd2 == 0, "identity");
     if (!e)
         return 1;
-    CHECK(e->numParams == NPAR && NPAR == 123 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
+    CHECK(e->numParams == NPAR && NPAR == 156 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
     CHECK(e->processReplacing && e->setParameter && e->getParameter && e->process, "functions");
 
     char buf[64];
@@ -411,6 +411,49 @@ int main(void)
                           "restored and sent again: %d", st_get(s, S_SND_SENT) - sent1);
                 }
                 e->setParameter(e, P_SND_INST, 0.0f);
+            }
+            /* 0.6.2: the pattern grid (one lane's 16 steps: On / Out, not both) and the Q-Link step on short lists */
+            {
+                e->setParameter(e, P_GRID_LANE, 1.0f / (float)(GEN_NLANES - 1));   /* Snare */
+                e->dispatcher(e, effGetParamDisplay, P_GRID_LANE, 0, buf, 0.0f);
+                CHECK(!strcmp(buf, "Snare"), "grid lane '%s'", buf);
+                e->setParameter(e, P_GON0 + 4, 1.0f);
+                e->processReplacing(e, NULL, out, 128);
+                CHECK(br_get(F_LOCK_ON0 + 1) == 16 && br_get(F_LOCK_OFF0 + 1) == 0, "snare step 5 on: %d %d",
+                      br_get(F_LOCK_ON0 + 1), br_get(F_LOCK_OFF0 + 1));
+                e->setParameter(e, P_GOFF0 + 4, 1.0f);
+                e->processReplacing(e, NULL, out, 128);
+                CHECK(br_get(F_LOCK_ON0 + 1) == 0 && br_get(F_LOCK_OFF0 + 1) == 16 && par_get(s, P_GON0 + 4) == 0,
+                      "snare step 5 out: %d %d", br_get(F_LOCK_ON0 + 1), br_get(F_LOCK_OFF0 + 1));
+                e->setParameter(e, P_GRID_LANE, 0.0f);                              /* Kick: nothing locked */
+                int any = 0;
+                for (int i = P_GON0; i <= P_GOFF_LAST; i++)
+                    any += par_get(s, i);
+                e->setParameter(e, P_GRID_LANE, 1.0f / (float)(GEN_NLANES - 1));
+                CHECK(!any && par_get(s, P_GOFF0 + 4) == 1, "the switches follow the lane");
+                void *gs = NULL;
+                intptr_t gn = e->dispatcher(e, effGetChunk, 0, 0, &gs, 0.0f);
+                static char gsv[65536];
+                if (gn > 0 && gn < (intptr_t)sizeof gsv) {
+                    memcpy(gsv, gs, (size_t)gn);
+                    e->dispatcher(e, effSetChunk, 0, 22, (void *)"GEN-1 plugin state 1\n\n", 0.0f);
+                    e->processReplacing(e, NULL, out, 128);
+                    CHECK(par_get(s, P_GOFF0 + 4) == 0 && br_get(F_LOCK_OFF0 + 1) == 0, "an empty state clears the grid");
+                    e->dispatcher(e, effSetChunk, 0, gn, gsv, 0.0f);
+                    e->processReplacing(e, NULL, out, 128);
+                    CHECK(par_get(s, P_GOFF0 + 4) == 1 && br_get(F_LOCK_OFF0 + 1) == 16, "the grid restored: %d",
+                          br_get(F_LOCK_OFF0 + 1));
+                }
+                e->setParameter(e, P_GOFF0 + 4, 0.0f);
+                e->processReplacing(e, NULL, out, 128);
+                /* a slow Q-Link turn: the value read back plus 1/128 */
+                const int sw = par_get(s, P_SWING), nsw = g_steps[P_SWING];
+                e->setParameter(e, P_SWING, (float)sw / (float)(nsw - 1) + 1.0f / 128.0f);
+                CHECK(par_get(s, P_SWING) == sw + 1, "a Q-Link nudge up moves Swing a step: %d -> %d", sw, par_get(s, P_SWING));
+                e->setParameter(e, P_SWING, (float)(sw + 1) / (float)(nsw - 1) - 1.0f / 128.0f);
+                CHECK(par_get(s, P_SWING) == sw, "and back: %d", par_get(s, P_SWING));
+                e->setParameter(e, P_SWING, (float)sw / (float)(nsw - 1));
+                CHECK(par_get(s, P_SWING) == sw, "an exact value stays");
             }
             /* programs: names, a style each, and picking the same one again changes nothing */
             CHECK(e->dispatcher(e, effGetProgramNameIndexed, 2, 0, buf, 0.0f) == 1 && !strcmp(buf, "Boom Bap"), "program 2 '%s'", buf);
@@ -874,7 +917,7 @@ int main(void)
         CHECK(strstr(text, "GEN-1 Port Test") && strstr(text, "starts 7, stops 7") && strstr(text, "CV out: Ramp (n/a)"),
               "report contents:\n%s", text);
         CHECK(strstr(text, "Private") != NULL, "report says what it found of the Private port");
-        CHECK(strstr(text, "state: saved 10 times, restored 12 (1 not ours, 10 reached the engine)") &&
+        CHECK(strstr(text, "state: saved 11 times, restored 14 (1 not ours, 12 reached the engine)") &&
               strstr(text, "GEN-1 page: swing 10"), "report's state lines:\n%s", text);
         remove(path);
     }

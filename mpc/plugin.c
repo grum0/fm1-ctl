@@ -123,6 +123,7 @@ enum {
     P_INST0, P_INST_LAST = P_INST0 + GEN_NPARTS - 1,                /* 0.5.7: each part's instrument */
     P_TZOFS0, P_TZOFS_LAST = P_TZOFS0 + TANZ_NOFS - 1,              /* 0.5.8: the Tanzbaer's offsets */
     P_SND_INST, P_SND0, P_SND_LAST = P_SND0 + 24,                   /* 0.5.8: an instrument's controls */
+    P_GRID_LANE, P_GON0, P_GON_LAST = P_GON0 + 15, P_GOFF0, P_GOFF_LAST = P_GOFF0 + 15,   /* 0.6.2: the pattern grid */
     NPAR
 };
 
@@ -145,7 +146,11 @@ static const char *const PAR_NAME[NPAR] = {
     "Tz CH decay", "Tz OH decay",
     "Sounds of", "Sound 1", "Sound 2", "Sound 3", "Sound 4", "Sound 5", "Sound 6", "Sound 7", "Sound 8", "Sound 9",
     "Sound 10", "Sound 11", "Sound 12", "Sound 13", "Sound 14", "Sound 15", "Sound 16", "Sound 17", "Sound 18",
-    "Sound 19", "Sound 20", "Sound 21", "Sound 22", "Sound 23", "Sound 24", "Sound 25"
+    "Sound 19", "Sound 20", "Sound 21", "Sound 22", "Sound 23", "Sound 24", "Sound 25",
+    "Grid lane", "On 1", "On 2", "On 3", "On 4", "On 5", "On 6", "On 7", "On 8", "On 9", "On 10", "On 11", "On 12",
+    "On 13", "On 14", "On 15", "On 16",
+    "Out 1", "Out 2", "Out 3", "Out 4", "Out 5", "Out 6", "Out 7", "Out 8", "Out 9", "Out 10", "Out 11", "Out 12",
+    "Out 13", "Out 14", "Out 15", "Out 16"
 };
 static const int PAR_STEPS[NPAR] = { 3, 2, 16, 16, 16, 16, 5, 1, 2, 41, 2, 3, 8, 3, 4, 2, 2, GEN_NSTYLES, 12, 2, 10000, 5,
                                      /* 0.4.0: from the engine's ranges at load (g_steps) */ };
@@ -390,6 +395,9 @@ typedef struct {
     uint8_t snd[NINST][NSND];   /* 0.5.8: each instrument's controls as set (0xFF: never set, not sent) */
     uint32_t snd_dirty[NINST];  /* 0.5.8: controls to send (bit per control; set by the host's thread, taken here) */
     int snd_all;                /* 0.5.8: send every set control again (Start, GEN-1 on, a restore, Panic) */
+    int lock_on[GEN_NLANES], lock_off[GEN_NLANES];   /* 0.6.2: the pattern grid's locks per drum lane (16 steps), this
+                                                      * copy's: the engine gets them from here (restores and presets too) */
+    int lock_dirty;             /* 0.6.2: lanes whose locks changed on the page (bit per lane), sent by the next block */
     int wait_vals[F_COUNT];     /* 0.4.3, audio thread: a set given to the engine that waits for its bar line */
     int waiting;
     uint8_t route[16];          /* 0.4.2, audio thread: each channel's port with Routing = 4 ports */
@@ -455,6 +463,16 @@ static void snd_load(Inst *s, int inst)
         const int v = set != 0xFF ? set : g_snd[inst][i].def >= 0 ? g_snd[inst][i].def
                                                                   : (g_snd[inst][i].lo + g_snd[inst][i].hi + 1) / 2;
         par_set(s, P_SND0 + i, snd_slot(inst, i, v));
+    }
+}
+/* 0.6.2: the grid's 32 switches show one drum lane's locks (On: always played; Out: never) */
+static void grid_load(Inst *s, int lane)
+{
+    lane %= GEN_NLANES;
+    const int on = __atomic_load_n(&s->lock_on[lane], __ATOMIC_RELAXED), off = __atomic_load_n(&s->lock_off[lane], __ATOMIC_RELAXED);
+    for (int i = 0; i < 16; i++) {
+        par_set(s, P_GON0 + i, on >> i & 1);
+        par_set(s, P_GOFF0 + i, off >> i & 1);
     }
 }
 static void genre_follow(Inst *s, int style)
@@ -771,8 +789,12 @@ static void engine_from(Inst *s, const int *vals, const char *has, int slot, int
                 continue;                        /* (the parameter sends its own, just after) */
             s->applied[par] = k;
         }
+        int val = vals[id];
+        if (id >= F_LOCK_ON0 && id <= F_LOCK_LAST)  /* (0.6.2: this copy's locks, which the state or preset gave) */
+            val = id < F_LOCK_OFF0 ? __atomic_load_n(&s->lock_on[id - F_LOCK_ON0], __ATOMIC_RELAXED)
+                                   : __atomic_load_n(&s->lock_off[id - F_LOCK_OFF0], __ATOMIC_RELAXED);
         ids[m] = id;
-        v[m++] = vals[id];
+        v[m++] = val;
         s->wait_has[id] = 1;
     }
     if (on_has) {
@@ -931,6 +953,12 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
                 genre_follow(s, par_get(s, P_STYLE));
                 __atomic_store_n(&s->genre_style, par_get(s, P_STYLE), __ATOMIC_RELAXED);
             }
+            const int ld = __atomic_exchange_n(&s->lock_dirty, 0, __ATOMIC_ACQ_REL);
+            for (int l = 0; l < GEN_NLANES && ld; l++)   /* (0.6.2: the grid's locks, at once as the app's grid) */
+                if (ld >> l & 1) {
+                    br_set(F_LOCK_ON0 + l, __atomic_load_n(&s->lock_on[l], __ATOMIC_RELAXED), block_ns);
+                    br_set(F_LOCK_OFF0 + l, __atomic_load_n(&s->lock_off[l], __ATOMIC_RELAXED), block_ns);
+                }
             for (int p = 0; p < GEN_NPARTS; p++) {   /* (0.5.7: each part's instrument: its profile) */
                 const int k = par_get(s, P_INST0 + p) % NINST;
                 if (k != s->applied[P_INST0 + p])
@@ -1513,6 +1541,17 @@ static void set_parameter(AEffect *e, int32_t i, float v)
     if (v > 1.0f) v = 1.0f;
     int k = (int)(v * (float)(n - 1) + 0.5f);
     k = k < 0 ? 0 : k >= n ? n - 1 : k;
+    /* 0.6.2: a slow Q-Link turn or data-wheel click arrives as the value read back plus 1/128 (or 1/100) of the
+     * range, less than half a step on a short list, so it rounded back to where it was and the knob seemed stuck
+     * (Open MPC's notes, "Q-Links stuck on integer params"). A move that rounds back goes one step its way. */
+    if (n > 1 && n <= 64) {                     /* (longer lists move a step per 1/128 anyway) */
+        const int cur = par_get(s, i);
+        const float d = v - (float)cur / (float)(n - 1);
+        if (k == cur && d > 1.0f / 512.0f && cur < n - 1)
+            k = cur + 1;
+        else if (k == cur && d < -1.0f / 512.0f && cur > 0)
+            k = cur - 1;
+    }
     __atomic_store_n(&s->rep[i], k, __ATOMIC_RELAXED);   /* (0.5.9: the host knows this one) */
     if (i == P_BAND && k != par_get(s, P_BAND))
         set_on_mask(s, BAND_PARTS[k % 5]);     /* (0.5.5: Band is a shortcut: it sets the seven parts' switches) */
@@ -1528,6 +1567,24 @@ static void set_parameter(AEffect *e, int32_t i, float v)
         genre_follow(s, k);
     if (i >= P_INST0 && i <= P_INST_LAST && k != par_get(s, i))
         par_set(s, P_CH_DRUMS + (i - P_INST0), INST[k % NINST].chan - 1);   /* (0.5.7: its channel, as the app) */
+    if (i == P_GRID_LANE && k != par_get(s, i)) {
+        par_set(s, i, k);
+        grid_load(s, k);                        /* (0.6.2: the switches show this lane's locks) */
+        return;
+    }
+    if (i >= P_GON0 && i <= P_GOFF_LAST && k != par_get(s, i)) {
+        /* 0.6.2: a step locked On or knocked Out (not both: the other goes off), as the app's grid cycles them */
+        const int lane = par_get(s, P_GRID_LANE) % GEN_NLANES, out = i >= P_GOFF0, st = out ? i - P_GOFF0 : i - P_GON0;
+        int *mine = out ? &s->lock_off[lane] : &s->lock_on[lane], *other = out ? &s->lock_on[lane] : &s->lock_off[lane];
+        if (k) {
+            __atomic_fetch_or(mine, 1 << st, __ATOMIC_RELAXED);
+            __atomic_fetch_and(other, ~(1 << st), __ATOMIC_RELAXED);
+            par_set(s, (out ? P_GON0 : P_GOFF0) + st, 0);
+        } else {
+            __atomic_fetch_and(mine, ~(1 << st), __ATOMIC_RELAXED);
+        }
+        __atomic_fetch_or(&s->lock_dirty, 1 << lane, __ATOMIC_RELEASE);
+    }
     if (i == P_SND_INST && k != par_get(s, i)) {
         par_set(s, i, k);
         snd_load(s, k);                         /* (0.5.8: the slots show this instrument's controls) */
@@ -1555,6 +1612,10 @@ static void param_text(Inst *s, int i, char *dst)
 {
     char b[STR_MAX + 1];
     int k = par_get(s, i);
+    if (i >= P_GON0 && i <= P_GOFF_LAST) {      /* (0.6.2) */
+        copy_str(dst, k ? (i >= P_GOFF0 ? "Out" : "On") : "-");
+        return;
+    }
     if (i >= P_SND0 && i <= P_SND_LAST) {        /* (0.5.8: the control's value, or its option's name) */
         const int inst = par_get(s, P_SND_INST) % NINST, c = i - P_SND0;
         if (c >= g_snd_n[inst]) {
@@ -1598,6 +1659,7 @@ static void param_text(Inst *s, int i, char *dst)
     case P_SOURCE: snprintf(b, sizeof b, "%s", SOURCE_TXT[k & 1]); break;
     case P_STYLE: snprintf(b, sizeof b, "%s", gen_style_short(k)); break;   /* (0.5.2: 12 characters at most) */
     case P_GENRE: snprintf(b, sizeof b, "%s", GENRE_TXT[k % GEN_NCATS]); break;
+    case P_GRID_LANE: snprintf(b, sizeof b, "%s", gen_lane_name(k)); break;
     case P_SND_INST: snprintf(b, sizeof b, "%s", INST[k % NINST].name); break;
     case P_INST0: case P_INST0 + 1: case P_INST0 + 2: case P_INST0 + 3: case P_INST0 + 4: case P_INST0 + 5:
     case P_INST_LAST:
@@ -1784,6 +1846,11 @@ static void set_chunk(Inst *s, const char *data, intptr_t size)
     }
     __atomic_store_n(&s->genre_style, -1, __ATOMIC_RELAXED);   /* (0.5.7: the pickers follow the restored Style) */
     snd_load(s, par_get(s, P_SND_INST));       /* (0.5.8: the slots as the state's controls; sent after the restore) */
+    for (int l = 0; l < GEN_NLANES; l++) {      /* (0.6.2: the state's locks, this copy's from now on) */
+        __atomic_store_n(&s->lock_on[l], s->pend_vals[F_LOCK_ON0 + l] & 0xFFFF, __ATOMIC_RELAXED);
+        __atomic_store_n(&s->lock_off[l], s->pend_vals[F_LOCK_OFF0 + l] & 0xFFFF, __ATOMIC_RELAXED);
+    }
+    grid_load(s, par_get(s, P_GRID_LANE));
     rep_sync(s);                                /* (0.5.9: the host has the state it gave) */
     if (!saw_on)                    /* (0.5.5: a state from before the parts' own parameters: its parts, exactly) */
         for (int p = 0; p < GEN_NPARTS; p++)
@@ -1820,6 +1887,9 @@ static void set_program(Inst *s, int idx)
                     dev_has |= 1u << p;
                     dev[p] = ps->val[k];
                 }
+            if (id >= F_LOCK_ON0 && id <= F_LOCK_LAST)   /* (0.6.2: a slot's grid locks, this copy's now) */
+                __atomic_store_n(id < F_LOCK_OFF0 ? &s->lock_on[id - F_LOCK_ON0] : &s->lock_off[id - F_LOCK_OFF0],
+                                 ps->val[k] & 0xFFFF, __ATOMIC_RELAXED);
             for (int p = 0; p < GEN_NPARTS; p++)
                 if (id == F_PART(p, PF_ON)) {
                     on_has |= 1u << p;
@@ -1844,6 +1914,7 @@ static void set_program(Inst *s, int idx)
                 par_set(s, P_INST0 + p, best);
         }
         genre_follow(s, par_get(s, P_STYLE));
+        grid_load(s, par_get(s, P_GRID_LANE));
         rep_sync(s);                            /* (0.5.9: hosts read the parameters again after a program change) */
         __atomic_store_n(&s->prog_req, idx, __ATOMIC_RELEASE);
         return;
@@ -2022,6 +2093,7 @@ __attribute__((visibility("default"))) AEffect *VSTPluginMain(audioMasterCallbac
         for (int p = 0; p < GEN_NPARTS; p++)
             g_steps[P_INST0 + p] = NINST;
         g_steps[P_SND_INST] = NINST;            /* (0.5.8: the controls of each instrument, from its profile) */
+        g_steps[P_GRID_LANE] = GEN_NLANES;      /* (0.6.2) */
         for (int c = 0; c < NSND; c++)
             g_steps[P_SND0 + c] = 128;
         for (int i = 0; i < NINST; i++) {
