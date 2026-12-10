@@ -549,16 +549,17 @@ def build(params, out, version, params_extra):
     for n, (k, c) in enumerate((("drums_dens", "drums"), ("bass_dens", "bass"), ("chord_dens", "chords"), ("lead_dens", "lead"))):
         pg.bar(30 + n * 78, 358, k, c)
     pg.panel(358, 318, 660, 302, "PERFORM", LEAD)
-    pg.button(372, 360, 200, 110, "hold_fill", 1, 2, "HOLD FILL", LEAD, momentary=True, toggle=True, tag="A01")
-    pg.button(584, 360, 200, 110, "drop", 1, 2, "DROP", LEAD, momentary=True, toggle=True, tag="A02")
-    pg.button(796, 360, 206, 110, "panic", 1, 2, "PANIC", MUTE, momentary=True, toggle=True, tag="A03")
+    pg.button(372, 360, 200, 76, "hold_fill", 1, 2, "HOLD FILL", LEAD, momentary=True, toggle=True, tag="A01")
+    pg.button(584, 360, 200, 76, "drop", 1, 2, "DROP", LEAD, momentary=True, toggle=True, tag="A02")
+    pg.button(796, 360, 206, 76, "panic", 1, 2, "PANIC", MUTE, momentary=True, toggle=True, tag="A03")
+    pg.radio(372, 442, 62, 36, "fill_type", 3, LEAD, gap=7, small=True)   # (0.7.0: what HOLD FILL plays)
     pg.note(1004, 335, "hold: while held · tap: on until the next tap")
     pg.knob(372, 482, "macro")
     pg.label(650, 498, "macro to")
     pg.radio(516, 522, 150, 56, "macro_to", 3)
     # (0.6.8: each group of four together on the page, so the MPC's outline around it reads)
     pg.qlinks = ["swing", "feel", "mutate", "fill_every", "drums_dens", "bass_dens", "chord_dens", "lead_dens",
-                 "key", "seed", "source", "scale", "space", "changes", "macro", "macro_to"]
+                 "key", "seed", "source", "scale", "space", "changes", "macro", "macro_to"]   # (Fill type: by touch)
     pages.append(pg)
 
     # STYLE: genre first, then that genre's styles (Grumo, 2026-12-08)
@@ -762,23 +763,28 @@ def build(params, out, version, params_extra):
     pages.append(pg)
 
     pg = Page(sk, "GEAR", 4, 1)
-    pg.panel(16, 8, 1002, 200, "MBASE KICK AND THE LEAD'S BEND")
+    pg.panel(16, 8, 1002, 180, "MBASE KICK AND THE LEAD'S BEND")
     for n, k in enumerate(("mbase_xpose", "mbase_tune", "mbase_lowest", "bend_range")):
-        pg.knob(30 + n * 150, 50, k)
-    pg.label(830, 100, "MBase tune: CC 101 at start", 17)
-    pg.label(830, 130, "Bend range: as the lead's patch", 17)
-    pg.panel(16, 218, 1002, 402, "ST-224", DRUMS)
-    pg.label(250, 262, "hit levels by")
-    pg.radio(30, 280, 150, 52, "st_levels", 3, DRUMS, small=True)
-    pg.label(380, 360, "hold pads at most")
-    pg.radio(30, 378, 110, 52, "st_hold", 6, DRUMS, small=True)
-    pg.button(30, 466, 150, 60, "chops", 1, 2, "CHOPS", DRUMS, toggle=True)
-    pg.label(470, 452, "chop length")
-    pg.radio(200, 470, 100, 52, "chop_length", 5, DRUMS, small=True)
-    pg.knob(760, 450, "chop_ch")
-    pg.knob(890, 450, "rearrange")
-    pg.qlinks = ["mbase_xpose", "mbase_tune", "mbase_lowest", "bend_range", "chops", "chop_length", "chop_ch", "rearrange",
-                 "st_levels", "st_hold", None, None]
+        pg.knob(30 + n * 150, 44, k)
+    pg.label(830, 90, "MBase tune: CC 101 at start", 17)
+    pg.label(830, 120, "Bend range: as the lead's patch", 17)
+    # (0.7.0) a velocity offset for each part, only while it plays the JV-1010 (Grumo)
+    pg.panel(16, 196, 1002, 180, "JV-1010: VELOCITY OFFSET OF EACH PART WHILE IT PLAYS THE JV")
+    jv = [("drums", "jv_drums"), ("bass", "jv_bass"), ("chords", "jv_chords"), ("lead", "jv_lead"), ("arp", "jv_arp"),
+          ("kick", "jv_kick"), ("marble", "jv_marble")]
+    for n, (_, k) in enumerate(jv):
+        pg.knob(30 + n * 140 - 1, 232, k)
+    pg.panel(16, 384, 1002, 236, "ST-224: HIT LEVELS, PAD HOLD, CHOPS", DRUMS)
+    pg.radio(30, 424, 130, 48, "st_levels", 3, DRUMS, small=True)
+    pg.button(470, 424, 150, 48, "chops", 1, 2, "CHOPS", DRUMS, toggle=True, small=True)
+    pg.radio(30, 484, 100, 48, "st_hold", 6, DRUMS, small=True)
+    pg.label(736, 508, "pad hold", 16)
+    pg.radio(30, 544, 100, 48, "chop_length", 5, DRUMS, small=True)
+    pg.label(628, 568, "chop length", 16)
+    pg.knob(800, 422, "chop_ch")
+    pg.knob(910, 422, "rearrange")
+    pg.qlinks = ["mbase_xpose", "mbase_tune", "mbase_lowest", "bend_range"] + [k for _, k in jv[:4]] + \
+        [k for _, k in jv[4:]] + [None] + ["chops", "chop_length", "chop_ch", "rearrange"]
     pages.append(pg)
 
     pages.sort(key=lambda p: (p.fn, p.sub))

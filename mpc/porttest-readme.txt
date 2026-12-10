@@ -95,7 +95,8 @@ Q-Link groups (four each, in Q-Link order):
   (0.6.9)  SONG     Phrase, With kick, Voicing, Make room | Spread Bias Shape Steps | Shuffle Length Rhythm Memory
            PART SET a column each: bass, chords, lead, arp (Mode, Var, Flair, Oct); drums, kick, Marble by touch
            EXTRAS   Hat straight, Flam, Ratchets, Hats | BD/SD/HH length | BD/SD/HH rotation | BD/SD/HH accent
-           GEAR     MBase xpose, tune, lowest, Bend range | Chops, Chop length, Chop ch, Rearrange | ST levels, ST hold
+           GEAR     MBase xpose, tune, lowest, Bend range | JV drums, bass, chords, lead | JV arp, kick, Marble |
+                    Chops, Chop length, Chop ch, Rearrange (0.7.0)
 Set up as above, Source = GEN-1, Band = All 7 with all seven tracks.
  S1. Load the plugin: the six function keys show PLAY .. TANZBAER, and the pages reach the screen's
      right edge. An empty page (no tabs at all) means the MPC couldn't read the skin: tell me, and delete
@@ -143,6 +144,16 @@ S11. (0.6.9) The app's other settings, a page more on four keys (press the key a
        levels, pad hold and chops.
      Change a few while playing: each does what the same control does in the app. A project saved with
      0.6.8 or earlier loads as it was (the new ones take the settings it held).
+S12. (0.7.0, with app 0.7.8) Three of your requests:
+     Fill type, the three small buttons under HOLD FILL on PLAY: Bar end (as before: the style's fill at
+       the bar's end), Now (the style's fill from the next beat, the whole bar while held), Roll (a snare
+       roll from the next sixteenth: one hit a sixteenth, then two, three, four, louder as it goes; the rest
+       of the drums stop while held). Let go: the groove comes back at once. Try each with A01 and by touch.
+     Drums dens above 64 (Style drum mode): from 65 up, sixteenth hats in the gaps, ghost snares and kick
+       pickups the style doesn't write, more toward 127. 64 and below as before. Cut-A-Dor's styles (Boom
+       Bap, Lo-Fi ...) keep their own density.
+     SETUP -> GEAR, the JV-1010 row: a velocity offset for each part, used only while that part plays a
+       JV-1010 (by default the chords and Marble). Turn the chords' up or down while they play.
 Send photos of anything that looks wrong; the pages were drawn without an MPC to look at.
 
 Part T: the test pattern (Source = Test)
@@ -378,7 +389,8 @@ a control's group, TANZBAER's knobs and SOUNDS take a touch, SOUNDS' notes aren'
 its button; 0.6.8 a rectangle per Q-Link group on every page (the MPC's outline), each group together on the
 page, HOLD FILL and DROP held or tapped on, a short PANIC tap counts, the pads' names on the page;
 0.6.9 the app's other settings on four new pages (SONG, PART SET, EXTRAS, GEAR), and a grid set while Source =
-Test is saved (0.6.2-0.6.8 lost it; such a project's shown lane comes back from its step buttons).
+Test is saved (0.6.2-0.6.8 lost it; such a project's shown lane comes back from its step buttons); 0.7.0 Fill
+type (Bar end, Now, Roll), busier drums above density 64, a JV-1010 velocity offset per part.
 
 Remove
 ------

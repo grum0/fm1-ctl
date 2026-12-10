@@ -136,6 +136,7 @@ enum {
     P_GEUCLID, P_GLEN0, P_GLEN_LAST = P_GLEN0 + 2, P_GROT0, P_GROT_LAST = P_GROT0 + 2,
     P_GACC0, P_GACC_LAST = P_GACC0 + 2, P_GRES, P_GOHAT,                                 /* Grids */
     P_MBXPOSE, P_MBTUNE, P_MBLO, P_BEND, P_STLEVEL, P_STHOLD, P_CHOPS, P_CHOPCH, P_CHOPLEN, P_CHOPMIX,   /* gear */
+    P_FILLTYPE, P_JVVEL0, P_JVVEL_LAST = P_JVVEL0 + GEN_NPARTS - 1,   /* 0.7.0: Hold fill's type; JV-1010 velocity per part */
     NPAR
 };
 
@@ -173,7 +174,8 @@ static const char *const PAR_NAME[NPAR] = {
     "Euclidean", "BD length", "SD length", "HH length", "BD rotation", "SD rotation", "HH rotation",
     "BD accent", "SD accent", "HH accent", "Grids clock", "Open hats",
     "MBase xpose", "MBase tune", "MBase lowest", "Bend range", "ST levels", "ST hold", "Chops", "Chop ch",
-    "Chop length", "Rearrange"
+    "Chop length", "Rearrange",
+    "Fill type", "JV drums", "JV chords", "JV arp", "JV bass", "JV lead", "JV kick", "JV marble"
 };
 static const int PAR_STEPS[NPAR] = { 3, 2, 16, 16, 16, 16, 5, 1, 2, 41, 2, 3, 8, 3, 4, 2, 2, GEN_NSTYLES, 12, 2, 10000, 5,
                                      /* 0.4.0: from the engine's ranges at load (g_steps) */ };
@@ -230,6 +232,10 @@ static const EngMap EMAP[] = {
     { P_GACC0, F_G_ACC0 }, { P_GACC0 + 1, F_G_ACC0 + 1 }, { P_GACC0 + 2, F_G_ACC0 + 2 }, { P_GRES, F_G_RES }, { P_GOHAT, F_G_OHAT },
     { P_MBXPOSE, F_MB_XPOSE }, { P_MBTUNE, F_MB_TUNE }, { P_MBLO, F_MB_LO }, { P_BEND, F_BEND }, { P_STLEVEL, F_ST_LEVEL },
     { P_STHOLD, F_ST_HOLD }, { P_CHOPS, F_CHOPS }, { P_CHOPCH, F_CHOP_CHAN }, { P_CHOPLEN, F_CHOP_LEN }, { P_CHOPMIX, F_CHOP_MIX },
+    /* 0.7.0 (app 0.7.8's core): what Hold fill plays; a velocity offset per part while it plays the JV-1010 */
+    { P_FILLTYPE, F_FILL_TYPE },
+    { P_JVVEL0, F_JV_VEL0 }, { P_JVVEL0 + 1, F_JV_VEL0 + 1 }, { P_JVVEL0 + 2, F_JV_VEL0 + 2 }, { P_JVVEL0 + 3, F_JV_VEL0 + 3 },
+    { P_JVVEL0 + 4, F_JV_VEL0 + 4 }, { P_JVVEL0 + 5, F_JV_VEL0 + 5 }, { P_JVVEL0 + 6, F_JV_VEL0 + 6 },
 };
 /* 0.6.9: which GEN-1 part each Mode / Octave parameter is (the drums have none here) */
 static const uint8_t MELODIC[GEN_NPARTS - 1] = { GP_CHORD, GP_ARP, GP_BASS, GP_LEAD, GP_KICK, GP_RAND };
@@ -262,6 +268,7 @@ static const char *const GRES_TXT[3] = { "Half speed", "Normal", "Double speed" 
 static const char *const STLEVEL_TXT[3] = { "Pressure", "Ghost pad", "Both" };
 static const char *const STHOLD_TXT[6] = { "Pad's own", "1/16", "1/8", "1/4", "1/2", "1 bar" };
 static const char *const CHOPLEN_TXT[5] = { "1/16", "1/8", "1/4", "1/2", "1 bar" };
+static const char *const FILLTYPE_TXT[3] = { "Bar end", "Now", "Roll" };   /* (0.7.0) */
 static const char *const DSET_TXT[GEN_NDSET] = { "All", "Kit", "Simmons", "Kick", "No kick" };   /* 0.5.4 */
 /* 0.5.0: the plugin parameter that sets a GEN-1 setting, and the step that gives `val` (0 if none; the parts' On
  * go through Band, see best_band). The Seed parameter holds 0..9999 of the engine's 0..65535. */
@@ -1782,7 +1789,7 @@ static void param_text(Inst *s, int i, char *dst)
             snprintf(b, sizeof b, "%s", gen_mode_name(MELODIC[i - P_MODE0], v));
         else if (i <= P_FLAIR_LAST || (i >= P_GLEN0 && i <= P_GROT_LAST) || (i == P_MBTUNE && v))
             snprintf(b, sizeof b, "%d", v);
-        else if (i <= P_OCT_LAST || i == P_MBXPOSE)
+        else if (i <= P_OCT_LAST || i == P_MBXPOSE || (i >= P_JVVEL0 && i <= P_JVVEL_LAST))
             snprintf(b, sizeof b, v ? "%+d" : "%d", v);
         else if (i >= P_GACC0 && i <= P_GACC_LAST)
             snprintf(b, sizeof b, "+%d", v);
@@ -1824,6 +1831,7 @@ static void param_text(Inst *s, int i, char *dst)
             case P_CHOPCH: snprintf(b, sizeof b, "%d", v + 1); break;
             case P_CHOPLEN: snprintf(b, sizeof b, "%s", CHOPLEN_TXT[v % 5]); break;
             case P_CHOPMIX: if (!v) snprintf(b, sizeof b, "In order"); else snprintf(b, sizeof b, "%d", v); break;
+            case P_FILLTYPE: snprintf(b, sizeof b, "%s", FILLTYPE_TXT[v % 3]); break;
             default: snprintf(b, sizeof b, "%d", v); break;
             }
         copy_str(dst, b);
