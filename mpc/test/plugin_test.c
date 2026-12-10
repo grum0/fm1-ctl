@@ -85,7 +85,7 @@ int main(void)
     CHECK(e && e->magic == kEffectMagic && e->object && e->resvd2 == 0, "identity");
     if (!e)
         return 1;
-    CHECK(e->numParams == NPAR && NPAR == 156 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
+    CHECK(e->numParams == NPAR && NPAR == 223 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
     CHECK(e->processReplacing && e->setParameter && e->getParameter && e->process, "functions");
 
     char buf[64];
@@ -466,6 +466,29 @@ int main(void)
                 }
                 e->setParameter(e, P_SND_INST, 0.0f);
             }
+            /* 0.6.9: the app's other settings: each new parameter reaches its setting, at both ends of its range */
+            {
+                int moved = 0, bad = 0;
+                for (int m = 0; m < NEMAP; m++) {
+                    if (EMAP[m].par < P_MODE0)
+                        continue;
+                    const int i = EMAP[m].par, n = g_steps[i], was = par_get(s, i);
+                    for (int end = 0; end < 2; end++) {
+                        e->setParameter(e, i, end ? 1.0f : 0.0f);
+                        e->processReplacing(e, NULL, out, 128);
+                        int lo, hi;
+                        br_range(EMAP[m].id, &lo, &hi);
+                        if (br_get(EMAP[m].id) != (end ? hi : lo) || n != hi - lo + 1) {
+                            bad++;
+                            printf("  %s: %d, want %d\n", PAR_NAME[i], br_get(EMAP[m].id), end ? hi : lo);
+                        }
+                    }
+                    e->setParameter(e, i, (float)was / (float)(n - 1));
+                    e->processReplacing(e, NULL, out, 128);
+                    moved += br_get(EMAP[m].id) == g_lo[i] + was;
+                }
+                CHECK(!bad && moved == NPAR - P_MODE0, "0.6.9's settings: %d wrong, %d of %d back", bad, moved, NPAR - P_MODE0);
+            }
             /* 0.6.2: the pattern grid (one lane's 16 steps: On / Out, not both) and the Q-Link step on short lists */
             {
                 e->setParameter(e, P_GRID_LANE, 1.0f / (float)(GEN_NLANES - 1));   /* Snare */
@@ -500,6 +523,23 @@ int main(void)
                 }
                 e->setParameter(e, P_GOFF0 + 4, 0.0f);
                 e->processReplacing(e, NULL, out, 128);
+                {   /* 0.6.9: a grid set with Source = Test is saved too (0.6.2-0.6.8 saved the engine's, still empty) */
+                    const float src0 = e->getParameter(e, P_SOURCE);
+                    e->setParameter(e, P_SOURCE, 0.0f);
+                    e->setParameter(e, P_GON0 + 6, 1.0f);
+                    e->processReplacing(e, NULL, out, 128);
+                    void *ts = NULL;
+                    intptr_t tn = e->dispatcher(e, effGetChunk, 0, 0, &ts, 0.0f);
+                    static char tsv[65536];
+                    if (tn > 0 && tn < (intptr_t)sizeof tsv) {
+                        memcpy(tsv, ts, (size_t)tn);
+                        tsv[tn] = 0;
+                    }
+                    CHECK(tn > 0 && strstr(tsv, "\nengine.LOCK_ON0+1=64\n") != NULL, "a grid set with Source = Test saved");
+                    e->setParameter(e, P_GON0 + 6, 0.0f);
+                    e->setParameter(e, P_SOURCE, src0);
+                    e->processReplacing(e, NULL, out, 128);
+                }
                 /* a slow Q-Link turn: the value read back plus 1/128 */
                 const int sw = par_get(s, P_SWING), nsw = g_steps[P_SWING];
                 e->setParameter(e, P_SWING, (float)sw / (float)(nsw - 1) + 1.0f / 128.0f);
@@ -591,11 +631,12 @@ int main(void)
             if (n > 0 && n < (intptr_t)sizeof st2) {
                 memcpy(st2, data, (size_t)n);
                 st2[n] = 0;
-                const int ph = br_get(F_PHRASE), want = ph == 2 ? 1 : 2;
-                char *k = strstr(st2, "\nengine.PHRASE=");
-                CHECK(k != NULL, "PHRASE in the state");
+                /* (0.6.9: a GEN-1 setting with no parameter of its own: Phrase has one now, which would win) */
+                const int ph = br_get(F_ARP_MODE), want = ph == 2 ? 1 : 2;
+                char *k = strstr(st2, "\nengine.ARP_MODE=");
+                CHECK(k != NULL, "ARP_MODE in the state");
                 if (k) {
-                    k[15] = (char)('0' + want);
+                    k[17] = (char)('0' + want);
                     while (pos - 4.0 * (double)(long)(pos / 4.0) > 1.0) { /* (played on to early in a bar) */
                         ti.ppqPos = pos;
                         e->processReplacing(e, NULL, out, 128);
@@ -605,12 +646,12 @@ int main(void)
                     e->dispatcher(e, effSetChunk, 0, n, st2, 0.0f);
                     e->processReplacing(e, NULL, out, 128);
                     pos += 128 * ppf;
-                    CHECK(br_get(F_PHRASE) == ph, "restore while playing waits: %d", br_get(F_PHRASE));
+                    CHECK(br_get(F_ARP_MODE) == ph, "restore while playing waits: %d", br_get(F_ARP_MODE));
                     {   /* 0.4.3: a save before that bar line keeps what was restored */
                         void *d2 = NULL;
                         intptr_t n2 = e->dispatcher(e, effGetChunk, 0, 0, &d2, 0.0f);
                         char key[32];
-                        snprintf(key, sizeof key, "\nengine.PHRASE=%d\n", want);
+                        snprintf(key, sizeof key, "\nengine.ARP_MODE=%d\n", want);
                         static char got[16384];
                         if (n2 > 0 && n2 < (intptr_t)sizeof got) {
                             memcpy(got, d2, (size_t)n2);
@@ -622,7 +663,7 @@ int main(void)
                         ti.ppqPos = pos;
                         e->processReplacing(e, NULL, out, 128);
                     }
-                    CHECK(br_get(F_PHRASE) == want, "restore while playing landed: %d (want %d)", br_get(F_PHRASE), want);
+                    CHECK(br_get(F_ARP_MODE) == want, "restore while playing landed: %d (want %d)", br_get(F_ARP_MODE), want);
                 }
             }
             e->setParameter(e, P_QUANT, 0.0f);
@@ -1078,7 +1119,7 @@ int main(void)
         CHECK(strstr(text, "GEN-1 Port Test") && strstr(text, "starts 7, stops 7") && strstr(text, "CV out: Ramp (n/a)"),
               "report contents:\n%s", text);
         CHECK(strstr(text, "Private") != NULL, "report says what it found of the Private port");
-        CHECK(strstr(text, "state: saved 11 times, restored 14 (1 not ours, 12 reached the engine)") &&
+        CHECK(strstr(text, "state: saved 12 times, restored 14 (1 not ours, 12 reached the engine)") &&
               strstr(text, "GEN-1 page: swing 10"), "report's state lines:\n%s", text);
         remove(path);
     }

@@ -323,7 +323,7 @@ class Page:
             k += 1
 
     def tab(self):
-        path = "page_%s.png" % self.name.lower()
+        path = "page_%s.png" % self.name.lower().replace(" ", "_")
         self.img.save(os.path.join(self.sk.skin_dir, path))
         root = component(self.kids, background=bg(argb(RACK), path))
         return O([("version", 1), ("tabName", self.name), ("fnKeyIndex", self.fn), ("fnKeySubIndex", self.sub),
@@ -524,7 +524,7 @@ class Skin:
         prev = os.path.join(self.out, "preview")
         os.makedirs(prev, exist_ok=True)
         for p in pages:
-            p.preview().save(os.path.join(prev, "%s.png" % p.name.lower()))
+            p.preview().save(os.path.join(prev, "%s.png" % p.name.lower().replace(" ", "_")))
 
 
 def build(params, out, version, params_extra):
@@ -706,6 +706,82 @@ def build(params, out, version, params_extra):
 
     program = ["style", "key", "scale", "seed", "swing", "feel", "mutate", "macro",
                "drums_dens", "bass_dens", "chord_dens", "lead_dens", "fill_every", "space", "band", "changes"]
+    # 0.6.9: the app's other settings (Grumo, 2026-12-10), a page more on four keys
+    pg = Page(sk, "SONG", 0, 1)
+    pg.panel(16, 8, 1002, 300, "SONG AND PARTS")
+    for n, k in enumerate(("phrase", "with_kick", "voicing", "make_room")):
+        pg.knob(30 + n * 150, 52, k)
+    pg.label(800, 110, "With kick: the bass", 17)
+    pg.label(800, 140, "Voicing, Make room: the chords", 17)
+    pg.label(800, 170, "Phrase: bars per phrase", 17)
+    pg.panel(16, 318, 1002, 302, "MARBLE", MARBLE)
+    for n, k in enumerate(("spread", "bias", "shape", "steps", "shuffle", "length")):
+        pg.knob(30 + n * 134, 362, k)
+    pg.button(850, 360, 152, 60, "memory", 1, 2, "MEMORY", MARBLE, toggle=True)
+    pg.radio(850, 432, 152, 52, "rhythm", 1, MARBLE, small=True)
+    pg.qlinks = ["phrase", "with_kick", "voicing", "make_room", "spread", "bias", "shape", "steps",
+                 "shuffle", "length", "rhythm", "memory"]
+    pages.append(pg)
+
+    pg = Page(sk, "PART SET", 2, 1)
+    pg.panel(16, 8, 1002, 612, "PART SETTINGS")
+    pg.note(1004, 25, "drum mode: DRUMS page")
+    cols = [("drums", None), ("bass", "bass"), ("chords", "chords"), ("lead", "lead"), ("arp", "arp"), ("kick", "kick"),
+            ("marble", "marble")]
+    for n, (p, k) in enumerate(cols):
+        x = 30 + n * 140 - 1
+        if k:
+            pg.knob(x, 52, k + "_mode")
+        pg.knob(x, 190, p + "_var")
+        pg.knob(x, 328, "chance" if p == "marble" else p + "_flair")
+        if k:
+            pg.knob(x, 466, k + "_oct")
+    pg.qlinks = [q for p in ("bass", "chords", "lead", "arp") for q in (p + "_mode", p + "_var", p + "_flair", p + "_oct")]
+    pages.append(pg)
+
+    pg = Page(sk, "EXTRAS", 3, 2)
+    pg.panel(16, 8, 600, 300, "HATS AND HITS", DRUMS)
+    pg.label(100, 56, "hats")
+    pg.radio(30, 72, 136, 52, "hats", 4, DRUMS, small=True)
+    for n, k in enumerate(("hat_straight", "flam", "ratchets")):
+        pg.knob(40 + n * 190, 150, k)
+    pg.panel(628, 8, 390, 300, "SWITCHES", DRUMS)
+    for n, (k, t) in enumerate((("pocket", "POCKET"), ("sound_locks", "SOUND LOCKS"), ("bell_line", "BELL LINE"),
+                                ("euclidean", "EUCLIDEAN"), ("open_hats", "OPEN HATS"))):
+        pg.button(642 + (n % 2) * 184, 52 + (n // 2) * 64, 176, 56, k, 1, 2, t, DRUMS, toggle=True, small=True)
+    pg.label(823, 252, "grids clock", 16)
+    pg.radio(642, 266, 118, 36, "grids_clock", 3, DRUMS, small=True)
+    pg.panel(16, 318, 1002, 302, "GRIDS: LENGTH AND ROTATION (EUCLIDEAN), ACCENT", DRUMS)
+    grids = ["bd_length", "sd_length", "hh_length", "bd_rotation", "sd_rotation", "hh_rotation", "bd_accent", "sd_accent",
+             "hh_accent"]
+    for n, k in enumerate(grids):
+        pg.knob(26 + n * 104 + (n // 3) * 16, 368, k)
+    pg.label(517, 540, "Pocket: Cut-A-Dor's pocket on the styles' drums, by Feel. Sound locks: the Tanzbaer, some styles", 16)
+    pg.label(517, 568, "Bell line: the cowbell plays a melodic line. Open hats: the loudest hats to the open hat", 16)
+    pg.qlinks = ["hat_straight", "flam", "ratchets", "hats"] + grids[0:3] + [None] + grids[3:6] + [None] + grids[6:9] + [None]
+    pages.append(pg)
+
+    pg = Page(sk, "GEAR", 4, 1)
+    pg.panel(16, 8, 1002, 200, "MBASE KICK AND THE LEAD'S BEND")
+    for n, k in enumerate(("mbase_xpose", "mbase_tune", "mbase_lowest", "bend_range")):
+        pg.knob(30 + n * 150, 50, k)
+    pg.label(830, 100, "MBase tune: CC 101 at start", 17)
+    pg.label(830, 130, "Bend range: as the lead's patch", 17)
+    pg.panel(16, 218, 1002, 402, "ST-224", DRUMS)
+    pg.label(250, 262, "hit levels by")
+    pg.radio(30, 280, 150, 52, "st_levels", 3, DRUMS, small=True)
+    pg.label(380, 360, "hold pads at most")
+    pg.radio(30, 378, 110, 52, "st_hold", 6, DRUMS, small=True)
+    pg.button(30, 466, 150, 60, "chops", 1, 2, "CHOPS", DRUMS, toggle=True)
+    pg.label(470, 452, "chop length")
+    pg.radio(200, 470, 100, 52, "chop_length", 5, DRUMS, small=True)
+    pg.knob(760, 450, "chop_ch")
+    pg.knob(890, 450, "rearrange")
+    pg.qlinks = ["mbase_xpose", "mbase_tune", "mbase_lowest", "bend_range", "chops", "chop_length", "chop_ch", "rearrange",
+                 "st_levels", "st_hold", None, None]
+    pages.append(pg)
+
+    pages.sort(key=lambda p: (p.fn, p.sub))
     sk.write(pages, version, program)
     # a second SOUNDS preview: the Monologue's controls
     sk.over = {sk.idx("sounds_of"): 4}

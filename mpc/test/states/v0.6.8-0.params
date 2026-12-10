@@ -1,0 +1,156 @@
+Blip	Low
+Routing	1 port
+Part A ch	4
+Part B ch	12
+Part C ch	3
+Part D ch	13
+Parts	All
+Status	No ALSA
+Timing	Direct
+Delay ms	0
+Pattern	Test
+CV out	Off
+CV slot	1
+CV level	50%
+CV time	4 s
+Report	On
+Source	GEN-1
+Style	P-Funk
+Key	E
+Scale	Minor
+Seed	1
+Band	+ Lead
+Swing	Style
+Feel	8 as is
+Mutate	0
+Drum mode	Style
+Drums dens	64
+Bass dens	64
+Chord dens	64
+Lead dens	64
+Fill every	Phrase
+Space	0
+Changes	Now
+Hold fill	Off
+Drop	Off
+Macro to	Velocity
+Macro	+0
+Drums ch	4
+Chords ch	13
+Arp ch	2
+Bass ch	12
+Lead ch	3
+Kick ch	8
+Marble ch	7
+Panic	Off
+Pads from	C0 24
+Drum set	All
+Simmons ch	10
+Simmons 1	C-2 0
+Simmons 2	C#-2 1
+Grids X	64
+Grids Y	64
+Chaos	0
+Kick dens	+0
+Snare dens	+0
+Perc dens	+0
+Ghosts	0
+Drums on	On
+Chords on	On
+Arp on	Off
+Bass on	On
+Lead on	On
+Kick on	Off
+Marble on	Off
+Genre	Funk
+Style HIP	-
+Style FNK	P-Funk
+Style RNB	-
+Style ELC	-
+Style BRK	-
+Style HSE	-
+Style BAS	-
+Style IDM	-
+Style WLD	-
+Drums inst	Tanzbaer
+Chords inst	JV-1010
+Arp inst	Volca FM
+Bass inst	MB-33
+Lead inst	Monologue
+Kick inst	MBase 11
+Marble inst	JV-1010 pt 2
+Tz BD decay	+0
+Tz BD tone	+0
+Tz SD tone	+0
+Tz SD noise	+0
+Tz SD decay	+0
+Tz CP filter	+0
+Tz CP decay	+0
+Tz CP attack	+0
+Tz TT decay	+0
+Tz CO decay	+0
+Tz CB decay	+0
+Tz CL decay	+0
+Tz CY tone	+0
+Tz CY decay	+0
+Tz CH decay	+0
+Tz OH decay	+0
+Sounds of	Tanzbaer
+Sound 1	-
+Sound 2	-
+Sound 3	-
+Sound 4	-
+Sound 5	-
+Sound 6	-
+Sound 7	-
+Sound 8	-
+Sound 9	-
+Sound 10	-
+Sound 11	-
+Sound 12	-
+Sound 13	-
+Sound 14	-
+Sound 15	-
+Sound 16	-
+Sound 17	-
+Sound 18	-
+Sound 19	-
+Sound 20	-
+Sound 21	-
+Sound 22	-
+Sound 23	-
+Sound 24	-
+Sound 25	-
+Grid lane	Kick
+On 1	-
+On 2	-
+On 3	-
+On 4	-
+On 5	-
+On 6	-
+On 7	-
+On 8	-
+On 9	-
+On 10	-
+On 11	-
+On 12	-
+On 13	-
+On 14	-
+On 15	-
+On 16	-
+Out 1	-
+Out 2	-
+Out 3	-
+Out 4	-
+Out 5	-
+Out 6	-
+Out 7	-
+Out 8	-
+Out 9	-
+Out 10	-
+Out 11	-
+Out 12	-
+Out 13	-
+Out 14	-
+Out 15	-
+Out 16	-

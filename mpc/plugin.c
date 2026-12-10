@@ -124,6 +124,18 @@ enum {
     P_TZOFS0, P_TZOFS_LAST = P_TZOFS0 + TANZ_NOFS - 1,              /* 0.5.8: the Tanzbaer's offsets */
     P_SND_INST, P_SND0, P_SND_LAST = P_SND0 + 24,                   /* 0.5.8: an instrument's controls */
     P_GRID_LANE, P_GON0, P_GON_LAST = P_GON0 + 15, P_GOFF0, P_GOFF_LAST = P_GOFF0 + 15,   /* 0.6.2: the pattern grid */
+    /* 0.6.9: the app's settings the plugin lacked (Grumo, 2026-12-10). Per part in GEN-1's part order: the six
+     * melodic parts' Mode and Octave (the drums' mode is Drum mode), every part's Variation and Flair. */
+    P_MODE0, P_MODE_LAST = P_MODE0 + GEN_NPARTS - 2,
+    P_VAR0, P_VAR_LAST = P_VAR0 + GEN_NPARTS - 1,
+    P_FLAIR0, P_FLAIR_LAST = P_FLAIR0 + GEN_NPARTS - 1,
+    P_OCT0, P_OCT_LAST = P_OCT0 + GEN_NPARTS - 2,
+    P_COUPLE, P_VOICE, P_ROOM, P_PHRASE,
+    P_SPREAD, P_MBIAS, P_MSHAPE, P_MSTEPS, P_MMEM, P_MSHUF, P_MLEN, P_MRHY,              /* Marble */
+    P_HATS, P_HATSTR, P_FLAM, P_RATCHET, P_POCKET, P_LOCKS, P_BELL,                      /* drums */
+    P_GEUCLID, P_GLEN0, P_GLEN_LAST = P_GLEN0 + 2, P_GROT0, P_GROT_LAST = P_GROT0 + 2,
+    P_GACC0, P_GACC_LAST = P_GACC0 + 2, P_GRES, P_GOHAT,                                 /* Grids */
+    P_MBXPOSE, P_MBTUNE, P_MBLO, P_BEND, P_STLEVEL, P_STHOLD, P_CHOPS, P_CHOPCH, P_CHOPLEN, P_CHOPMIX,   /* gear */
     NPAR
 };
 
@@ -150,7 +162,18 @@ static const char *const PAR_NAME[NPAR] = {
     "Grid lane", "On 1", "On 2", "On 3", "On 4", "On 5", "On 6", "On 7", "On 8", "On 9", "On 10", "On 11", "On 12",
     "On 13", "On 14", "On 15", "On 16",
     "Out 1", "Out 2", "Out 3", "Out 4", "Out 5", "Out 6", "Out 7", "Out 8", "Out 9", "Out 10", "Out 11", "Out 12",
-    "Out 13", "Out 14", "Out 15", "Out 16"
+    "Out 13", "Out 14", "Out 15", "Out 16",
+    "Chords mode", "Arp mode", "Bass mode", "Lead mode", "Kick mode", "Marble mode",
+    "Drums var", "Chords var", "Arp var", "Bass var", "Lead var", "Kick var", "Marble var",
+    "Drums flair", "Chords flair", "Arp flair", "Bass flair", "Lead flair", "Kick flair", "Chance",
+    "Chords oct", "Arp oct", "Bass oct", "Lead oct", "Kick oct", "Marble oct",
+    "With kick", "Voicing", "Make room", "Phrase",
+    "Spread", "Bias", "Shape", "Steps", "Memory", "Shuffle", "Length", "Rhythm",
+    "Hats", "Hat straight", "Flam", "Ratchets", "Pocket", "Sound locks", "Bell line",
+    "Euclidean", "BD length", "SD length", "HH length", "BD rotation", "SD rotation", "HH rotation",
+    "BD accent", "SD accent", "HH accent", "Grids clock", "Open hats",
+    "MBase xpose", "MBase tune", "MBase lowest", "Bend range", "ST levels", "ST hold", "Chops", "Chop ch",
+    "Chop length", "Rearrange"
 };
 static const int PAR_STEPS[NPAR] = { 3, 2, 16, 16, 16, 16, 5, 1, 2, 41, 2, 3, 8, 3, 4, 2, 2, GEN_NSTYLES, 12, 2, 10000, 5,
                                      /* 0.4.0: from the engine's ranges at load (g_steps) */ };
@@ -186,7 +209,30 @@ static const EngMap EMAP[] = {
     { P_TZOFS0 + 9, F_TANZ_OFS0 + 9 }, { P_TZOFS0 + 10, F_TANZ_OFS0 + 10 }, { P_TZOFS0 + 11, F_TANZ_OFS0 + 11 },
     { P_TZOFS0 + 12, F_TANZ_OFS0 + 12 }, { P_TZOFS0 + 13, F_TANZ_OFS0 + 13 }, { P_TZOFS0 + 14, F_TANZ_OFS0 + 14 },
     { P_TZOFS0 + 15, F_TANZ_OFS0 + 15 },
+    /* 0.6.9: the rest of the app's settings (Parts, Play, Drums and Rig pages; not the keyboard's or the clock's) */
+    { P_MODE0, F_PART(GP_CHORD, PF_MODE) }, { P_MODE0 + 1, F_PART(GP_ARP, PF_MODE) }, { P_MODE0 + 2, F_PART(GP_BASS, PF_MODE) },
+    { P_MODE0 + 3, F_PART(GP_LEAD, PF_MODE) }, { P_MODE0 + 4, F_PART(GP_KICK, PF_MODE) }, { P_MODE0 + 5, F_PART(GP_RAND, PF_MODE) },
+    { P_VAR0, F_PART(GP_DRUMS, PF_VAR) }, { P_VAR0 + 1, F_PART(GP_CHORD, PF_VAR) }, { P_VAR0 + 2, F_PART(GP_ARP, PF_VAR) },
+    { P_VAR0 + 3, F_PART(GP_BASS, PF_VAR) }, { P_VAR0 + 4, F_PART(GP_LEAD, PF_VAR) }, { P_VAR0 + 5, F_PART(GP_KICK, PF_VAR) },
+    { P_VAR0 + 6, F_PART(GP_RAND, PF_VAR) },
+    { P_FLAIR0, F_PART(GP_DRUMS, PF_FLAIR) }, { P_FLAIR0 + 1, F_PART(GP_CHORD, PF_FLAIR) }, { P_FLAIR0 + 2, F_PART(GP_ARP, PF_FLAIR) },
+    { P_FLAIR0 + 3, F_PART(GP_BASS, PF_FLAIR) }, { P_FLAIR0 + 4, F_PART(GP_LEAD, PF_FLAIR) },
+    { P_FLAIR0 + 5, F_PART(GP_KICK, PF_FLAIR) }, { P_FLAIR0 + 6, F_PART(GP_RAND, PF_FLAIR) },
+    { P_OCT0, F_PART(GP_CHORD, PF_OCT) }, { P_OCT0 + 1, F_PART(GP_ARP, PF_OCT) }, { P_OCT0 + 2, F_PART(GP_BASS, PF_OCT) },
+    { P_OCT0 + 3, F_PART(GP_LEAD, PF_OCT) }, { P_OCT0 + 4, F_PART(GP_KICK, PF_OCT) }, { P_OCT0 + 5, F_PART(GP_RAND, PF_OCT) },
+    { P_COUPLE, F_COUPLE }, { P_VOICE, F_VOICE }, { P_ROOM, F_ROOM }, { P_PHRASE, F_PHRASE },
+    { P_SPREAD, F_SPREAD }, { P_MBIAS, F_M_BIAS }, { P_MSHAPE, F_M_SHAPE }, { P_MSTEPS, F_M_STEPS }, { P_MMEM, F_M_MEMORY },
+    { P_MSHUF, F_M_SHUFFLE }, { P_MLEN, F_M_LEN }, { P_MRHY, F_M_RHYTHM },
+    { P_HATS, F_HAT_DENS }, { P_HATSTR, F_HAT_STRAIGHT }, { P_FLAM, F_FLAM }, { P_RATCHET, F_RATCHET }, { P_POCKET, F_POCKET },
+    { P_LOCKS, F_LOCKS }, { P_BELL, F_BELL },
+    { P_GEUCLID, F_G_EUCLID }, { P_GLEN0, F_G_LEN0 }, { P_GLEN0 + 1, F_G_LEN0 + 1 }, { P_GLEN0 + 2, F_G_LEN0 + 2 },
+    { P_GROT0, F_G_ROT0 }, { P_GROT0 + 1, F_G_ROT0 + 1 }, { P_GROT0 + 2, F_G_ROT0 + 2 },
+    { P_GACC0, F_G_ACC0 }, { P_GACC0 + 1, F_G_ACC0 + 1 }, { P_GACC0 + 2, F_G_ACC0 + 2 }, { P_GRES, F_G_RES }, { P_GOHAT, F_G_OHAT },
+    { P_MBXPOSE, F_MB_XPOSE }, { P_MBTUNE, F_MB_TUNE }, { P_MBLO, F_MB_LO }, { P_BEND, F_BEND }, { P_STLEVEL, F_ST_LEVEL },
+    { P_STHOLD, F_ST_HOLD }, { P_CHOPS, F_CHOPS }, { P_CHOPCH, F_CHOP_CHAN }, { P_CHOPLEN, F_CHOP_LEN }, { P_CHOPMIX, F_CHOP_MIX },
 };
+/* 0.6.9: which GEN-1 part each Mode / Octave parameter is (the drums have none here) */
+static const uint8_t MELODIC[GEN_NPARTS - 1] = { GP_CHORD, GP_ARP, GP_BASS, GP_LEAD, GP_KICK, GP_RAND };
 /* Grumo's rig as the app has it (Store.kt: INSTRUMENTS, DEFAULT_TARGET): Tanzbaer Lite 4, JV-1010 13, Volca FM 2,
  * MB-33 12, Monologue 3, MBase 11 8, JV-1010 part 2 7 (1-based here). */
 /* 0.4.2: Routing = 4 ports for GEN-1, by instrument: A the drum machines (drums, melodic kick), B the bass, C the
@@ -205,6 +251,17 @@ static char g_by_par[F_COUNT];  /* settings a plugin parameter sets (a restore l
 static const char *const FILL_TXT[7] = { "Phrase", "Never", "1 bar", "2 bars", "4 bars", "8 bars", "16 bars" };
 static const char *const QUANT_TXT[3] = { "Now", "Next bar", "4 bars" };
 static const char *const MTGT_TXT[3] = { "Velocity", "Gate", "Filter" };
+/* 0.6.9: the app's choices, at most 12 characters (PartsScreen, PlayScreen, DrumsScreen) */
+static const char *const COUPLE_TXT[4] = { "Style's", "Free", "Follows kick", "Locked kick" };
+static const char *const VOICE_TXT[4] = { "Style", "Tight", "Wide", "Octaves" };
+static const char *const ROOM_TXT[3] = { "Off", "Shorten", "Drop chords" };
+static const char *const PHRASE_TXT[4] = { "1 bar", "2 bars", "4 bars", "8 bars" };
+static const char *const MRHY_TXT[3] = { "Coin", "Answer drums", "Markov" };
+static const char *const HATS_TXT[4] = { "With the kit", "1/4", "1/8", "1/16" };
+static const char *const GRES_TXT[3] = { "Half speed", "Normal", "Double speed" };
+static const char *const STLEVEL_TXT[3] = { "Pressure", "Ghost pad", "Both" };
+static const char *const STHOLD_TXT[6] = { "Pad's own", "1/16", "1/8", "1/4", "1/2", "1 bar" };
+static const char *const CHOPLEN_TXT[5] = { "1/16", "1/8", "1/4", "1/2", "1 bar" };
 static const char *const DSET_TXT[GEN_NDSET] = { "All", "Kit", "Simmons", "Kick", "No kick" };   /* 0.5.4 */
 /* 0.5.0: the plugin parameter that sets a GEN-1 setting, and the step that gives `val` (0 if none; the parts' On
  * go through Band, see best_band). The Seed parameter holds 0..9999 of the engine's 0..65535. */
@@ -1719,6 +1776,59 @@ static void param_text(Inst *s, int i, char *dst)
         copy_str(dst, b);
         return;
     }
+    if (i >= P_MODE0) {                          /* 0.6.9 */
+        const int v = g_lo[i] + k;
+        if (i <= P_MODE_LAST)
+            snprintf(b, sizeof b, "%s", gen_mode_name(MELODIC[i - P_MODE0], v));
+        else if (i <= P_FLAIR_LAST || (i >= P_GLEN0 && i <= P_GROT_LAST) || (i == P_MBTUNE && v))
+            snprintf(b, sizeof b, "%d", v);
+        else if (i <= P_OCT_LAST || i == P_MBXPOSE)
+            snprintf(b, sizeof b, v ? "%+d" : "%d", v);
+        else if (i >= P_GACC0 && i <= P_GACC_LAST)
+            snprintf(b, sizeof b, "+%d", v);
+        else if (i == P_MMEM || i == P_POCKET || i == P_LOCKS || i == P_BELL || i == P_GEUCLID || i == P_GOHAT || i == P_CHOPS)
+            snprintf(b, sizeof b, "%s", v ? "On" : "Off");
+        else
+            switch (i) {
+            case P_COUPLE: snprintf(b, sizeof b, "%s", COUPLE_TXT[v & 3]); break;
+            case P_VOICE: snprintf(b, sizeof b, "%s", VOICE_TXT[v & 3]); break;
+            case P_ROOM: snprintf(b, sizeof b, "%s", ROOM_TXT[v % 3]); break;
+            case P_PHRASE: snprintf(b, sizeof b, "%s", PHRASE_TXT[v & 3]); break;
+            case P_SPREAD: snprintf(b, sizeof b, "%d steps", v); break;
+            case P_MBIAS:
+                if (v == 64) snprintf(b, sizeof b, "Middle");
+                else snprintf(b, sizeof b, "%s %d", v < 64 ? "Low" : "High", v);
+                break;
+            case P_MSHAPE:
+                if (v == 64) snprintf(b, sizeof b, "Even");
+                else snprintf(b, sizeof b, "%s %d", v < 64 ? "Bell" : "Edges", v);
+                break;
+            case P_MSTEPS:
+                snprintf(b, sizeof b, "%s", v >= 127 ? "Whole pool" : v < 32 ? "Root only" : v < 64 ? "Root, 5th" : "With 3rds");
+                break;
+            case P_MSHUF: case P_FLAM: case P_HATSTR:
+                if (!v) snprintf(b, sizeof b, "Off");
+                else if (i == P_HATSTR && v == 100) snprintf(b, sizeof b, "Straight");
+                else snprintf(b, sizeof b, i == P_HATSTR ? "%d%%" : "%d", v);
+                break;
+            case P_MLEN: if (v == 16) snprintf(b, sizeof b, "1 bar"); else snprintf(b, sizeof b, "%d steps", v); break;
+            case P_MRHY: snprintf(b, sizeof b, "%s", MRHY_TXT[v % 3]); break;
+            case P_HATS: snprintf(b, sizeof b, "%s", HATS_TXT[v & 3]); break;
+            case P_RATCHET: if (!v) snprintf(b, sizeof b, "Style's"); else snprintf(b, sizeof b, "%d", v); break;
+            case P_GRES: snprintf(b, sizeof b, "%s", GRES_TXT[v % 3]); break;
+            case P_MBTUNE: snprintf(b, sizeof b, "Off"); break;
+            case P_MBLO: snprintf(b, sizeof b, "%s%d %d", KEY_TXT[(v & 127) % 12], (v & 127) / 12 - 2, v & 127); break;
+            case P_BEND: snprintf(b, sizeof b, "%d semis", v); break;
+            case P_STLEVEL: snprintf(b, sizeof b, "%s", STLEVEL_TXT[v % 3]); break;
+            case P_STHOLD: snprintf(b, sizeof b, "%s", STHOLD_TXT[v % 6]); break;
+            case P_CHOPCH: snprintf(b, sizeof b, "%d", v + 1); break;
+            case P_CHOPLEN: snprintf(b, sizeof b, "%s", CHOPLEN_TXT[v % 5]); break;
+            case P_CHOPMIX: if (!v) snprintf(b, sizeof b, "In order"); else snprintf(b, sizeof b, "%d", v); break;
+            default: snprintf(b, sizeof b, "%d", v); break;
+            }
+        copy_str(dst, b);
+        return;
+    }
     switch (i) {
     case P_BLIP: snprintf(b, sizeof b, "%s", BLIP_TXT[k % 3]); break;
     case P_ROUTING: snprintf(b, sizeof b, "%s", ROUTE_TXT[k & 1]); break;
@@ -1816,6 +1926,11 @@ static intptr_t get_chunk(Inst *s, void **out)
         if (not_saved(id) || !br_name(id)[0])
             continue;
         int v = pending ? s->pend_vals[id] : snap ? __atomic_load_n(&s->snap[id], __ATOMIC_RELAXED) : g_def[id];
+        if (id >= F_LOCK_ON0 && id <= F_LOCK_LAST)  /* 0.6.9: the grid from this copy's own locks (they are what the
+                                                     * page shows; the engine only gets them while GEN-1 plays, so
+                                                     * 0.6.2-0.6.8 lost a grid set with Source = Test) */
+            v = id < F_LOCK_OFF0 ? __atomic_load_n(&s->lock_on[id - F_LOCK_ON0], __ATOMIC_RELAXED)
+                                 : __atomic_load_n(&s->lock_off[id - F_LOCK_OFF0], __ATOMIC_RELAXED);
         len += (size_t)snprintf(buf + len, cap - len, "engine.%s=%d\n", br_name(id), v);
     }
     for (int i = 0; i < NINST && len < cap; i++)  /* (0.5.8: the controls set, by instrument key and control) */
@@ -1937,6 +2052,22 @@ static void set_chunk(Inst *s, const char *data, intptr_t size)
     for (int l = 0; l < GEN_NLANES; l++) {      /* (0.6.2: the state's locks, this copy's from now on) */
         __atomic_store_n(&s->lock_on[l], s->pend_vals[F_LOCK_ON0 + l] & 0xFFFF, __ATOMIC_RELAXED);
         __atomic_store_n(&s->lock_off[l], s->pend_vals[F_LOCK_OFF0 + l] & 0xFFFF, __ATOMIC_RELAXED);
+    }
+    {   /* 0.6.9: 0.6.2-0.6.8 saved the engine's locks, which stay empty while Source = Test, so a grid set then was
+         * saved only in the shown lane's On / Out parameters: take that lane from them when the locks are empty */
+        const int lane = par_get(s, P_GRID_LANE) % GEN_NLANES;
+        int on = 0, off = 0, seen = 0;
+        for (int st = 0; st < 16; st++) {
+            seen |= saw_par[P_GON0 + st] | saw_par[P_GOFF0 + st];
+            on |= par_get(s, P_GON0 + st) ? 1 << st : 0;
+            off |= par_get(s, P_GOFF0 + st) ? 1 << st : 0;
+        }
+        if (seen && (on || off) && !s->lock_on[lane] && !s->lock_off[lane]) {
+            __atomic_store_n(&s->lock_on[lane], on, __ATOMIC_RELAXED);
+            __atomic_store_n(&s->lock_off[lane], off & ~on, __ATOMIC_RELAXED);
+            s->pend_vals[F_LOCK_ON0 + lane] = on;
+            s->pend_vals[F_LOCK_OFF0 + lane] = off & ~on;
+        }
     }
     grid_load(s, par_get(s, P_GRID_LANE));
     rep_sync(s);                                /* (0.5.9: the host has the state it gave) */

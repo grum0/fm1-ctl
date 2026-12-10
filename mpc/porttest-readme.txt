@@ -92,6 +92,10 @@ Q-Link groups (four each, in Q-Link order):
            Source, Report, CV out
   TANZBAER the knobs in fours, left to right, top row first
   SOUNDS   the shown instrument's first 16 controls in fours, the same way
+  (0.6.9)  SONG     Phrase, With kick, Voicing, Make room | Spread Bias Shape Steps | Shuffle Length Rhythm Memory
+           PART SET a column each: bass, chords, lead, arp (Mode, Var, Flair, Oct); drums, kick, Marble by touch
+           EXTRAS   Hat straight, Flam, Ratchets, Hats | BD/SD/HH length | BD/SD/HH rotation | BD/SD/HH accent
+           GEAR     MBase xpose, tune, lowest, Bend range | Chops, Chop length, Chop ch, Rearrange | ST levels, ST hold
 Set up as above, Source = GEN-1, Band = All 7 with all seven tracks.
  S1. Load the plugin: the six function keys show PLAY .. TANZBAER, and the pages reach the screen's
      right edge. An empty page (no tabs at all) means the MPC couldn't read the skin: tell me, and delete
@@ -129,6 +133,16 @@ Set up as above, Source = GEN-1, Band = All 7 with all seven tracks.
      part's button goes dark (with Solo, every other part's). Let go: all as before.
 S10. Save, load another project, load this one back: the pages, the grid's steps and the Monologue's
      cutoff come back as you left them.
+S11. (0.6.9) The app's other settings, a page more on four keys (press the key again):
+     PLAY -> SONG: Phrase, With kick (the bass), Voicing and Make room (the chords); Marble's Spread, Bias,
+       Shape, Steps, Shuffle, Length, Rhythm and Memory.
+     PARTS -> PART SET: each part's Mode, Variation, Flair (Marble: Chance) and Octave, as the app's Parts page.
+     DRUMS -> GRID -> EXTRAS: Hats, Hat straight, Flam, Ratchets; Pocket, Sound locks, Bell line, Euclidean,
+       Open hats, Grids clock; Grids' lengths and rotations (Euclidean mode) and accents.
+     SETUP -> GEAR: the MBase kick's transpose, tune and lowest note, the lead's bend range; the ST-224's hit
+       levels, pad hold and chops.
+     Change a few while playing: each does what the same control does in the app. A project saved with
+     0.6.8 or earlier loads as it was (the new ones take the settings it held).
 Send photos of anything that looks wrong; the pages were drawn without an MPC to look at.
 
 Part T: the test pattern (Source = Test)
@@ -362,7 +376,9 @@ the whole block); 0.6.6 the instruments from the same list as the app's (nothing
 groups of four (0.5.9-0.6.6 grouped them in rows, which left the Live II's Q-Links empty) and a tap picks
 a control's group, TANZBAER's knobs and SOUNDS take a touch, SOUNDS' notes aren't cut off, a held pad lights
 its button; 0.6.8 a rectangle per Q-Link group on every page (the MPC's outline), each group together on the
-page, HOLD FILL and DROP held or tapped on, a short PANIC tap counts, the pads' names on the page.
+page, HOLD FILL and DROP held or tapped on, a short PANIC tap counts, the pads' names on the page;
+0.6.9 the app's other settings on four new pages (SONG, PART SET, EXTRAS, GEAR), and a grid set while Source =
+Test is saved (0.6.2-0.6.8 lost it; such a project's shown lane comes back from its step buttons).
 
 Remove
 ------

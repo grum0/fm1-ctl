@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* 0.6.4: projects saved by older plugin versions load the same. states/ holds, for 0.5.2-0.5.5, a project saved
+/* 0.6.4: projects saved by older plugin versions load the same. states/ holds, for 0.5.2-0.5.5 and 0.6.8, a project saved
  * untouched and one with every parameter moved, each written by a build of that version (states/make_states.sh).
  * Each is restored into this build, and then:
  *   - every parameter the old version had shows the same text (by name; the live Status and the momentary ones
@@ -80,6 +80,7 @@ static void one(const char *dir, const char *name)
     e->dispatcher(e, effSetChunk, 0, (intptr_t)sn, old, 0.0f);
     blocks(e, 40);
     Inst *s = self(e);
+    const int had_grid = strstr(pars, "Grid lane\t") != NULL;   /* (0.6.2 on; before strtok cuts it up) */
 
     /* the parameters the old version had, as it showed them */
     int seen = 0;
@@ -128,11 +129,25 @@ static void one(const char *dir, const char *name)
         const int id = br_find(nm);
         if (id >= 0 && not_saved(id))
             continue;
+        if (had_grid && id >= F_LOCK_ON0 && id <= F_LOCK_LAST)
+            continue;   /* (0.6.9: the shown lane may come back from its On / Out parameters; compared by name above) */
         CHECK(is == was, "setting %s: %d, was %d", nm, is, was);
         settings++;
     }
     CHECK(settings > 100, "only %d settings compared", settings);
 
+    /* (0.6.9: a project saved with Source = Test kept GEN-1's settings as they were while its parameters moved: the
+     * parameters take over when GEN-1 plays, in the old version as here. So with GEN-1 on, they must agree.) */
+    if (par_get(s, P_SOURCE) == 0) {
+        e->setParameter(e, P_SOURCE, 1.0f);
+        blocks(e, 40);
+        void *d2 = NULL;
+        const intptr_t n2 = e->dispatcher(e, effGetChunk, 0, 0, &d2, 0.0f);
+        free(now);
+        now = (char *)calloc(1, (size_t)n2 + 2);
+        now[0] = '\n';
+        memcpy(now + 1, d2, (size_t)n2);
+    }
     /* each parameter that sets a setting agrees with it; the grid is empty */
     for (int id = 0; id < F_COUNT; id++) {
         int par, k;
@@ -149,7 +164,8 @@ static void one(const char *dir, const char *name)
         locks += par_get(s, i);
     for (int id = F_LOCK_ON0; id <= F_LOCK_LAST; id++)
         locks += engine_val(now, br_name(id)) != 0;
-    CHECK(!locks, "grid not empty");
+    /* (0.6.9: a version with the grid saved its steps; they were compared by name above) */
+    CHECK(!locks || had_grid, "grid not empty");
     free(now);
     free(oldn);
     free(old);

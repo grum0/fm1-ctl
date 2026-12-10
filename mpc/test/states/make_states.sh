@@ -9,7 +9,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 work=$(mktemp -d)
 trap 'for d in "$work"/wt-*; do git -C "$repo" worktree remove --force "$d" 2>/dev/null || true; done; rm -rf "$work"' EXIT
-for v in 0.5.2 0.5.3 0.5.4 0.5.5; do
+for v in 0.5.2 0.5.3 0.5.4 0.5.5 0.6.8; do
     wt="$work/wt-$v"
     git -C "$repo" worktree add -q --detach "$wt" "mpc-v$v"
     cp "$here/save_state.c" "$wt/mpc/"
