@@ -12,12 +12,23 @@ static int fails;
 static VstTimeInfo ti;
 
 static int automated[200], updates;   /* 0.5.9: what the plugin reported (from its worker thread) */
+static float reported[200];           /* 0.6.7: the last value reported */
+
+static float rep_of(int i)
+{
+    float v;
+    __atomic_load(&reported[i], &v, __ATOMIC_RELAXED);
+    return v;
+}
 
 static intptr_t host(AEffect *e, int32_t op, int32_t idx, intptr_t val, void *ptr, float opt)
 {
-    (void)e; (void)val; (void)ptr; (void)opt;
-    if (op == 0 && idx >= 0 && idx < 200)
+    (void)val; (void)ptr;
+    if (op == 0 && idx >= 0 && idx < 200) {
+        __atomic_store(&reported[idx], &opt, __ATOMIC_RELAXED);
         __atomic_fetch_add(&automated[idx], 1, __ATOMIC_RELAXED);
+        e->setParameter(e, idx, opt);   /* (0.6.7: as the MPC does, from inside audioMasterAutomate) */
+    }
     if (op == 42)
         __atomic_fetch_add(&updates, 1, __ATOMIC_RELAXED);
     return op == audioMasterGetTime ? (intptr_t)&ti : 0;
@@ -783,6 +794,59 @@ int main(void)
                               a_seed, a_genre, a_base, updates);
                     }
                     e->setParameter(e, P_STYLE, (float)style0 / (float)(GEN_NSTYLES - 1));
+                    /* 0.6.7: a held pad lights its button (reported, and read back by the host) without becoming the
+                     * value: A01 Hold fill, A04 Mutate, A09 drums muted; then Panic lit while A03 is held */
+                    {
+                        struct timespec w = { 0, 120000000L };
+#define PAD(i, st_, n_, v_) (m[i].midiData[0] = (char)(st_), m[i].midiData[1] = (char)(24 + (n_)), m[i].midiData[2] = (char)(v_))
+                        const int mu0 = par_get(s, P_MUTATE), dr0 = par_get(s, P_ON0 + GP_DRUMS),
+                                  bs0 = par_get(s, P_ON0 + GP_BASS);
+                        PAD(0, 0x90, 0, 100); PAD(1, 0x90, 3, 100); PAD(2, 0x90, 8, 100);
+                        ep->numEvents = 3;
+                        e->dispatcher(e, effProcessEvents, 0, 0, ep, 0.0f);
+                        ti.ppqPos = pos;
+                        e->processReplacing(e, NULL, out, 128);
+                        pos += 128 * ppf;
+                        nanosleep(&w, NULL);
+                        CHECK(dr0 == 1 && bs0 == 1 && rep_of(P_HOLD) == 1.0f && rep_of(P_MUTATE) == 1.0f &&
+                                  rep_of(P_ON0 + GP_DRUMS) == 0.0f && e->getParameter(e, P_HOLD) == 1.0f &&
+                                  e->getParameter(e, P_ON0 + GP_DRUMS) == 0.0f && e->getParameter(e, P_ON0 + GP_BASS) == 1.0f &&
+                                  par_get(s, P_HOLD) == 0 && par_get(s, P_MUTATE) == mu0 && par_get(s, P_ON0 + GP_DRUMS) == 1,
+                              "pads lit: hold %g mutate %g drums %g (values %d %d %d)", (double)rep_of(P_HOLD),
+                              (double)rep_of(P_MUTATE), (double)rep_of(P_ON0 + GP_DRUMS), par_get(s, P_HOLD),
+                              par_get(s, P_MUTATE), par_get(s, P_ON0 + GP_DRUMS));
+                        e->setParameter(e, P_HOLD, 1.0f);   /* (an echo arriving late: still not the value) */
+                        CHECK(par_get(s, P_HOLD) == 0, "a late echo of the light: hold %d", par_get(s, P_HOLD));
+                        PAD(0, 0x80, 0, 0); PAD(1, 0x80, 3, 0); PAD(2, 0x80, 8, 0);
+                        e->dispatcher(e, effProcessEvents, 0, 0, ep, 0.0f);
+                        ti.ppqPos = pos;
+                        e->processReplacing(e, NULL, out, 128);
+                        pos += 128 * ppf;
+                        nanosleep(&w, NULL);
+                        CHECK(rep_of(P_HOLD) == 0.0f && rep_of(P_ON0 + GP_DRUMS) == 1.0f &&
+                                  rep_of(P_MUTATE) == (float)mu0 / (float)(g_steps[P_MUTATE] - 1) &&
+                                  br_get(F_HOLD_FILL) == 0 && par_get(s, P_ON0 + GP_DRUMS) == 1,
+                              "pads let go: hold %g drums %g mutate %g", (double)rep_of(P_HOLD),
+                              (double)rep_of(P_ON0 + GP_DRUMS), (double)rep_of(P_MUTATE));
+                        PAD(0, 0x90, 2, 100);           /* Panic: acts on the press, lit while held */
+                        ep->numEvents = 1;
+                        const int pan3 = st_get(s, S_PANIC);
+                        e->dispatcher(e, effProcessEvents, 0, 0, ep, 0.0f);
+                        for (int b = 0; b < 2; b++) {
+                            ti.ppqPos = pos;
+                            e->processReplacing(e, NULL, out, 128);
+                            pos += 128 * ppf;
+                        }
+                        nanosleep(&w, NULL);
+                        CHECK(st_get(s, S_PANIC) == pan3 + 1 && rep_of(P_PANIC) == 1.0f && par_get(s, P_PANIC) == 0,
+                              "Panic pad held: %d panics, lit %g", st_get(s, S_PANIC) - pan3, (double)rep_of(P_PANIC));
+                        PAD(0, 0x80, 2, 0);
+                        e->dispatcher(e, effProcessEvents, 0, 0, ep, 0.0f);
+                        nanosleep(&w, NULL);
+                        CHECK(rep_of(P_PANIC) == 0.0f && par_get(s, P_PANIC) == 0, "Panic pad let go: %g",
+                              (double)rep_of(P_PANIC));
+#undef PAD
+                    }
                 }
             }
             /* 0.5.4: the Simmons lanes: off with Drum set = Kit; with All, Electro's zaps on channel 10, notes 0 and 1

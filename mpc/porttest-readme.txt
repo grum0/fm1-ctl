@@ -68,15 +68,35 @@ parameters (a second page on a key: press the key again).
   TANZBAER the Tanzbaer's 16 knobs as offsets on the style's sound (0 = the style's own)
   SOUNDS (TANZBAER pressed again) pick an instrument: its controls appear with their names, as on the
          app's Control page (the Monologue's 22, the JV-1010's 24...)
-Knobs and bars: drag up and down, or double-tap for the big knob. The Q-Links follow the page.
+Knobs and bars: drag up and down, or double-tap for the big knob.
+0.6.7, after your first look at 0.6.6: the pages fill the screen (the MPC's Q-Link list covers the right side
+only while it shows); the Q-Links follow the page, four at a time: tapping a control gives the four Q-Links
+its group (below), and the Q-Link button steps through a page's groups; TANZBAER's knobs and everything on
+SOUNDS take a touch (a picture of their names lay over them and took it); a held pad lights what it does.
+Q-Link groups (four each, in Q-Link order):
+  PLAY     Swing Feel Mutate Fill-every | Space Key Seed Macro | the four densities |
+           Changes Macro-to Source Scale
+  STYLE    Genre Style
+  PARTS    instruments Drums..Lead | instruments Arp Kick Marble | channels Drums..Lead |
+           channels Arp Kick Marble, Band
+  DRUMS    Grids X Y Chaos Ghosts | the four density bars | Drum mode, Drum set, Fill every, Space |
+           Simmons channel, note 1, note 2
+  GRID     On 1-4 | On 5-8 | On 9-12 | On 13-16
+  SETUP    Delay, Part A-C channels | Part D channel, Pads from, Routing, Timing |
+           Blip, Pattern, Parts, Source | Report, CV out
+  TANZBAER the knobs in fours, left to right, top row first
+  SOUNDS   the shown instrument's first 16 controls in fours, the same way
 Set up as above, Source = GEN-1, Band = All 7 with all seven tracks.
- S1. Load the plugin: the six function keys show PLAY .. TANZBAER. An empty page (no tabs at all) means
-     the MPC couldn't read the skin: tell me, and delete "Plugin Skins" from the plugin folder meanwhile.
+ S1. Load the plugin: the six function keys show PLAY .. TANZBAER, and the pages reach the screen's
+     right edge. An empty page (no tabs at all) means the MPC couldn't read the skin: tell me, and delete
+     "Plugin Skins" from the plugin folder meanwhile.
  S2. Open a project saved with 0.5.2-0.5.5 (your "gen1 port test"): it plays as it did, same style,
      parts, channels and Drum set. A project from 0.5.3 or earlier stays on Drum set Kit (no Simmons
      notes); new copies start on All.
- S3. PLAY: move each knob and bar, by touch and with its Q-Link. Turn a Q-Link slowly on Swing or Key:
-     each small turn moves one step (0.6.2). Tap Source, Scale, Changes, Macro to. Hold HOLD FILL and
+ S3. PLAY: move each knob and bar, by touch and with its Q-Link. Tap Swing: the Q-Link list shows Swing,
+     Feel, Mutate and Fill every, and the Q-Links turn them; tap Seed: Space, Key, Seed and Macro. Still
+     empty? Tell me which Q-Link mode the MPC is in. Turn a Q-Link slowly on Swing or Key: each small turn
+     moves one step (0.6.2). Tap Source, Scale, Changes, Macro to. Hold HOLD FILL and
      DROP with a finger: they should act only while held (tell me if they stay on).
  S4. STYLE: tap a genre, its styles show; tap a style, it plays. Change the style with a Q-Link: the
      tiles should follow within a moment (the plugin tells the MPC what it changed).
@@ -88,12 +108,14 @@ Set up as above, Source = GEN-1, Band = All 7 with all seven tracks.
  S7. GRID: press DRUMS twice. Pick Snare, tap On 5 and Out 13 while playing: a snare on step 5 every
      bar, none on step 13. Tap Out 5: On 5 goes dark. Pick Kick: its own (empty) steps show; back on
      Snare, yours are still there.
- S8. TANZBAER: turn BD decay: the kick gets longer or shorter, and stays so on the next style. Press
-     the key again for SOUNDS: pick the Monologue, turn its filter cutoff while the lead plays.
+ S8. TANZBAER: turn BD decay by touch: the kick gets longer or shorter, and stays so on the next style.
+     Press the key again for SOUNDS: tap the Monologue, turn its filter cutoff by touch while the lead plays.
  S9. Pads (table under "Pads"): select the plugin's track, bank A. Hold A04: more variation while held.
      Press A05: a new seed (the Seed knob on PLAY follows). Press A06 / A07: the style steps down / up.
      Hold A09: the drums go quiet until you let go. Hold A08, press A10: the bass alone; let go of
-     both: all back. Press A03 (Panic): every held pad lets go.
+     both: all back. Press A03 (Panic): every held pad lets go. While a pad is held, the page shows it
+     (0.6.7): A01 lights HOLD FILL, A02 DROP, A03 PANIC, A04 turns Mutate to the top, and on PARTS a muted
+     part's button goes dark (with Solo, every other part's). Let go: all as before.
 S10. Save, load another project, load this one back: the pages, the grid's steps and the Monologue's
      cutoff come back as you left them.
 Send photos of anything that looks wrong; the pages were drawn without an MPC to look at.
@@ -324,7 +346,11 @@ short list one step (it could get stuck on the same choice); 0.6.3 the GRID page
 switched them to All and channel 10), a re-sent value never moves a step (only a Q-Link's turn does), this
 read-me's part S in test order; 0.6.5 a real-time review of the audio thread, the pads and the worker: the
 instruments' controls go into a block with one move (a Start or Panic with many set cost up to 48 moves of
-the whole block); 0.6.6 the instruments from the same list as the app's (nothing on the page changes).
+the whole block); 0.6.6 the instruments from the same list as the app's (nothing on the page changes);
+0.6.7 from the first look at the pages on the Live II: they fill the screen, the Q-Links follow the page in
+groups of four (0.5.9-0.6.6 grouped them in rows, which left the Live II's Q-Links empty) and a tap picks
+a control's group, TANZBAER's knobs and SOUNDS take a touch, SOUNDS' notes aren't cut off, a held pad lights
+its button.
 
 Remove
 ------

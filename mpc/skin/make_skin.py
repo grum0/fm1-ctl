@@ -29,6 +29,30 @@ from PIL import Image, ImageDraw, ImageFont
 HERE = os.path.dirname(os.path.abspath(__file__))
 FONTS = os.path.join(HERE, "..", "..", "android", "app", "src", "main", "res", "font")
 W, H = 1280, 628
+# 0.6.7: the pages use the whole width (Grumo: the MPC's Q-Link list only shows over the right side while a Q-Link is
+# touched). The layouts below are written for x 16..1018 and stretched to 16..1264 as they are placed.
+SX = (W - 16 - 16) / (1018 - 16)
+
+
+def X(x):
+    """A layout x (16..1018) on the screen (16..1264)."""
+    return int(round(16 + (x - 16) * SX))
+
+
+def XW(x, w):
+    """A layout box's x and width on the screen."""
+    return X(x), X(x + w) - X(x)
+
+
+def XC(x, w):
+    """The screen x of a fixed-width box (a knob slot, a bar) whose layout x is x: its centre follows the stretch."""
+    return X(x + w / 2) - w // 2
+
+
+# the SDK's Q-Link numbering for a page's 16 slots, down the columns from the top left (Q-Links 13, 9, 5, 1 is the
+# first column) with "Bank Direction": "Column": slots 1-4 are the first bank of an MPC with four Q-Links, 5-8 the
+# second (0.6.7; 0.5.9-0.6.6 wrote rows, which left the Live II's Q-Links empty)
+QLINK_SLOTS = [13, 9, 5, 1, 14, 10, 6, 2, 15, 11, 7, 3, 16, 12, 8, 4]
 
 # the app's colours (Skin.kt)
 RACK = (0x0B, 0x0C, 0x0D)
@@ -170,11 +194,13 @@ class Page:
     def __init__(self, sk, name, fn, sub=0):
         self.sk, self.name, self.fn, self.sub = sk, name, fn, sub
         self.kids, self.qlinks = [], []
+        self.under = 0          # (0.6.7: pictures of names go under every control, so they never take a touch)
         self.img = Image.new("RGB", (W, H), RACK)
         self.d = ImageDraw.Draw(self.img)
         self.prev_ops = []      # (what, args) to draw the MPC's own parts on the preview
 
     def panel(self, x, y, w, h, title, col=TOP):
+        x, w = XW(x, w)
         d = self.d
         d.rounded_rectangle((x, y, x + w, y + h), 10, fill=PANEL, outline=EDGE, width=2)
         d.rounded_rectangle((x + 2, y + 2, x + w - 2, y + 34), 8, fill=PANEL_TOP)
@@ -183,9 +209,10 @@ class Page:
         d.text((x + 16, y + 17), title.upper(), font=font(22), fill=CAP, anchor="lm")
 
     def label(self, cx, cy, txt, size=18, col=LABEL):
-        self.d.text((cx, cy), txt.upper(), font=font(size, False), fill=col, anchor="mm")
+        self.d.text((X(cx), cy), txt.upper(), font=font(size, False), fill=col, anchor="mm")
 
     def knob(self, x, y, key):
+        x = XC(x, KW)
         i = self.sk.idx(key)
         self.kids.append(entry(key, "knob slot", O([("version", 1), ("handleName", "Data")]), bounds(x, y, KW, KH, "Yes", True),
                                [("Data", "Parameter %d" % i)]))
@@ -193,6 +220,7 @@ class Page:
 
     def readout(self, x, y, w, h, key, size=24):
         """A parameter's live text (the plugin's own display string), e.g. Status."""
+        x, w = XW(x, w)
         i = self.sk.idx(key)
         self.d.rounded_rectangle((x, y, x + w, y + h), 6, fill=(0x10, 0x14, 0x12), outline=EDGE, width=2)
         self.kids.append(entry(key, "Label", O([("version", 1), ("textStyle", text_style(size, (0xA6, 0xF5, 0xBF), style="Regular",
@@ -201,39 +229,43 @@ class Page:
         self.prev_ops.append(("readout", (x, y, w, h, i, size)))
 
     def small_knob(self, x, y, key, when=None):
+        x = XC(x, SKW)
         i = self.sk.idx(key)
         self.kids.append(entry(key, "small knob slot", O([("version", 1), ("handleName", "Data")]),
                                bounds(x, y, SKW, SKH, "Yes", True, when), [("Data", "Parameter %d" % i)]))
         self.prev_ops.append(("sknob", (x, y, i, when)))
 
-    def names(self, tag, items, when):
+    def names(self, tag, items, when, wrap=SKW - 6, size=16, rows=2):
         """Names baked into a transparent picture shown with `when` (one per instrument on the SOUNDS page):
-        items = [(cx, top y, text)], wrapped to two lines under each small knob."""
+        items = [(layout cx, top y, text)], wrapped to `rows` lines of `wrap` pixels (two under each small knob).
+        0.6.7: the picture goes under every control: on top it took the touches (TANZBAER's knobs didn't turn)."""
         im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         d = ImageDraw.Draw(im)
-        f = font(16, False)
+        f = font(size, False)
         for cx, y, txt in items:
             words, lines = txt.split(), [""]
             for wd in words:
                 t = (lines[-1] + " " + wd).strip()
-                if f.getlength(t) <= SKW - 6:
+                if f.getlength(t.upper()) <= wrap:
                     lines[-1] = t
-                elif len(lines) < 2:
+                elif len(lines) < rows:
                     lines.append(wd)
                 else:
-                    while f.getlength(lines[-1] + "...") > SKW - 6 and len(lines[-1]) > 1:
+                    while f.getlength((lines[-1] + "...").upper()) > wrap and len(lines[-1]) > 1:
                         lines[-1] = lines[-1][:-1]
                     lines[-1] += "..."
                     break
             for n, ln in enumerate(lines):
-                d.text((cx, y + 9 + n * 17), ln.upper(), font=f, fill=LABEL, anchor="mm")
+                d.text((X(cx), y + 9 + n * (size + 1)), ln.upper(), font=f, fill=LABEL, anchor="mm")
         path = "names_%s.png" % tag
         im.save(os.path.join(self.sk.skin_dir, path))
-        self.kids.append(entry("names " + tag, "Image", O([("version", 2), ("imageType", "Regular"), ("colour", "0"), ("image", path)]),
-                               bounds(0, 0, W, H, when=when)))
+        self.kids.insert(self.under, entry("names " + tag, "Image", O([("version", 2), ("imageType", "Regular"), ("colour", "0"),
+                                                                       ("image", path)]), bounds(0, 0, W, H, when=when)))
+        self.under += 1
         self.prev_ops.append(("names", (path, when)))
 
     def bar(self, x, y, key, colour="top"):
+        x = XC(x, SW)
         i = self.sk.idx(key)
         self.kids.append(entry(key, "bar " + colour, O([("version", 1), ("handleName", "Data")]), bounds(x, y, SW, 230, "Yes", True),
                                [("Data", "Parameter %d" % i)]))
@@ -241,13 +273,20 @@ class Page:
 
     def button(self, x, y, w, h, key, step, steps, text, col=TOP, momentary=False, when=None, small=False, toggle=False):
         """One image button: a toggle (steps 2, step 1) or one of a radio group (the parameter's steps); lit = the
-        parameter at `step`. Momentary: back to off when the finger lifts (ResetOnGestureEnd)."""
+        parameter at `step`. Momentary: back to off when the finger lifts (ResetOnGestureEnd).
+        0.6.7: the others sit in a component of their own whose touch selects the parameter's Q-Link bank (Mouse Down,
+        as the SDK's radio and toggle components), so a tap brings the Q-Links to it as on other plugins."""
+        x, w = XW(x, w)
         i = self.sk.idx(key)
         on, off = self.sk.button_images(w, h, text, col, small)
-        handle = ("ResetOnGestureEnd/" if momentary else "") + "Parameter %d" % i
-        data = O([("version", 2), ("onImage", on), ("offImage", off), ("buttonId", step), ("numButtonsInGroup", 1 if toggle else steps),
-                  ("handleName", handle), ("gestureBehaviour", "Instant")])
-        self.kids.append(entry("%s %d" % (key, step), "Button", data, bounds(x, y, w, h, "Yes", True, when)))
+        n = 1 if toggle else steps
+        if momentary:       # (Hold fill, Drop, Panic: as 0.5.9-0.6.6, no Q-Link of their own)
+            data = O([("version", 2), ("onImage", on), ("offImage", off), ("buttonId", step), ("numButtonsInGroup", n),
+                      ("handleName", "ResetOnGestureEnd/Parameter %d" % i), ("gestureBehaviour", "Instant")])
+            self.kids.append(entry("%s %d" % (key, step), "Button", data, bounds(x, y, w, h, "Yes", True, when)))
+        else:
+            self.kids.append(entry("%s %d" % (key, step), self.sk.tap_button(on, off, step, n, w, h), O([("version", 1), ("handleName", "Data")]),
+                                   bounds(x, y, w, h, "Yes", True, when), [("Data", "Parameter %d" % i)]))
         self.prev_ops.append(("button", (x, y, i, step, on, off, when)))
 
     def radio(self, x, y, w, h, key, cols, col=TOP, gap=8, skip=(), when=None, small=False):
@@ -272,12 +311,10 @@ class Page:
 
     def qlink_map(self):
         q = O([("Q-Link %d" % (n + 1), -1) for n in range(16)])
-        # screen order: top row first (Q-Links 13-16), then 9-12, 5-8, 1-4, as the knobs sit beside the screen
-        order = [13, 14, 15, 16, 9, 10, 11, 12, 5, 6, 7, 8, 1, 2, 3, 4]
         for slot, key in enumerate(self.qlinks[:16]):
             if key:
-                q[order[slot] - 1] = ("Q-Link %d" % order[slot], self.sk.idx(key))
-        return O([("Tab", self.fn + 1), ("SubTab", self.sub + 1), ("Bank Direction", "Row"), ("Q-Links", q)])
+                q[QLINK_SLOTS[slot] - 1] = ("Q-Link %d" % QLINK_SLOTS[slot], self.sk.idx(key))
+        return O([("Tab", self.fn + 1), ("SubTab", self.sub + 1), ("Bank Direction", "Column"), ("Q-Links", q)])
 
     def preview(self):
         """The artwork with rough stand-ins for what the MPC draws (knobs, bars, values, lit buttons) at the defaults."""
@@ -343,6 +380,7 @@ class Skin:
         self.skin_dir = os.path.join(out, "Plugin Skins")
         os.makedirs(self.skin_dir, exist_ok=True)
         self.images = {}
+        self.taps = {}          # (0.6.7) a button component per picture, step and group size: [(name, definition)]
         self.repl = {}
         self.over = {}          # previews only: values other than the defaults
 
@@ -390,6 +428,16 @@ class Skin:
                 return False
         return True
 
+    def tap_button(self, on, off, step, n, w, h):
+        """The component of a button (0.6.7): the Button bound to Data, and a touch selecting Data's Q-Link bank."""
+        k = (on, off, step, n, w, h)
+        if k not in self.taps:
+            data = O([("version", 2), ("onImage", on), ("offImage", off), ("buttonId", step), ("numButtonsInGroup", n),
+                      ("handleName", "Data"), ("gestureBehaviour", "Instant")])
+            self.taps[k] = ("button %d" % len(self.taps),
+                            component([entry("button", "Button", data, bounds(0, 0, w, h))], [action("Mouse Down", "Q-Link")]))
+        return self.taps[k][0]
+
     def button_images(self, w, h, text, col, small=False):
         """A key cap with an LED: off (dark LED) and on (lit LED, accent glow); the text baked in."""
         k = (w, h, text, col, small)
@@ -419,7 +467,8 @@ class Skin:
         tui = O([("pageData", O([
             ("version", 1),
             ("componentDefinitions", O([("version", 2), ("importFiles", []),
-                                        ("localComponentDefinitions", [O([("key", k), ("value", v)]) for k, v in library()])])),
+                                        ("localComponentDefinitions", [O([("key", k), ("value", v)])
+                                                                       for k, v in library() + list(self.taps.values())])])),
             ("replacementStrings", [O([("key", "Parameter %d" % i), ("value", list(o))]) for i, o in sorted(self.repl.items())]),
             ("info", O([("version", 1), ("type", "CompleteDescription")])),
             ("tabs", tabs)]))])
@@ -582,7 +631,7 @@ def build(params, out, version, params_extra):
             x, y = x0 + (c % cols) * (SKW + 8), y0 + (c // cols) * dy
             pg.small_knob(x, y, k, when)
             items.append((x + SKW // 2, y + SKH - 4, nm))
-        pg.names(tag, items, when)
+        pg.names(tag, items, when, wrap=int((SKW + 8) * SX) - 10)
 
     tz = [p["key"] for p in params if p["key"].startswith("tz_")]
     pg = Page(sk, "TANZBAER", 5, 0)
@@ -599,11 +648,13 @@ def build(params, out, version, params_extra):
     for inst, snd in enumerate(sounds):
         when = [sk.enabled("sounds_of", inst)]
         if inst == 0:
-            pg.names("i0", [(517, 380, "The Tanzbaer's knobs are on the TANZBAER page (press the key again)")], when)
+            pg.names("i0", [(517, 370, "The Tanzbaer's knobs are on the TANZBAER page (press the key again)")], when,
+                     wrap=900, size=22, rows=3)
         elif snd["controls"]:
             grid(pg, 196, ["sound_%d" % (c + 1) for c in range(len(snd["controls"]))], snd["controls"], when, "i%d" % inst)
         else:
-            pg.names("i%d" % inst, [(517, 380, "No controls for %s: it is played by hand" % snd["name"])], when)
+            pg.names("i%d" % inst, [(517, 370, "No controls for %s: it is played by hand" % snd["name"])], when,
+                     wrap=900, size=22, rows=3)
     pg.qlinks = ["sound_%d" % (c + 1) for c in range(16)]
     pages.append(pg)
 

@@ -374,7 +374,8 @@ typedef struct {
     int tz_n, tz_ch;
     uint8_t tz_cc[ENG_TANZ_MAX], tz_val[ENG_TANZ_MAX];
     int panic_was;              /* 0.4.2, audio thread: Panic as last seen (it acts when pressed) */
-    int pad_held;               /* 0.5.3, audio thread: pads held (bit = pad: 0 Hold fill, 1 Drop, 3 Mutate, 7 Solo) */
+    int pad_held;               /* 0.5.3, audio thread: pads held (bit = pad: 0 Hold fill, 1 Drop, 3 Mutate, 7 Solo;
+                                 * 0.6.7: 2 Panic, only for its light) */
     int pad_panic;              /* 0.5.3, audio thread: the Panic pad was pressed (taken by the next block) */
     int pad_mute, pad_solo;     /* 0.5.6: parts muted / soloed by pads A09-A15 while held (bit per GEN-1 part) */
     int pad_seed;               /* 0.5.6: the New seed pad was pressed (taken by the next block) */
@@ -859,10 +860,12 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
     const int src = want && __atomic_load_n(&s->owner, __ATOMIC_ACQUIRE);   /* (a second copy stays silent) */
     const int bport = (src || s->src) ? route_now(s) : 0;
     const int pz = par_get(s, P_PANIC);
-    const int panic = (pz && !s->panic_was) | __atomic_exchange_n(&s->pad_panic, 0, __ATOMIC_RELAXED);
+    const int pad_pz = __atomic_exchange_n(&s->pad_panic, 0, __ATOMIC_RELAXED);
+    const int panic = (pz && !s->panic_was) | pad_pz;
     s->panic_was = pz;
     if (panic) {            /* (0.5.3: Panic lets go of the pads too, should the host lose a note-off) */
-        __atomic_store_n(&s->pad_held, 0, __ATOMIC_RELAXED);
+        /* (0.6.7: but a held Panic pad keeps PANIC lit until it is let go) */
+        __atomic_fetch_and(&s->pad_held, pad_pz ? 1 << PAD_PANIC : 0, __ATOMIC_RELAXED);
         __atomic_store_n(&s->pad_mute, 0, __ATOMIC_RELAXED);
         __atomic_store_n(&s->pad_solo, 0, __ATOMIC_RELAXED);
     }
@@ -1369,16 +1372,45 @@ static int reports(Inst *s)
  * moved value from a thread of our own (on the audio thread it can wait on the MPC's UI thread), and an
  * UpdateDisplay at most once a second (the MPC rebuilds its preset list on each). A restore and a program change
  * are not news: the host reads those back itself. */
+/* 0.6.7: what the page shows: the value, or what a held pad does to it (Grumo: a pad lights its button as a finger
+ * on it would). Hold fill, Drop and Panic lit, Mutate at the most, a part muted or left out of a solo dark. Only
+ * shown: the engine still gets the pads as before (process), and the value the host set stays. */
+static int shown(Inst *s, int i)
+{
+    const int v = par_get(s, i), held = __atomic_load_n(&s->pad_held, __ATOMIC_RELAXED);
+    switch (i) {
+    case P_HOLD: return v | (held >> PAD_HOLD & 1);
+    case P_DROP: return v | (held >> PAD_DROP & 1);
+    case P_PANIC: return v | (held >> PAD_PANIC & 1);
+    case P_MUTATE: return held >> PAD_MUTATE & 1 ? g_steps[P_MUTATE] - 1 : v;
+    default: break;
+    }
+    if (i >= P_ON0 && i <= P_ON_LAST && v) {   /* (as the core: muted, or a solo without it) */
+        const int p = i - P_ON0, mu = __atomic_load_n(&s->pad_mute, __ATOMIC_RELAXED),
+                  so = __atomic_load_n(&s->pad_solo, __ATOMIC_RELAXED);
+        if ((mu >> p & 1) || (so && !(so >> p & 1)))
+            return 0;
+    }
+    return v;
+}
+
+/* 0.6.7: the MPC calls setParameter back from inside audioMasterAutomate (Open MPC's notes, 2026-10-08): set while
+ * report_params tells it a value, so set_parameter takes that call as the echo it is (a pad's light must not become
+ * the value). */
+static _Thread_local int t_echo;
+
 static void report_params(Inst *s, long now, long *upd_at)
 {
     int any = 0;
     for (int i = 0; i < NPAR; i++) {
         if (i == P_STATUS || g_steps[i] < 2)
             continue;
-        const int v = par_get(s, i);
+        const int v = shown(s, i);
         int last = __atomic_load_n(&s->rep[i], __ATOMIC_RELAXED);
         if (v != last && __atomic_compare_exchange_n(&s->rep[i], &last, v, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+            t_echo = 1;
             s->master(&s->fx, audioMasterAutomate, i, 0, NULL, (float)v / (float)(g_steps[i] - 1));
+            t_echo = 0;
             any = 1;
         }
     }
@@ -1497,7 +1529,11 @@ static void *worker(void *arg)
             next_report = now + 2000;
         }
         report_params(s, now, &upd_at);     /* (0.5.9) */
-        sleep_ms(100);
+        for (int r = 0; r < 5 && !__atomic_load_n(&s->stop, __ATOMIC_RELAXED); r++) {
+            sleep_ms(20);                   /* (0.6.7: values every 20 ms, so a pad's light follows the pad; the rest
+                                             * of this loop still runs every 100 ms) */
+            report_params(s, ms_now(), &upd_at);
+        }
     }
     ramp_off(w);
     cv_close(&w->w);
@@ -1530,7 +1566,7 @@ static void find_report_path(Inst *s)
 static void set_parameter(AEffect *e, int32_t i, float v)
 {
     Inst *s = self(e);
-    if (!s || i < 0 || i >= NPAR || i == P_STATUS)
+    if (!s || i < 0 || i >= NPAR || i == P_STATUS || t_echo)   /* (0.6.7: our own report coming back) */
         return;
     int n = g_steps[i];
     if (!(v > 0.0f)) v = 0.0f;          /* (0.4.5: and NaN) */
@@ -1551,6 +1587,8 @@ static void set_parameter(AEffect *e, int32_t i, float v)
             k = cur - 1;
     }
     __atomic_store_n(&s->rep[i], k, __ATOMIC_RELAXED);   /* (0.5.9: the host knows this one) */
+    if (k == shown(s, i) && k != par_get(s, i))
+        return;     /* (0.6.7: a pad's light coming back later than the report: not a value) */
     if (i == P_BAND && k != par_get(s, P_BAND))
         set_on_mask(s, BAND_PARTS[k % 5]);     /* (0.5.5: Band is a shortcut: it sets the seven parts' switches) */
     if (i >= P_GSTYLE0 && i <= P_GSTYLE_LAST && k != par_get(s, i)) {
@@ -1603,7 +1641,7 @@ static float get_parameter(AEffect *e, int32_t i)
     Inst *s = self(e);
     if (!s || i < 0 || i >= NPAR || g_steps[i] < 2)
         return 0.0f;
-    return (float)par_get(s, i) / (float)(g_steps[i] - 1);
+    return (float)shown(s, i) / (float)(g_steps[i] - 1);   /* (0.6.7: as the page shows it) */
 }
 
 static void param_text(Inst *s, int i, char *dst)
@@ -2033,8 +2071,13 @@ static intptr_t dispatcher(AEffect *e, int32_t op, int32_t idx, intptr_t val, vo
                     __atomic_fetch_or(&s->pad_held, 1 << pad, __ATOMIC_RELAXED);
                 else
                     __atomic_fetch_and(&s->pad_held, ~(1 << pad), __ATOMIC_RELAXED);
-            } else if (pad == PAD_PANIC && on) {
-                __atomic_store_n(&s->pad_panic, 1, __ATOMIC_RELAXED);
+            } else if (pad == PAD_PANIC) {         /* (on the press; 0.6.7: lit while held) */
+                if (on) {
+                    __atomic_store_n(&s->pad_panic, 1, __ATOMIC_RELAXED);
+                    __atomic_fetch_or(&s->pad_held, 1 << PAD_PANIC, __ATOMIC_RELAXED);
+                } else {
+                    __atomic_fetch_and(&s->pad_held, ~(1 << PAD_PANIC), __ATOMIC_RELAXED);
+                }
             } else if (pad == PAD_SEED && on) {
                 __atomic_store_n(&s->pad_seed, 1, __ATOMIC_RELAXED);
             } else if ((pad == PAD_PREV || pad == PAD_NEXT) && on) {

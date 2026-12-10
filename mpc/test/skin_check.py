@@ -22,11 +22,51 @@ for i in map(int, re.findall(r"Parameter (\d+)", t)):
 for s, k, i in (tuple(map(int, m)) for m in re.findall(r"IndexedEnabling/(\d+)/(\d+)/Parameter (\d+)", t)):
     if k != len(params[i].get("options") or []) or s >= k:
         bad.append("IndexedEnabling %d/%d on %s" % (s, k, params[i]["key"]))
-for m in re.finditer(r'"buttonId": (\d+),\s*"numButtonsInGroup": (\d+),\s*"handleName": "(?:ResetOnGestureEnd/)?Parameter (\d+)"', t):
-    b, k, i = map(int, m.groups())
-    opts = params[i].get("options") or []
-    if (k != 1 and k != len(opts)) or b >= max(k, 2):
-        bad.append("button %d of %d on %s (%d choices)" % (b, k, params[i]["key"], len(opts)))
+doc = json.loads(t)["pageData"]
+defs = {d["key"]: d["value"] for d in doc["componentDefinitions"]["localComponentDefinitions"]}
+BUILTIN = {"Button", "Knob", "Slider", "Label", "Image", "Focus", "KnobOverlay"}
+
+
+def rect(e):
+    x, y, w, h = map(int, e["bounds"]["bounds"].split())
+    return x, y, x + w, y + h
+
+
+def param_of(e, handle):
+    """An entry's handle as a parameter index (through its remap), or None."""
+    for m in e["handle remapping"]["map"]:
+        if m["key"] == handle:
+            handle = m["value"]
+    m = re.match(r"(?:ResetOnGestureEnd/)?Parameter (\d+)$", handle)
+    return int(m.group(1)) if m else None
+
+
+for tab in doc["tabs"]:
+    kids = tab["componentDefinition"]["componentsData"]
+    touch = []                                  # (0.6.7) what a finger can reach, in paint order
+    for e in kids:
+        typ, data = e["componentData"]["type"], e["componentData"]["data"]
+        if typ not in BUILTIN and typ not in defs:
+            bad.append("%s: unknown component %r" % (tab["tabName"], typ))
+            continue
+        buttons = [(data, param_of(e, data["handleName"]))] if typ == "Button" else \
+            [(c["componentData"]["data"], param_of(e, c["componentData"]["data"]["handleName"]))
+             for c in defs.get(typ, {}).get("componentsData", []) if c["componentData"]["type"] == "Button"]
+        for b, i in buttons:
+            k, bid = b["numButtonsInGroup"], b["buttonId"]
+            opts = params[i].get("options") or [] if i is not None else []
+            if i is None or (k != 1 and k != len(opts)) or bid >= max(k, 2):
+                bad.append("%s: button %d of %d on %s" % (tab["tabName"], bid, k, params[i]["key"] if i is not None else "?"))
+        if typ in ("Image", "Label"):           # a picture or text over a control takes its touches (0.6.6's TANZBAER)
+            r = rect(e)
+            for name, q in touch:
+                if r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3]:
+                    bad.append("%s: %s lies over %s" % (tab["tabName"], e["componentData"]["name"], name))
+                    break
+        elif typ == "Button" or defs.get(typ, {}).get("actions"):
+            touch.append((e["componentData"]["name"], rect(e)))
+            if typ != "Button" and not any(a["onAction"] == "Mouse Down" and a["handler"] == "Q-Link" for a in defs[typ]["actions"]):
+                bad.append("%s: %s: a touch doesn't select its Q-Link" % (tab["tabName"], e["componentData"]["name"]))
 for img in set(re.findall(r'"(?:image|onImage|offImage)": "([^"]+)"', t)):
     if img and not os.path.exists(os.path.join(skin, img)):
         bad.append("missing image " + img)
@@ -47,6 +87,8 @@ tabs = sorted((fn + 1, s + 1) for fn, subs in keys.items() for s in subs)
 if sorted((m["Tab"], m["SubTab"]) for m in q["Screen Mode Q-Links"]["map"]) != tabs:
     bad.append("Q-Link maps don't match the pages")
 for tab in q["Screen Mode Q-Links"]["map"]:
+    if tab["Bank Direction"] != "Column":      # (0.6.7: as the SDK's and Akai's skins; "Row" left the Live II's empty)
+        bad.append("tab %d.%d: Bank Direction %s" % (tab["Tab"], tab["SubTab"], tab["Bank Direction"]))
     for k, v in tab["Q-Links"].items():
         if v >= n:
             bad.append("tab %d %s -> %d" % (tab["Tab"], k, v))
