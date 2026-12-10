@@ -3423,6 +3423,43 @@ static void test_fill_078(void)
     printf("0.7.8: JV-1010 velocity offsets ok\n");
 }
 
+/* 0.7.9: the style guide's suggested sounds (sound_data.h): every style has a sound for each part, valid UTF-8 of
+ * the length the plugin's page is laid out for; the notes only where a part needs more than one synth or a hand. */
+static int utf8_ok(const char *t)
+{
+    const unsigned char *u = (const unsigned char *)t;
+    while (*u) {
+        int n = *u < 0x80 ? 0 : (*u & 0xE0) == 0xC0 ? 1 : (*u & 0xF0) == 0xE0 ? 2 : -1;
+        if (n < 0 || *u < 0x20)
+            return 0;
+        for (u++; n > 0; n--, u++)
+            if ((*u & 0xC0) != 0x80)
+                return 0;
+    }
+    return 1;
+}
+static void test_sounds_079(void)
+{
+    int notes = 0;
+    for (int st = 0; st < GEN_NSTYLES; st++) {
+        for (int w = 0; w < SH_COUNT; w++) {
+            const char *t = eng_sound_hint(st, w);
+            CHECK(t && utf8_ok(t) && strlen(t) <= 2 * 160, "0.7.9: a style's suggested sound is short, valid UTF-8");
+            if (w != SH_NOTE)
+                CHECK(t[0], "0.7.9: every style suggests a sound for every part");
+            else
+                notes += t[0] != 0;
+        }
+    }
+    CHECK(notes == 3 && strstr(eng_sound_hint(GS_DUBSTEP, SH_NOTE), "Hades") &&
+          strstr(eng_sound_hint(GS_JUNGLE, SH_NOTE), "#43"), "0.7.9: the notes for Dubstep, Drum and bass and Jungle");
+    CHECK(strstr(eng_sound_hint(GS_DILLA, SH_LEAD), "#1 Dilla EP") && strstr(eng_sound_hint(GS_ACIDTECH, SH_BASS), "MB-33"),
+          "0.7.9: the guide's rows, and the three styles written after it");
+    CHECK(!eng_sound_hint(-1, SH_DRUMS)[0] && !eng_sound_hint(GEN_NSTYLES, SH_DRUMS)[0] &&
+          !eng_sound_hint(GS_DILLA, SH_COUNT)[0], "0.7.9: out of range gives \"\"");
+    printf("0.7.9: suggested sounds ok\n");
+}
+
 int main(void)
 {
     test_ranges();
@@ -3467,6 +3504,7 @@ int main(void)
     test_cond_063();
     test_inst_077();
     test_fill_078();
+    test_sounds_079();
     test_panic();
     printf(fails ? "FAILED (%d)\n" : "ok\n", fails);
     free(log_);

@@ -177,6 +177,9 @@ void eng_grids_reset(void);                      /* Grids' Reset: its pattern st
 int eng_lane_note(int lane);                     /* the note a drum lane sends now (on the ST-224: its pad, fixed) */
 int eng_jv_hint(int style, int out[4]);          /* the JV-1010 parts for chords, Marble, arp, lead (0 none); 1 if known */
 const char *eng_jv_part(int part);               /* a part's name in the performance ("" if none) */
+/* 0.7.9: the style guide's suggested instrument and sound for a style's part (sound_data.h), text to show only */
+enum { SH_DRUMS, SH_BASS, SH_CHORDS, SH_LEAD, SH_ARP, SH_NOTE, SH_COUNT };   /* SH_BASS: bass and melodic kick; SH_ARP: arp and Marble */
+const char *eng_sound_hint(int style, int what);  /* UTF-8, "" if none */
 void eng_panic(int64_t now);                     /* every note off; all notes off, all sound off, reset controllers
                                                   * and pitch bend centred on every channel (transport unchanged) */
 void eng_send_now(uint8_t st, uint8_t d1, uint8_t d2, int64_t now);   /* a message from the screen: keys, knobs, wheels */

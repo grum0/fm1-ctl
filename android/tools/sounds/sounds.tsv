@@ -1,0 +1,95 @@
+# Suggested instrument and sound for each style's parts (round 54): from the style guide's "Sounds per part" tab
+# (Claude Doc "GEN-1 style guide", imported 2026-12-10), starting points to tune by ear. make_sounds.py turns it
+# into app/src/main/cpp/sound_data.h. Matched to app/gen.h's style enum by name; every style needs a row.
+# Monologue #n: GEN-1 Styles.molgpreset from program slot 1; Volca FM #n: the GEN-1 Styles bank.
+# Punk-funk, Acid techno and Classic disco are not in the guide (added after it): written from gen.c and hints.tsv.
+# Columns: style, drums, bass and melodic kick, chords, lead, arp / Marble, note (- none), then the style's name.
+GS_DILLA	ST-224 kit, or Tanzbär with short decays	Hades: round, short sub	JV 1: soft Rhodes	Volca FM: mellow FM piano fragments (#1 Dilla EP)	JV 2: vibes	-	# Dilla
+GS_SOULQ	ST-224 kit and break	Hades: warm, filtered, round	JV 1: Rhodes or Wurlitzer	Monologue: soft lead, filter low (#1 Soulquarians)	JV 2: low strings	-	# Soulquarians
+GS_GFUNK	Tanzbär: 808 kick, claps	Hades: fat synth bass with glide; MBase on the kick	JV 1: strings or Rhodes	Monologue: high whistle lead, portamento on (#2 G-Funk Whstl)	Volca FM: bells (#11 GFunk Bell)	-	# G-Funk
+GS_BOMB	ST-224 kit and break	Hades: short, distorted	JV 1: horn stabs, orchestra hit	Monologue: screaming siren squeal (#3 BombSq Siren)	Volca FM: noisy brass (#6 BombSq Brs)	-	# Bomb Squad
+GS_QUINCY	Tanzbär, tight and dry	Hades: punchy, short synth bass	JV 1: Rhodes plus string section	Monologue: bright synth lead (#17 Quincy Lead)	JV 2: brass section	-	# Quincy Jones
+GS_JUSTIFIED	Tanzbär	Hades: tight synth bass	Volca FM: FM piano or clav (#2 NJS EP or #3 Funk Clav)	Monologue: bleepy square (#22 Justified)	JV 2: strings	-	# Justified
+GS_MPLS	Tanzbär: dry kick, gated snare on the MIDIverb	Hades: short synth bass	Volca FM: brassy synth stabs (#10 Mpls Stab)	Monologue: Oberheim-style saw lead (#18 Mpls Oberhm)	JV 2: bright poly synth	-	# Minneapolis 80s
+GS_NPG	ST-224 kit and break	Hades: round, funky	JV 1: Hammond organ or horns	Monologue: lead (#19 NPG Lead)	Volca FM: clav (#3 Funk Clav)	-	# Prince NPG 90s
+GS_NJS	Tanzbär: punchy kick, big clap	Hades: synth bass; MBase on the kick	Volca FM: bright FM piano stabs (#2 NJS EP)	Monologue: square lead (#20 NJS Square)	JV 2: orchestra hit	-	# New jack swing
+GS_BOOGIE	Tanzbär: clap and open hat	Hades: syncopated synth bass	JV 1: poly pad or strings	Monologue: smooth saw lead (#21 Boogie Saw)	Volca FM: FM piano (#1 Dilla EP)	-	# Boogie
+GS_PFUNK	ST-224 kit and break (Funky Drummer or Apache)	Hades: rubbery envelope-filter bass	JV 1: clavinet and horn stabs	Monologue: Worrell-style squelchy Moog lead (#13 P-Funk Moog)	JV 2: organ	-	# P-Funk
+GS_JAZZFUNK	Tanzbär, or ST-224 kit	Hades: round synth bass	Volca FM: clav or FM piano (#3 Funk Clav or #1 Dilla EP)	Monologue: Headhunters-style synth lead (#14 Jazz-Funk)	JV 2: Rhodes	-	# Jazz-funk
+GS_ELECTRO	Tanzbär: 808 kit, cowbell; Simmons zap	MBase: 808 boom; Hades: synth bass	Volca FM: robotic minor stabs (#21 ElectroStb)	Monologue: square lead (#24 Electro Sqr)	JV 2: vocoder-like choir pad	-	# Electro
+GS_ELECTRO2	Tanzbär: dry, tight; sparse Simmons zap	MB-33: driving 16ths, dark acid	JV 1: cold strings	Monologue: cold detuned lead (#25 Drexciya Ld)	Volca FM: sonar-like bell (#15 Sonar Ping)	-	# Modern electro
+GS_WONKY	Tanzbär: big claps	Hades: wobbly sub with glides	JV 1: bright synth brass fanfare	Monologue: detuned saw, pitch bends (#32 Wonky Bend)	Volca FM: chiptune-like square arp (#27 Chip Sqr)	-	# Wonky
+GS_BIGBEAT	ST-224 break (Think) and kit	Hades: distorted, acid-ish	JV 1: orchestra hit, brass	MB-33: acid riff through the RAT	Monologue: siren rise (#35 BigBeat Sirn)	-	# Big beat
+GS_BRAINDANCE	ST-224 break (Amen) and kit	Hades: busy, slapped-sounding bass	JV 1: jazzy Rhodes	Monologue: fast squelchy lead (#47 Drill n Bass)	Volca FM: glitchy bells (#17 Glitch FM)	-	# Drill n bass
+GS_DETROIT	Tanzbär: 909-style kit	Hades: round synth bass	JV 1: string pads	Monologue: saw lead (#39 Detroit Saw)	Volca FM: bell arp (#14 Detrt Bell)	-	# Detroit techno
+GS_808	Tanzbär: 808 workout; Simmons zap	MBase: 808 boom	Volca FM: short stabs (#21 ElectroStb)	Monologue: blip lead (#26 808 Electro)	Off	-	# 808 electro
+GS_GLITCH	ST-224 kit and break (Think)	Hades: growly, mid-heavy	JV 1: dark pad	Monologue: squelchy filter lead (#33 Glitch Hop)	Volca FM: metallic FM blips (#17 Glitch FM)	-	# Glitch hop
+GS_HALFTIME	Tanzbär, or ST-224 break (Amen)	Hades: heavy sub following the kick	JV 1: dark pad	Monologue: gritty stab (#42 Halftime Stb)	Off	-	# Halftime
+GS_FLAT	Tanzbär: dry kick, clap	MBase: tuned kick; Hades: rubbery filter-sweep bass	Off	Monologue: dry, minimal stabs (#34 Flat Beat)	Off	-	# Flat Beat
+GS_RAVE	ST-224 break (Amen or Think)	Hades: reese-like sub	JV 1: rave piano or hoover-like stab	Monologue: hoover-style detuned saw (#36 Rave Hoover)	Volca FM: rave stab arp (#22 Rave Stab)	-	# Rave breaks
+GS_ACIDDREAM	Tanzbär: 909-style kit	MB-33: 303 line through the RAT and the Lust delay	JV 1: one organ or piano chord	Off	Volca FM: stab (#22 Rave Stab)	-	# Acid house
+GS_BOOMBAP	ST-224 kit (Cut-A-Dor mode)	Hades: short round sub	JV 1: dusty piano	Volca FM: muted FM brass (#7 BoomBp Brs)	JV 2: vibes	-	# Boom Bap
+GS_NEP_MIN	Tanzbär: 808 kick, rim, clap	MBase: 808 boom locked to the kick	Volca FM: one stab, or off (#21 ElectroStb)	Monologue: short square blips (#4 Nept Minimal)	Off	-	# Neptunes Minimal
+GS_NEP_CLICK	Tanzbär: rim and claves as the clicks, short decays	Hades: deep sub	JV 1: sparse electric piano	Volca FM: soft bell or organ (#16 Dusty Bell or #18 Madlib Org)	Off	-	# Neptunes Tongue-click
+GS_NEP_CLUB	Tanzbär: claps and cowbell	Hades: punchy synth bass; MBase on the kick	Volca FM: bright brass stabs (#8 NeptClubBr)	Monologue: bleepy square (#5 Nept Club)	JV 2: synth brass	-	# Neptunes Club
+GS_NEP_SYNTH	Tanzbär	Hades: short funky synth bass	Volca FM: clav or FM piano stabs (#3 Funk Clav or #2 NJS EP)	Monologue: bleepy, portamento on (#6 Nept SynFunk)	JV 2: Rhodes	-	# Neptunes Synth-funk
+GS_NEP_DARK	Tanzbär: dry, short	Hades: dark sub	JV 1: cold minor pad, low strings	Monologue: cold detuned square (#7 Nept Dark)	Volca FM: dark bell (#12 Dark Bell)	-	# Neptunes Dark
+GS_NEP_STOMP	Tanzbär: big kick, stacked claps	MBase: boom locked to the kick	JV 1: marching brass	Monologue: chant-like square (#8 Nept Stomp)	Off	-	# Neptunes Stomp
+GS_NERD	ST-224 kit	Hades: driven, growly	JV 1: rock organ or clavinet	Monologue: overdriven saw (#9 NERD Rock)	JV 2: muted guitar	-	# N.E.R.D. Funk-rock
+GS_DUB	Tanzbär: rim, snare on 3 into the Volante and Silver Spring	Hades: deep round dub bass	JV 1: organ skank	Volca FM: melodica-like FM (#32 Melodica)	Off	-	# Dub one-drop
+GS_MEMPHIS	Tanzbär: 808 kit, cowbell	MBase: long 808; Hades: sine sub under it	JV 1: low dark pad	Volca FM: horror piano or bell (#20 Horror Pno or #12 Dark Bell)	JV 2: choir	-	# Memphis
+GS_TRAP	Tanzbär: short hats with ratchets	Hades: sine 808 with glides; MBase for the click	JV 1: dark bells or pad	Volca FM: plucked bell (#13 Trap Pluck)	JV 2: flute	-	# Trap
+GS_NATIVE	ST-224 kit and break	Hades: upright-like, short decay, no filter envelope	JV 1: Rhodes and vibes	Volca FM: muted trumpet-like brass (#7 BoomBp Brs)	JV 2: vibes	-	# Native Tongues
+GS_WUTANG	ST-224 kit with the lo-fi effect	Hades: short, dull	JV 1: soul strings for the cluster stab	Volca FM: slightly detuned piano (#19 WuTang Pno)	Off	-	# Wu-Tang
+GS_MADLIB	ST-224 kit and percussion bank	Hades: round	JV 1: library-music organ or Rhodes	JV 2: flute or vibes	Volca FM: psych organ (#18 Madlib Org)	-	# Madlib
+GS_ABSTRACT	ST-224 kit, hard	Hades: distorted	JV 1: dissonant synth drone	Monologue: harsh saw stabs (#10 Abstract NY)	Volca FM: metallic FM (#17 Glitch FM)	-	# Abstract NY
+GS_OLDSCHOOL	Tanzbär: big kick, claps, tom fills; Simmons zap and noise	MBase: boom doubling the kick	JV 1: distorted guitar power-chord stab	Monologue: gritty square riff (#11 Old School)	Off	-	# Old School
+GS_BOUNCE	Tanzbär: claps, 16th hats	MBase: 808 locked to the kick	Off	Volca FM: synth bell or whistle (#11 GFunk Bell)	Off	-	# New Orleans bounce
+GS_CHOPPED	Tanzbär: long decays	MBase: long 808; Hades: slow glides	JV 1: slow soul Rhodes or strings	Monologue: low legato lead, portamento on (#12 Screwed Lead)	JV 2: pad	-	# Chopped and screwed
+GS_BELLFUNK	Tanzbär: melodic cowbell riff, 808 kit; Simmons zap	Hades: syncopated 16th synth bass	Volca FM: minor 7 stab on the phrase start (#21 ElectroStb)	Monologue: vocoder-like held notes (#30 ElecBell Vox)	Off	-	# Electro bell funk
+GS_MIAMIBELL	Tanzbär: melodic cowbell hook with short decay, claps; Simmons zap	MBase: long 808 locked to the kick	JV 1: one minor stab every 4 bars	Off (the bell is the lead)	Off	-	# Miami bass bell
+GS_DETBELL	Tanzbär: melodic cowbell in 3+3+2, 909-style kit	Hades: off-beat 8th sub, root only	JV 1: Detroit string pads	Off	Volca FM: the bell line an octave down (#14 Detrt Bell)	-	# Detroit bell techno
+GS_AFROBELL	Tanzbär: melodic cowbell as a double bell, congas	Hades: busy funk line, octave pops	JV 1: Rhodes or organ vamp	Volca FM: short brassy riff (#9 GoGo Brass)	JV 2: horn stabs	-	# Afro-funk bell
+GS_TALKBOX	Tanzbär: claps, cowbell	Hades: popping synth bass	Volca FM: muted chicken-scratch clav (#4 Muted Clav)	Monologue: vowel lead, filter sweeps, portamento on (#15 Talkbox Funk)	Off	-	# Talkbox funk
+GS_MODBOOGIE	Tanzbär: clap and hats	Hades: sliding synth bass	JV 1: lush poly pad	Monologue: noodling solo, portamento on (#16 Mod Boogie)	Volca FM: bell sparkle (#11 GFunk Bell)	-	# Modern boogie
+GS_GOGO	Tanzbär: congas and cowbell; ST-224 tambourine	Hades: short funk bass	JV 1: brass section stabs	Volca FM: brass riff (#9 GoGo Brass)	Off	-	# Go-go
+GS_BLAX	ST-224 kit and break (Apache)	Hades: round, syncopated	JV 1: string section, muted guitar	JV 2: flute	Volca FM: wah-like clav (#5 Blaxp Wah)	-	# Blaxploitation
+GS_TIMBALAND	Tanzbär: rim and conga for the tabla-like part	MBase: stuttering kick-bass; Hades: sub	JV 1: sparse strings or pizzicato	Volca FM: exotic plucked FM (#29 Timb Koto)	JV 2: choir	-	# Timbaland
+GS_GATED	Tanzbär, snare through the MIDIverb gated reverb; Simmons noise and zap	Hades: 8th-note synth bass	JV 1: synth brass or pad	Monologue: long moody lead (#23 Gated80s Ld)	Volca FM: bell sparkle (#11 GFunk Bell)	-	# Gated 80s pop
+GS_KRAFTWERK	Tanzbär: claves, rigid; one Simmons zap	Hades: 8th-note sequencer bass	JV 1: choir pad	Monologue: simple singable saw (#27 Kraftwerk)	Volca FM: 8th arp, metallic (#25 Kraftw Arp)	-	# Kraftwerk
+GS_ITALO	Tanzbär: four-on-the-floor; Simmons zap	Hades: 16th octave bass	JV 1: minor poly pad	Monologue: catchy saw lead (#28 Italo Lead)	Volca FM: 16th arp (#26 Italo Arp)	-	# Italo disco
+GS_MIAMI	Tanzbär: cowbell, claps; Simmons zap	MBase: long 808; Hades: glides (166XL ducking)	JV 1: orchestra-hit stabs	Monologue: freestyle square riff (#29 Miami Riff)	Off	-	# Miami bass
+GS_LABEATS	ST-224 kit and break, slow	Hades: deep sub with glides	JV 1: lush pad (pump on)	Volca FM: harp-like run and fragments (#30 LA Harp)	JV 2: harp	-	# LA beats
+GS_TRIPHOP	ST-224 slow break, lo-fi effect	Hades: deep, slow	JV 1: cinematic strings or Rhodes	Monologue: theremin-like sine, vibrato and portamento (#37 TripHop Thrm)	JV 2: harpsichord or vibes	-	# Trip-hop
+GS_BROKEN	Tanzbär: rim and clap, or ST-224 kit	Hades: sliding synth bass	JV 1: Rhodes, tight voicings	Volca FM: FM piano fragments (#1 Dilla EP)	JV 2: strings	-	# Broken beat
+GS_MONTREAL	Tanzbär: skippy hats, rim	Hades: bouncy, short	Volca FM: FM piano stabs (#2 NJS EP)	Monologue: short chopped-vocal-like stabs (#38 Montreal Chp)	JV 2: pad	-	# Montreal bounce
+GS_FRENCH	Tanzbär: four-on-the-floor	Hades: disco octave bass	JV 1: disco-loop strings or brass (filter sweep)	Monologue: robotic lead (#40 French Robot)	Off	-	# French touch
+GS_DUBTECH	Tanzbär: soft kit, round kick	Hades: sub, root only	Volca FM: minor 9 stab into the Volante and Silver Spring (#23 DubTch Chd)	Off	Off	-	# Dub techno
+GS_JUNGLE	ST-224 break (Amen) and ride	Hades: deep half-speed sub	JV 1: dark pad	JV 2: ragga horn stab; Monologue for the siren (#43 Jungle Siren)	Off	Siren by hand: hold a note on Monologue #43 Jungle Siren at the phrase start; the lead on JV 2 (ch 7)	# Jungle
+GS_UKG	Tanzbär: shuffled hats, rim	Hades: rubbery sub with slides	JV 1: organ or Rhodes stabs	Volca FM: chopped-vocal-like stab (#24 Vox Chop)	Off	-	# UK garage 2-step
+GS_DUBSTEP	Tanzbär: half-step	Monologue: wobble bass (filter LFO) (#44 Dubstep Wob); Hades layered as the sub	JV 1: dark pad	Volca FM: eerie phrygian bell (#12 Dark Bell)	Off	Bass on two synths: copy the bass track to the Hades (ch 9) as the sub; turn #44's own LFO down, it fights GEN-1's wobble	# Dubstep
+GS_REPHLEX	Tanzbär: toms and claves for the polymeter	Hades: bouncy	Volca FM: soft triads (#28 Warp Arp)	JV 2: toy-like bell or music box	Monologue: off, or a second voice (#48 Braindance)	-	# Braindance
+GS_DANCEHALL	Tanzbär: cheap drum-machine kit	Hades: riddim bass	JV 1: organ skank	Volca FM: home-keyboard tone doubling the riddim (#32 Melodica)	Off	-	# Dancehall
+GS_REGGAETON	Tanzbär: hard dembow; ST-224 timbales optional	MBase: 808 on the kick	JV 1: minor strings or synth stabs	Monologue: synth hook, siren rise (#53 Reggaeton)	Off	-	# Reggaeton classic
+GS_REGGAETON2	Tanzbär: soft dembow	Hades: sliding 808-style sub	JV 1: lush plucked pad	Volca FM: plucked hook (#13 Trap Pluck)	JV 2: pad	-	# Reggaeton modern
+GS_AFROBEAT	Tanzbär: congas, cowbell, claves; ST-224 shaker	Hades: dorian ostinato	Volca FM: muted guitar-like stabs (#4 Muted Clav)	JV 1: horn section	JV 2: second guitar-like ostinato	-	# Afrobeat
+GS_BAILE	Tanzbär: toms and congas, no hats	MBase: 808 locked to the kick	JV 1: orchestra hit	Monologue: brassy chant hits (#54 Baile Chant)	Off	-	# Baile funk
+GS_GRIME	Tanzbär: rim and claves clicks, no hats	Monologue: square bass with pitch drops (#45 Grime Bass)	Volca FM: square-like octave stabs (#27 Chip Sqr)	JV 2: pizzicato strings	Off	-	# Grime
+GS_DNB	ST-224 kit (break as an option)	Monologue: Reese (two detuned saws, slow filter LFO) (#46 DnB Reese); Hades for the sub	JV 1: atmospheric pad	Volca FM: sparse long notes (#31 Cold Glass)	Off	Bass on two synths: copy the bass track to the Hades (ch 9) as the sub	# Drum and bass
+GS_JACK	Tanzbär: jacking hats	Hades: 2–3 note bass riff	JV 1: house organ or piano vamp	Off	Off	-	# Chicago jack
+GS_JUKE	Tanzbär: busy kick	MBase: 808 locked to the kick (Mojo Mojo for grit)	Volca FM: chopped stab (#22 Rave Stab)	Monologue: chopped-vocal-like stab (#41 Juke Chop)	Off	-	# Ghetto house / juke
+GS_APHEX	Tanzbär: 808-style kit	MB-33: 303 line	JV 1: warm sad pad	Monologue: simple long-note melody (#49 Aphex Melody)	Off	-	# Aphex acid-electro
+GS_BOC	Tanzbär: soft, or ST-224 with the lo-fi effect	Hades: soft long roots	JV 1: detuned warm pad (warble)	Monologue: soft children's-tune melody (#50 BoC Tune)	Volca FM: dusty bell (#16 Dusty Bell)	-	# Boards of Canada haze
+GS_AUTECHRE	Tanzbär: dry, metallic	Hades: locked to the kick	Volca FM: cold clusters (#31 Cold Glass)	Monologue: Turing-machine melody (#51 Autechre)	JV 2: glassy pad	-	# Autechre machine funk
+GS_WARP	Tanzbär: soft, round kick	Hades: soft 8th pulse	JV 1: warm pad	Monologue: off, or slow lead (#52 Warp Slow)	Volca FM: evolving 16th arp (#28 Warp Arp)	-	# Warp ambient techno
+GS_BALLROOM	Tanzbär: clap, cymbal crashes	Hades: sparse sub	JV 1: orchestra hit	Off	Off	-	# Ballroom / vogue
+GS_JERSEY	Tanzbär: kick tuned up, clap rolls	MBase: 808 locked to the kick	Off	Volca FM: chopped-vocal-like stab (#24 Vox Chop)	Off	-	# Jersey club
+GS_GQOM	Tanzbär: low toms, congas, no hats	Hades: low drone, optional	JV 1: dark drone pad	Monologue: siren or whistle stab (#55 Gqom Whistle)	Off	-	# Gqom
+GS_KUDURO	Tanzbär: frantic toms, cowbell; Simmons zap	MBase: 808 on the kick	Off	Monologue: rave square riff (#56 Kuduro Rave)	Off	-	# Kuduro
+GS_TRIBAL	Tanzbär: conga rolls, claves	Hades: root notes on the kick	JV 1: dark minor pad	JV 2: pan flute with grace notes	Off	-	# Tribal guarachero
+GS_GHETTOTECH	Tanzbär: fast 808, cowbell	MBase: short 808	Off	Volca FM: chant-hook stab (#24 Vox Chop)	Off	-	# Detroit ghettotech
+GS_CUMBIA	Tanzbär: closed hat as güira, congas; ST-224 shaker	Hades: roots and 5ths	JV 1: accordion or organ off-beat stabs	JV 2: accordion or flute melody	Off	-	# Cumbia
+GS_FREESTYLE	Tanzbär: syncopated kick, gated snare on the MIDIverb; Simmons zap and noise	Hades: syncopated 16th synth bass with octave jumps	JV 1: orchestra hit plus synth-brass stabs	Monologue: emotional minor saw lead (#31 Freestyle Ld)	Volca FM: bright 16th arp (#26 Italo Arp)	-	# Latin freestyle
+GS_PUNKFUNK	Tanzbär: stiff, dry kit; cowbell and congas up front	Hades: dry, plucky riff (held for 8 bars)	JV 1: thin, scratchy clav stabs	Monologue: sparse and short (the lead is almost silent)	JV 2: Wurlitzer	-	# Punk-funk
+GS_ACIDTECH	Tanzbär: hard four on the floor, open hats, claps	MB-33: the 303 line through the RAT and the Lust delay; cutoff and resonance by hand	JV 1: sparse house-chord stab	Off	JV 2: dark pad	-	# Acid techno
+GS_DISCO	Tanzbär: four on the floor, off-beat open hats, claps	Hades: octave-jumping disco bass	JV 1: chicken-scratch clav	JV 1: brass section	JV 1: harp run (arp); JV 2: strings (Marble)	-	# Classic disco

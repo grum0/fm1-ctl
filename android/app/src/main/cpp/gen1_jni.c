@@ -582,6 +582,12 @@ JNIEXPORT jstring JNICALL J(nProfStr)(JNIEnv *env, jobject self, jint p, jint wh
     (void)self;
     return (*env)->NewStringUTF(env, eng_prof_str(p, what, i));
 }
+/* 0.7.9: the style guide's suggested sound for a style's part (F.SH_*); BMP-only UTF-8 (make_sounds.py checks) */
+JNIEXPORT jstring JNICALL J(nSoundHint)(JNIEnv *env, jobject self, jint style, jint what)
+{
+    (void)self;
+    return (*env)->NewStringUTF(env, eng_sound_hint(style, what));
+}
 JNIEXPORT jint JNICALL J(nProfCc)(JNIEnv *env, jobject self, jint p, jint i, jint what)
 {
     (void)env, (void)self;

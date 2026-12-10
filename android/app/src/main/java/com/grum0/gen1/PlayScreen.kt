@@ -54,6 +54,7 @@ fun PlayScreen(s: Store) {
                 val jv = jvHintLine(s)
                 if (jv.isNotEmpty()) Text(jv, style = MaterialTheme.typography.bodySmall, color = valueColor())
             }
+            SoundHints(s)   // 0.7.9: every part's suggested instrument and sound, from the style guide
             Text("Key", style = MaterialTheme.typography.bodyMedium)
             ChipGrid(KEYS, { it == s.vals[F.ROOT] }, 6) { s.set(F.ROOT, it) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

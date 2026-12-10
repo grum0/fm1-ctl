@@ -4,6 +4,7 @@
 #include "gen1_engine.h"
 #include "tanz_data.h"                          /* (generated: tools/tanzbar/make_tanz.py) */
 #include "jv_data.h"                            /* (generated: tools/jv1010/make_jv.py) */
+#include "sound_data.h"                         /* (generated: tools/sounds/make_sounds.py; 0.7.9) */
 typedef struct { const char *name, *section, *options; uint8_t kind, num, lo, hi; int16_t def; } prof_cc_t;
 typedef struct { const char *name; uint8_t note; } prof_drum_t;
 typedef struct {
@@ -1172,6 +1173,11 @@ int eng_jv_hint(int style, int out[4])
     return style >= 0 && style < GEN_NSTYLES;
 }
 const char *eng_jv_part(int part) { return part >= 0 && part <= 16 ? JV_PART[part] : ""; }
+_Static_assert(SH_COUNT == sizeof SOUND_HINT[0] / sizeof SOUND_HINT[0][0], "SH_* and sound_data.h's columns");
+const char *eng_sound_hint(int style, int what)
+{
+    return style >= 0 && style < GEN_NSTYLES && what >= 0 && what < SH_COUNT ? SOUND_HINT[style][what] : "";
+}
 
 /* 0.5.1, sound locks: the CC of each lock voice and the style's value for it (with the player's offset), when the
  * drums play on the Tanzbär; no CCs otherwise (other devices once their profiles exist) */

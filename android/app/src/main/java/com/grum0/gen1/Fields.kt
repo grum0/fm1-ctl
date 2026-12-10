@@ -154,6 +154,13 @@ object F {
     const val PS_CC_SECTION = 4
     const val PS_CC_OPTIONS = 5
     const val PS_DRUM_NAME = 6
+    const val SH_DRUMS = 0
+    const val SH_BASS = 1
+    const val SH_CHORDS = 2
+    const val SH_LEAD = 3
+    const val SH_ARP = 4
+    const val SH_NOTE = 5
+    const val SH_COUNT = 6
     const val PC_KIND = 0
     const val PC_NUM = 1
     const val PC_LO = 2

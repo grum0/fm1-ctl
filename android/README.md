@@ -296,6 +296,14 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.7.9** (round 54, with MPC plugin 0.7.1): **suggested sounds for every instrument**. The style guide's "Sounds per
+part" tab (an instrument and a sound for each style's drums, bass and melodic kick, chords, lead, and arp / Marble,
+with the Monologue and Volca FM programs of the GEN-1 Styles banks, and a note where a part goes to two synths or a
+sound is played by hand) is now data in the repository (`android/tools/sounds/sounds.tsv`, generated into the core's
+`sound_data.h` by `make_sounds.py`, checked by `tools/check.sh`). On Play, "Suggested sounds" under the style opens
+to a line per part that is on. Punk-funk, Acid techno and Classic disco came after the guide; their rows are written
+from the styles themselves. Nothing is sent: these are starting points to tune by ear.
+
 **0.7.8** (Grumo's choices of 2026-12-10, with MPC plugin 0.7.0):
 
 - **Hold fill plays** (Play, under Hold fill): *At the bar's end* (as before), *Now* (the style's fill from the next
@@ -443,6 +451,8 @@ Marble, arp and lead:
 - **Play**: a line under the style name, e.g. `JV  chords 1 Jazz Rhodes · Marble 3 Grungy Wurly`, only for the
   parts that are on. The arp and lead belong to the Volca FM and the Monologue, so theirs read "try JV 15 Harp".
 - **Style picker**: each style shows its chords part as a tag ("JV 1"), so styles can be browsed by sound.
+- **Every instrument** (0.7.9): "Suggested sounds" on Play, from `android/tools/sounds/sounds.tsv`: the instrument
+  and sound for each part, Monologue and Volca FM program numbers included.
 - **Rig → Settings**: "Show JV-1010 part suggestions" (on by default).
 
 These are suggestions only: the app keeps sending each part on its own channel, and you pick the JV part on the
