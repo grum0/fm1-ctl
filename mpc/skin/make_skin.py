@@ -195,9 +195,13 @@ class Page:
         self.sk, self.name, self.fn, self.sub = sk, name, fn, sub
         self.kids, self.qlinks = [], []
         self.under = 0          # (0.6.7: pictures of names go under every control, so they never take a touch)
+        self.rects = {}         # (0.6.8) parameter key -> the screen rectangles of its controls (Q-Link outlines)
         self.img = Image.new("RGB", (W, H), RACK)
         self.d = ImageDraw.Draw(self.img)
         self.prev_ops = []      # (what, args) to draw the MPC's own parts on the preview
+
+    def at(self, key, x, y, w, h):
+        self.rects.setdefault(key, []).append((x, y, x + w, y + h))
 
     def panel(self, x, y, w, h, title, col=TOP):
         x, w = XW(x, w)
@@ -208,12 +212,22 @@ class Page:
         d.rectangle((x + 12, y + 33, x + w - 12, y + 35), fill=col)
         d.text((x + 16, y + 17), title.upper(), font=font(22), fill=CAP, anchor="lm")
 
+    def pad_tag(self, key, tag):
+        """0.6.8: the bank A pad that does what this control does, in its top right corner (Grumo)."""
+        x0, y0, x1, y1 = self.rects[key][0]
+        self.d.text((x1 - 6, y0 + 2), tag, font=font(15, False), fill=LABEL, anchor="ra")
+
+    def note(self, xr, cy, txt, size=16):
+        """Small text ending at layout x xr (a panel's title bar: which pads do what there)."""
+        self.d.text((X(xr), cy), txt.upper(), font=font(size, False), fill=LABEL, anchor="rm")
+
     def label(self, cx, cy, txt, size=18, col=LABEL):
         self.d.text((X(cx), cy), txt.upper(), font=font(size, False), fill=col, anchor="mm")
 
     def knob(self, x, y, key):
         x = XC(x, KW)
         i = self.sk.idx(key)
+        self.at(key, x, y, KW, KH)
         self.kids.append(entry(key, "knob slot", O([("version", 1), ("handleName", "Data")]), bounds(x, y, KW, KH, "Yes", True),
                                [("Data", "Parameter %d" % i)]))
         self.prev_ops.append(("knob", (x, y, i)))
@@ -231,6 +245,7 @@ class Page:
     def small_knob(self, x, y, key, when=None):
         x = XC(x, SKW)
         i = self.sk.idx(key)
+        self.at(key, x, y, SKW, SKH)
         self.kids.append(entry(key, "small knob slot", O([("version", 1), ("handleName", "Data")]),
                                bounds(x, y, SKW, SKH, "Yes", True, when), [("Data", "Parameter %d" % i)]))
         self.prev_ops.append(("sknob", (x, y, i, when)))
@@ -267,22 +282,27 @@ class Page:
     def bar(self, x, y, key, colour="top"):
         x = XC(x, SW)
         i = self.sk.idx(key)
+        self.at(key, x, y, SW, 230)
         self.kids.append(entry(key, "bar " + colour, O([("version", 1), ("handleName", "Data")]), bounds(x, y, SW, 230, "Yes", True),
                                [("Data", "Parameter %d" % i)]))
         self.prev_ops.append(("bar", (x, y, i, colour)))
 
-    def button(self, x, y, w, h, key, step, steps, text, col=TOP, momentary=False, when=None, small=False, toggle=False):
+    def button(self, x, y, w, h, key, step, steps, text, col=TOP, momentary=False, when=None, small=False, toggle=False, tag=""):
         """One image button: a toggle (steps 2, step 1) or one of a radio group (the parameter's steps); lit = the
         parameter at `step`. Momentary: back to off when the finger lifts (ResetOnGestureEnd).
         0.6.7: the others sit in a component of their own whose touch selects the parameter's Q-Link bank (Mouse Down,
-        as the SDK's radio and toggle components), so a tap brings the Q-Links to it as on other plugins."""
+        as the SDK's radio and toggle components), so a tap brings the Q-Links to it as on other plugins.
+        0.6.8: `tag`, the bank A pad that does the same, in the corner (Grumo); momentary buttons with gestureBehaviour
+        Hold (Instant ended the gesture at the press, so the value went back at once: 0.6.7's HOLD FILL lit but never
+        engaged)."""
         x, w = XW(x, w)
         i = self.sk.idx(key)
-        on, off = self.sk.button_images(w, h, text, col, small)
+        self.at(key, x, y, w, h)
+        on, off = self.sk.button_images(w, h, text, col, small, tag)
         n = 1 if toggle else steps
         if momentary:       # (Hold fill, Drop, Panic: as 0.5.9-0.6.6, no Q-Link of their own)
             data = O([("version", 2), ("onImage", on), ("offImage", off), ("buttonId", step), ("numButtonsInGroup", n),
-                      ("handleName", "ResetOnGestureEnd/Parameter %d" % i), ("gestureBehaviour", "Instant")])
+                      ("handleName", "ResetOnGestureEnd/Parameter %d" % i), ("gestureBehaviour", "Hold")])
             self.kids.append(entry("%s %d" % (key, step), "Button", data, bounds(x, y, w, h, "Yes", True, when)))
         else:
             self.kids.append(entry("%s %d" % (key, step), self.sk.tap_button(on, off, step, n, w, h), O([("version", 1), ("handleName", "Data")]),
@@ -307,7 +327,24 @@ class Page:
         self.img.save(os.path.join(self.sk.skin_dir, path))
         root = component(self.kids, background=bg(argb(RACK), path))
         return O([("version", 1), ("tabName", self.name), ("fnKeyIndex", self.fn), ("fnKeySubIndex", self.sub),
-                  ("componentDefinition", root), ("qlinkBoundsData", [])])
+                  ("componentDefinition", root), ("qlinkBoundsData", self.qlink_bounds())])
+
+    def qlink_bounds(self):
+        """0.6.8: one rectangle per Q-Link group of four (slots 1-4, 5-8 ...): around its controls, 10 px out, as the
+        SDK's generator and Akai's skins write them; the MPC outlines the group the Q-Links drive. 0.5.9-0.6.7 wrote
+        none ([], allowed by the SDK's notes) and the Live II's Q-Links stayed empty: every skin known to work has them."""
+        out = []
+        for g in range(4):
+            r = [q for key in self.qlinks[4 * g:4 * g + 4] if key for q in self.rects.get(key, [])]
+            if not r:
+                out.append(None)
+                continue
+            x0, y0 = max(0, min(q[0] for q in r) - 10), max(0, min(q[1] for q in r) - 10)
+            x1, y1 = min(W, max(q[2] for q in r) + 10), min(H, max(q[3] for q in r) + 10)
+            out.append("%d %d %d %d" % (x0, y0, x1 - x0, y1 - y0))
+        while out and out[-1] is None:
+            out.pop()
+        return [q or "0 0 0 0" for q in out]
 
     def qlink_map(self):
         q = O([("Q-Link %d" % (n + 1), -1) for n in range(16)])
@@ -438,9 +475,10 @@ class Skin:
                             component([entry("button", "Button", data, bounds(0, 0, w, h))], [action("Mouse Down", "Q-Link")]))
         return self.taps[k][0]
 
-    def button_images(self, w, h, text, col, small=False):
-        """A key cap with an LED: off (dark LED) and on (lit LED, accent glow); the text baked in."""
-        k = (w, h, text, col, small)
+    def button_images(self, w, h, text, col, small=False, tag=""):
+        """A key cap with an LED: off (dark LED) and on (lit LED, accent glow); the text baked in; a pad's name (tag)
+        in the top right corner (0.6.8)."""
+        k = (w, h, text, col, small, tag)
         if k in self.images:
             return self.images[k]
         n = len(self.images)
@@ -458,6 +496,8 @@ class Skin:
             while f.getlength(t) > w - 12 and len(t) > 3:
                 t = t[:-1]
             d.text((w / 2, h / 2 + 5), t, font=f, fill=CAP if lit else LABEL, anchor="mm")
+            if tag:
+                d.text((w - 8, 10), tag, font=font(15, False), fill=col if lit else LABEL, anchor="ra")
             im.save(os.path.join(self.skin_dir, nm))
         self.images[k] = names
         return names
@@ -498,23 +538,27 @@ def build(params, out, version, params_extra):
     pg.radio(30, 120, 130, 52, "scale", 2)
     pg.knob(24, 176, "key")
     pg.knob(174, 176, "seed")
+    pg.pad_tag("seed", "A05 NEW")
     pg.panel(328, 8, 690, 300, "GROOVE")
     for n, k in enumerate(("swing", "feel", "mutate", "fill_every", "space")):
         pg.knob(340 + n * 134, 50, k)
+    pg.pad_tag("mutate", "A04")
     pg.label(470, 214, "changes")
     pg.radio(340, 236, 140, 56, "changes", 3)
     pg.panel(16, 318, 330, 302, "DENSITY", DRUMS)
     for n, (k, c) in enumerate((("drums_dens", "drums"), ("bass_dens", "bass"), ("chord_dens", "chords"), ("lead_dens", "lead"))):
         pg.bar(30 + n * 78, 358, k, c)
     pg.panel(358, 318, 660, 302, "PERFORM", LEAD)
-    pg.button(372, 360, 200, 110, "hold_fill", 1, 2, "HOLD FILL", LEAD, momentary=True, toggle=True)
-    pg.button(584, 360, 200, 110, "drop", 1, 2, "DROP", LEAD, momentary=True, toggle=True)
-    pg.button(796, 360, 206, 110, "panic", 1, 2, "PANIC", MUTE, momentary=True, toggle=True)
+    pg.button(372, 360, 200, 110, "hold_fill", 1, 2, "HOLD FILL", LEAD, momentary=True, toggle=True, tag="A01")
+    pg.button(584, 360, 200, 110, "drop", 1, 2, "DROP", LEAD, momentary=True, toggle=True, tag="A02")
+    pg.button(796, 360, 206, 110, "panic", 1, 2, "PANIC", MUTE, momentary=True, toggle=True, tag="A03")
+    pg.note(1004, 335, "hold: while held · tap: on until the next tap")
     pg.knob(372, 482, "macro")
     pg.label(650, 498, "macro to")
     pg.radio(516, 522, 150, 56, "macro_to", 3)
-    pg.qlinks = ["swing", "feel", "mutate", "fill_every", "space", "key", "seed", "macro",
-                 "drums_dens", "bass_dens", "chord_dens", "lead_dens", "changes", "macro_to", "source", "scale"]
+    # (0.6.8: each group of four together on the page, so the MPC's outline around it reads)
+    pg.qlinks = ["swing", "feel", "mutate", "fill_every", "drums_dens", "bass_dens", "chord_dens", "lead_dens",
+                 "key", "seed", "source", "scale", "space", "changes", "macro", "macro_to"]
     pages.append(pg)
 
     # STYLE: genre first, then that genre's styles (Grumo, 2026-12-08)
@@ -522,6 +566,7 @@ def build(params, out, version, params_extra):
     pg.panel(16, 8, 1002, 150, "GENRE")
     pg.radio(30, 50, 188, 46, "genre", 5, gap=8)
     pg.panel(16, 168, 1002, 452, "STYLE", DRUMS)
+    pg.note(1004, 185, "pads: A06 style down · A07 style up")
     genres = sk.param("genre")["options"]
     for g in range(len(genres)):
         key = "style_" + ("hip fnk rnb elc brk hse bas idm wld".split()[g])
@@ -532,13 +577,14 @@ def build(params, out, version, params_extra):
     # PARTS: each part on / off, its instrument and channel; Band as the shortcut
     pg = Page(sk, "PARTS", 2)
     pg.panel(16, 8, 1002, 612, "PARTS")
+    pg.note(1004, 25, "pads A09-A15: muted while held · A08 held too: solo")
     parts = [("drums", "Drums"), ("bass", "Bass"), ("chords", "Chords"), ("lead", "Lead"), ("arp", "Arp"), ("kick", "Kick"),
              ("marble", "Marble")]
     ch = {"drums": "drums_ch", "bass": "bass_ch", "chords": "chords_ch", "lead": "lead_ch", "arp": "arp_ch", "kick": "kick_ch",
           "marble": "marble_ch"}
     for n, (p, name) in enumerate(parts):
         x = 30 + n * 140
-        pg.button(x, 52, 128, 70, p + "_on", 1, 2, name, PART_COL[p], toggle=True)
+        pg.button(x, 52, 128, 70, p + "_on", 1, 2, name, PART_COL[p], toggle=True, tag="A%02d" % (9 + n))
         pg.knob(x - 1, 136, p + "_inst")
         pg.knob(x - 1, 276, ch[p])
     pg.label(110, 448, "band")
@@ -566,7 +612,7 @@ def build(params, out, version, params_extra):
         pg.knob(472 + n * 134, 440, k)
     pg.knob(874, 440, "fill_every")
     pg.qlinks = ["grids_x", "grids_y", "chaos", "ghosts", "drums_dens", "kick_dens", "snare_dens", "perc_dens",
-                 "drum_mode", "drum_set", "fill_every", "space", "simmons_ch", "simmons_1", "simmons_2", None]
+                 "simmons_ch", "simmons_1", "simmons_2", "fill_every", "drum_mode", "drum_set", "space", None]
     pages.append(pg)
 
     # GRID (0.6.3): the app's pattern grid for one drum lane (plugin 0.6.2's Grid lane, On 1-16, Out 1-16), the second
@@ -614,14 +660,14 @@ def build(params, out, version, params_extra):
     for n, k in enumerate(("part_a_ch", "part_b_ch", "part_c_ch", "part_d_ch")):
         pg.knob(362 + n * 134, 360, k)
     pg.knob(882, 360, "pads_from")
-    pg.qlinks = ["delay_ms", "part_a_ch", "part_b_ch", "part_c_ch", "part_d_ch", "pads_from", "routing", "timing",
-                 "blip", "pattern", "parts", "source", "report", "cv_out", None, None]
+    pg.qlinks = ["part_a_ch", "part_b_ch", "part_c_ch", "part_d_ch", "delay_ms", "routing", "timing", "blip",
+                 "pads_from", "pattern", "parts", None, "source", "report", "cv_out", None]
     pages.append(pg)
 
     # TANZBAER and SOUNDS (0.6.1): the app's Control page on one function key, two sub-pages (press it again): the
     # Tanzbaer's offsets on its style sound, then any instrument's controls with their names
     sounds = params_extra["sounds"]
-    cols, x0, dy = 8, 34, 122
+    cols, x0, dy = 8, 34, 128         # (0.6.8: rows 6 px further apart, the names under the values, not on them)
 
     def grid(pg, y0, keys, names, when, tag):
         if len(keys) > 3 * cols:
@@ -630,7 +676,7 @@ def build(params, out, version, params_extra):
         for c, (k, nm) in enumerate(zip(keys, names)):
             x, y = x0 + (c % cols) * (SKW + 8), y0 + (c // cols) * dy
             pg.small_knob(x, y, k, when)
-            items.append((x + SKW // 2, y + SKH - 4, nm))
+            items.append((x + SKW // 2, y + SKH + 1, nm))
         pg.names(tag, items, when, wrap=int((SKW + 8) * SX) - 10)
 
     tz = [p["key"] for p in params if p["key"].startswith("tz_")]

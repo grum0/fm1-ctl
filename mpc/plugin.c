@@ -377,6 +377,10 @@ typedef struct {
     int pad_held;               /* 0.5.3, audio thread: pads held (bit = pad: 0 Hold fill, 1 Drop, 3 Mutate, 7 Solo;
                                  * 0.6.7: 2 Panic, only for its light) */
     int pad_panic;              /* 0.5.3, audio thread: the Panic pad was pressed (taken by the next block) */
+    int touch_panic;            /* 0.6.8: PANIC pressed on the page (taken by the next block, however short the press) */
+    int mom_latch;              /* 0.6.8: HOLD FILL / DROP tapped on the page (bit 0 / 1): on until the next tap */
+    long mom_at[2];             /* 0.6.8, host thread: when each was last pressed */
+    int mom_cancel[2];          /*        and whether that press only let a tapped one go */
     int pad_mute, pad_solo;     /* 0.5.6: parts muted / soloed by pads A09-A15 while held (bit per GEN-1 part) */
     int pad_seed;               /* 0.5.6: the New seed pad was pressed (taken by the next block) */
     int pad_style;              /* 0.5.6: style steps asked by the Prev / Next style pads (taken by the next block) */
@@ -861,11 +865,12 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
     const int bport = (src || s->src) ? route_now(s) : 0;
     const int pz = par_get(s, P_PANIC);
     const int pad_pz = __atomic_exchange_n(&s->pad_panic, 0, __ATOMIC_RELAXED);
-    const int panic = (pz && !s->panic_was) | pad_pz;
+    const int panic = (pz && !s->panic_was) | pad_pz | __atomic_exchange_n(&s->touch_panic, 0, __ATOMIC_RELAXED);
     s->panic_was = pz;
     if (panic) {            /* (0.5.3: Panic lets go of the pads too, should the host lose a note-off) */
         /* (0.6.7: but a held Panic pad keeps PANIC lit until it is let go) */
         __atomic_fetch_and(&s->pad_held, pad_pz ? 1 << PAD_PANIC : 0, __ATOMIC_RELAXED);
+        __atomic_store_n(&s->mom_latch, 0, __ATOMIC_RELAXED);   /* (0.6.8: and a tapped HOLD FILL or DROP) */
         __atomic_store_n(&s->pad_mute, 0, __ATOMIC_RELAXED);
         __atomic_store_n(&s->pad_solo, 0, __ATOMIC_RELAXED);
     }
@@ -976,10 +981,10 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
                 par_set(s, P_BAND, best_band(on_mask(s)));
             for (int i = 0; i < NEMAP; i++) {
                 int k = par_get(s, EMAP[i].par);
-                if (EMAP[i].par == P_HOLD)          /* (0.5.3: or its pad held) */
-                    k |= __atomic_load_n(&s->pad_held, __ATOMIC_RELAXED) & 1;
+                if (EMAP[i].par == P_HOLD)          /* (0.5.3: or its pad held; 0.6.8: or tapped on) */
+                    k |= (__atomic_load_n(&s->pad_held, __ATOMIC_RELAXED) | __atomic_load_n(&s->mom_latch, __ATOMIC_RELAXED)) & 1;
                 else if (EMAP[i].par == P_DROP)
-                    k |= __atomic_load_n(&s->pad_held, __ATOMIC_RELAXED) >> 1 & 1;
+                    k |= (__atomic_load_n(&s->pad_held, __ATOMIC_RELAXED) | __atomic_load_n(&s->mom_latch, __ATOMIC_RELAXED)) >> 1 & 1;
                 else if (EMAP[i].par == P_MUTATE && (__atomic_load_n(&s->pad_held, __ATOMIC_RELAXED) >> PAD_MUTATE & 1))
                     k = g_steps[P_MUTATE] - 1;      /* (0.5.6: Mutate's pad: the most, while held) */
                 if (k != s->applied[EMAP[i].par]) {
@@ -1377,10 +1382,11 @@ static int reports(Inst *s)
  * shown: the engine still gets the pads as before (process), and the value the host set stays. */
 static int shown(Inst *s, int i)
 {
-    const int v = par_get(s, i), held = __atomic_load_n(&s->pad_held, __ATOMIC_RELAXED);
+    const int v = par_get(s, i), held = __atomic_load_n(&s->pad_held, __ATOMIC_RELAXED),
+              latch = __atomic_load_n(&s->mom_latch, __ATOMIC_RELAXED);
     switch (i) {
-    case P_HOLD: return v | (held >> PAD_HOLD & 1);
-    case P_DROP: return v | (held >> PAD_DROP & 1);
+    case P_HOLD: return v | (held >> PAD_HOLD & 1) | (latch & 1);
+    case P_DROP: return v | (held >> PAD_DROP & 1) | (latch >> 1 & 1);
     case P_PANIC: return v | (held >> PAD_PANIC & 1);
     case P_MUTATE: return held >> PAD_MUTATE & 1 ? g_steps[P_MUTATE] - 1 : v;
     default: break;
@@ -1563,6 +1569,32 @@ static void find_report_path(Inst *s)
 
 /* ---- parameters (any thread) ---- */
 
+/* 0.6.8: HOLD FILL and DROP on the page. Held, they act while held (Hold gesture, back to off at the lift); a tap
+ * (let go within MOM_TAP_MS) leaves one on until the next tap. 0.6.7 on the Live II: they lit but never engaged,
+ * the MPC's value going back before a block saw it; a tap now always does something. A press on a tapped one only
+ * lets it go, and so does a tap the MPC sends as 0 (a lit button's tap). */
+#define MOM_TAP_MS 250
+static void mom_write(Inst *s, int i, int k)
+{
+    const int b = i == P_DROP, bit = 1 << b, cur = par_get(s, i);
+    const int latched = __atomic_load_n(&s->mom_latch, __ATOMIC_RELAXED) & bit;
+    const long now = ms_now();
+    if (k && !cur && (__atomic_load_n(&s->pad_held, __ATOMIC_RELAXED) >> (b ? PAD_DROP : PAD_HOLD) & 1))
+        return;                                 /* (a held pad's light coming back late: not a press, 0.6.7) */
+    if (k && !cur) {                            /* pressed */
+        s->mom_cancel[b] = latched != 0;
+        if (latched)
+            __atomic_fetch_and(&s->mom_latch, ~bit, __ATOMIC_RELAXED);
+        s->mom_at[b] = now;
+    } else if (!k && cur) {                     /* let go */
+        if (!s->mom_cancel[b] && now - s->mom_at[b] < MOM_TAP_MS)
+            __atomic_fetch_or(&s->mom_latch, bit, __ATOMIC_RELAXED);
+    } else if (!k && latched) {                 /* a tap on it while it was on by a tap */
+        __atomic_fetch_and(&s->mom_latch, ~bit, __ATOMIC_RELAXED);
+    }
+    par_set(s, i, k);
+}
+
 static void set_parameter(AEffect *e, int32_t i, float v)
 {
     Inst *s = self(e);
@@ -1587,6 +1619,12 @@ static void set_parameter(AEffect *e, int32_t i, float v)
             k = cur - 1;
     }
     __atomic_store_n(&s->rep[i], k, __ATOMIC_RELAXED);   /* (0.5.9: the host knows this one) */
+    if (i == P_HOLD || i == P_DROP) {
+        mom_write(s, i, k);
+        return;
+    }
+    if (i == P_PANIC && k && !par_get(s, i))
+        __atomic_store_n(&s->touch_panic, 1, __ATOMIC_RELAXED);   /* (0.6.8: a press shorter than a block counts too) */
     if (k == shown(s, i) && k != par_get(s, i))
         return;     /* (0.6.7: a pad's light coming back later than the report: not a value) */
     if (i == P_BAND && k != par_get(s, P_BAND))

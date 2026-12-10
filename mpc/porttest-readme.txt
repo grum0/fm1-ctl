@@ -73,17 +73,23 @@ Knobs and bars: drag up and down, or double-tap for the big knob.
 only while it shows); the Q-Links follow the page, four at a time: tapping a control gives the four Q-Links
 its group (below), and the Q-Link button steps through a page's groups; TANZBAER's knobs and everything on
 SOUNDS take a touch (a picture of their names lay over them and took it); a held pad lights what it does.
+0.6.8, after your look at 0.6.7: each page tells the MPC where its Q-Link groups are (a rectangle per group,
+as Akai's own skins do; 0.6.7 had none, the one difference left from every skin known to work), so the MPC
+should outline the group the Q-Links drive; HOLD FILL and DROP: hold = on while held, a quick tap = on
+until the next tap (0.6.7 lit them but the plugin never saw the press); a short tap on PANIC always counts;
+the bank A pad that does the same is written on each button and knob (A01..A15); TANZBAER's and SOUNDS'
+names sit under the values instead of on them.
 Q-Link groups (four each, in Q-Link order):
-  PLAY     Swing Feel Mutate Fill-every | Space Key Seed Macro | the four densities |
-           Changes Macro-to Source Scale
+  PLAY     Swing Feel Mutate Fill-every | the four densities | Key Seed Source Scale |
+           Space Changes Macro Macro-to
   STYLE    Genre Style
   PARTS    instruments Drums..Lead | instruments Arp Kick Marble | channels Drums..Lead |
            channels Arp Kick Marble, Band
-  DRUMS    Grids X Y Chaos Ghosts | the four density bars | Drum mode, Drum set, Fill every, Space |
-           Simmons channel, note 1, note 2
+  DRUMS    Grids X Y Chaos Ghosts | the four density bars | Simmons channel, note 1, note 2, Fill every |
+           Drum mode, Drum set, Space
   GRID     On 1-4 | On 5-8 | On 9-12 | On 13-16
-  SETUP    Delay, Part A-C channels | Part D channel, Pads from, Routing, Timing |
-           Blip, Pattern, Parts, Source | Report, CV out
+  SETUP    Part A-D channels | Delay, Routing, Timing, Blip | Pads from, Pattern, Parts |
+           Source, Report, CV out
   TANZBAER the knobs in fours, left to right, top row first
   SOUNDS   the shown instrument's first 16 controls in fours, the same way
 Set up as above, Source = GEN-1, Band = All 7 with all seven tracks.
@@ -94,10 +100,15 @@ Set up as above, Source = GEN-1, Band = All 7 with all seven tracks.
      parts, channels and Drum set. A project from 0.5.3 or earlier stays on Drum set Kit (no Simmons
      notes); new copies start on All.
  S3. PLAY: move each knob and bar, by touch and with its Q-Link. Tap Swing: the Q-Link list shows Swing,
-     Feel, Mutate and Fill every, and the Q-Links turn them; tap Seed: Space, Key, Seed and Macro. Still
-     empty? Tell me which Q-Link mode the MPC is in. Turn a Q-Link slowly on Swing or Key: each small turn
-     moves one step (0.6.2). Tap Source, Scale, Changes, Macro to. Hold HOLD FILL and
-     DROP with a finger: they should act only while held (tell me if they stay on).
+     Feel, Mutate and Fill every (with an outline around them), and the Q-Links turn them; tap Seed: Key,
+     Seed, Source and Scale. Turn a Q-Link slowly on Swing or Key: each small turn moves one step (0.6.2).
+     Still empty? Three checks, in this order, and tell me what each showed:
+       a) which Q-Link mode the MPC is in, and what the Q-Link list shows for GEN-1 (blank, dashes, names);
+       b) a new project, GEN-1 on a new track: the same?
+       c) rename "Plugin Skins" in the plugin's folder to "Plugin Skins off" and load GEN-1 again: the MPC
+          shows its own pages of sliders. Do the Q-Links work there? (Rename it back after.)
+     Tap Source, Scale, Changes, Macro to. HOLD FILL and DROP: hold one with a finger, it acts while held;
+     tap it quickly, it stays on (lit) until you tap it again. A tap on PANIC stops every note.
  S4. STYLE: tap a genre, its styles show; tap a style, it plays. Change the style with a Q-Link: the
      tiles should follow within a moment (the plugin tells the MPC what it changed).
  S5. PARTS: turn parts off and on; tap a Band button: the LEDs follow. Turn the lead's instrument knob
@@ -350,7 +361,8 @@ the whole block); 0.6.6 the instruments from the same list as the app's (nothing
 0.6.7 from the first look at the pages on the Live II: they fill the screen, the Q-Links follow the page in
 groups of four (0.5.9-0.6.6 grouped them in rows, which left the Live II's Q-Links empty) and a tap picks
 a control's group, TANZBAER's knobs and SOUNDS take a touch, SOUNDS' notes aren't cut off, a held pad lights
-its button.
+its button; 0.6.8 a rectangle per Q-Link group on every page (the MPC's outline), each group together on the
+page, HOLD FILL and DROP held or tapped on, a short PANIC tap counts, the pads' names on the page.
 
 Remove
 ------

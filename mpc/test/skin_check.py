@@ -43,6 +43,11 @@ def param_of(e, handle):
 
 for tab in doc["tabs"]:
     kids = tab["componentDefinition"]["componentsData"]
+    qb = tab["qlinkBoundsData"]                 # (0.6.8: a rectangle per Q-Link group, as every working skin has)
+    if not qb or any(not (0 <= int(r.split()[0]) and 0 <= int(r.split()[1]) and
+                          int(r.split()[0]) + int(r.split()[2]) <= 1280 and int(r.split()[1]) + int(r.split()[3]) <= 628)
+                     for r in qb):
+        bad.append("%s: Q-Link outlines %s" % (tab["tabName"], qb))
     touch = []                                  # (0.6.7) what a finger can reach, in paint order
     for e in kids:
         typ, data = e["componentData"]["type"], e["componentData"]["data"]

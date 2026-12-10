@@ -846,6 +846,44 @@ int main(void)
                         CHECK(rep_of(P_PANIC) == 0.0f && par_get(s, P_PANIC) == 0, "Panic pad let go: %g",
                               (double)rep_of(P_PANIC));
 #undef PAD
+                        /* 0.6.8: the page's HOLD FILL / DROP: a tap leaves one on until the next tap (the MPC sends
+                         * 0 for a tap on a lit button), a hold acts while held; PANIC counts a press shorter than a
+                         * block */
+#define BLOCK() (ti.ppqPos = pos, e->processReplacing(e, NULL, out, 128), pos += 128 * ppf)
+                        e->setParameter(e, P_HOLD, 1.0f);
+                        e->setParameter(e, P_HOLD, 0.0f);
+                        BLOCK();
+                        nanosleep(&w, NULL);
+                        CHECK(br_get(F_HOLD_FILL) == 1 && rep_of(P_HOLD) == 1.0f && par_get(s, P_HOLD) == 0,
+                              "a tap on HOLD FILL: engine %d, shown %g", br_get(F_HOLD_FILL), (double)rep_of(P_HOLD));
+                        e->setParameter(e, P_HOLD, 0.0f);
+                        BLOCK();
+                        nanosleep(&w, NULL);
+                        CHECK(br_get(F_HOLD_FILL) == 0 && e->getParameter(e, P_HOLD) == 0.0f,   /* (the host sent the 0) */
+                              "HOLD FILL tapped again: engine %d, shown %g", br_get(F_HOLD_FILL), (double)e->getParameter(e, P_HOLD));
+                        struct timespec hold = { 0, 300000000L };
+                        e->setParameter(e, P_HOLD, 1.0f);
+                        BLOCK();
+                        const int held_on = br_get(F_HOLD_FILL);
+                        nanosleep(&hold, NULL);
+                        e->setParameter(e, P_HOLD, 0.0f);
+                        BLOCK();
+                        CHECK(held_on == 1 && br_get(F_HOLD_FILL) == 0 && !s->mom_latch, "HOLD FILL held: %d, then %d",
+                              held_on, br_get(F_HOLD_FILL));
+                        e->setParameter(e, P_DROP, 1.0f);   /* a tap, then a press-and-tap that only lets it go */
+                        e->setParameter(e, P_DROP, 0.0f);
+                        const int drop_latched = s->mom_latch == 2;
+                        e->setParameter(e, P_DROP, 1.0f);
+                        e->setParameter(e, P_DROP, 0.0f);
+                        BLOCK();
+                        CHECK(drop_latched && !s->mom_latch && par_get(s, P_DROP) == 0, "DROP tapped on, then off: %d %d",
+                              drop_latched, s->mom_latch);
+                        const int pan4 = st_get(s, S_PANIC);
+                        e->setParameter(e, P_PANIC, 1.0f);
+                        e->setParameter(e, P_PANIC, 0.0f);
+                        BLOCK();
+                        CHECK(st_get(s, S_PANIC) == pan4 + 1, "a short PANIC press: %d panics", st_get(s, S_PANIC) - pan4);
+#undef BLOCK
                     }
                 }
             }
