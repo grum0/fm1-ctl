@@ -279,6 +279,21 @@ class Page:
         self.under += 1
         self.prev_ops.append(("names", (path, when)))
 
+    def baked(self, tag, im, when):
+        """0.7.1: a transparent page-sized picture drawn by the caller, cut down to what is drawn on it and shown there
+        with `when`, under every control (as names(): on top it would take the touches). Cut down because the SUGGESTED
+        page holds hundreds of them: whole pages would be about 3 MB each once the MPC has decoded them."""
+        box = im.getchannel("A").getbbox()
+        if not box:
+            return
+        x0, y0, x1, y1 = max(0, box[0] - 2), max(0, box[1] - 2), min(W, box[2] + 2), min(H, box[3] + 2)
+        path = "baked_%s.png" % tag
+        im.crop((x0, y0, x1, y1)).save(os.path.join(self.sk.skin_dir, path), optimize=True)
+        self.kids.insert(self.under, entry("baked " + tag, "Image", O([("version", 2), ("imageType", "Regular"), ("colour", "0"),
+                                                                       ("image", path)]), bounds(x0, y0, x1 - x0, y1 - y0, when=when)))
+        self.under += 1
+        self.prev_ops.append(("baked", (path, x0, y0, when)))
+
     def bar(self, x, y, key, colour="top"):
         x = XC(x, SW)
         i = self.sk.idx(key)
@@ -396,6 +411,11 @@ class Page:
                 if self.sk.when_ok(when):
                     nm = Image.open(os.path.join(self.sk.skin_dir, path))
                     im.paste(nm, (0, 0), nm)
+            elif what == "baked":
+                path, x0, y0, when = a
+                if self.sk.when_ok(when):
+                    nm = Image.open(os.path.join(self.sk.skin_dir, path))
+                    im.paste(nm, (x0, y0), nm)
             elif what == "readout":
                 x, y, w, h, i, size = a
                 t = "OK" if self.sk.params[i]["key"] == "status" else self.sk.text(i)   # (the plugin's text on the MPC)
@@ -529,6 +549,7 @@ class Skin:
 
 def build(params, out, version, params_extra):
     sk = Skin(params, out)
+    sk.styles = params_extra["styles"]   # (0.7.1: the SUGGESTED page's text, from the core)
     pages = []
 
     # PLAY: the app's Play page
@@ -572,6 +593,60 @@ def build(params, out, version, params_extra):
     for g in range(len(genres)):
         key = "style_" + ("hip fnk rnb elc brk hse bas idm wld".split()[g])
         pg.radio(30, 210, 188, 74, key, 5, DRUMS, gap=8, skip=(0,), when=[sk.enabled("genre", g)], small=True)
+    pg.qlinks = ["genre", "style"]
+    pages.append(pg)
+
+    # STYLE's second page (0.7.1, round 54): the style guide's suggested instrument and sound for each part of the
+    # style picked, with its tempo range and JV-1010 parts; one picture per style, shown while Style is on it
+    pg = Page(sk, "SUGGESTED", 1, 1)
+    pg.panel(16, 8, 1002, 612, "SUGGESTED SOUNDS FOR THE STYLE: STARTING POINTS TO TUNE BY EAR")
+    pg.knob(30, 44, "genre")
+    pg.knob(164, 44, "style")
+    pg.note(1004, 25, "pads: A06 style down · A07 style up")
+    rows = [("DRUMS", DRUMS, 0), ("BASS + KICK", PART_COL["bass"], 1), ("CHORDS", PART_COL["chords"], 2),
+            ("LEAD", LEAD, 3), ("ARP + MARBLE", PART_COL["arp"], 4), ("NOTE", TOP, 5)]
+    jv_what = ["chords", "Marble", "arp: try", "lead: try"]
+
+    def wrap(txt, f, width, lines_max):
+        lines = [""]
+        for wd in txt.split():
+            t = (lines[-1] + " " + wd).strip()
+            if f.getlength(t) <= width:
+                lines[-1] = t
+            elif len(lines) < lines_max:
+                lines.append(wd)
+            else:
+                while f.getlength(lines[-1] + "...") > width and len(lines[-1]) > 1:
+                    lines[-1] = lines[-1][:-1]
+                lines[-1] += "..."
+                break
+        return lines
+    big, mid, txt_f, lab_f = font(34), font(21, False), font(22, False), font(19)
+    for k, (name, col, w) in enumerate(rows[:5]):   # (every style has these five: their names are on the page itself)
+        pg.d.text((X(30), 196 + k * 68 + 2), name, font=lab_f, fill=col)
+
+    def line(tag, xy, lines, f, col, when, step=24, label=None):
+        """One picture per line of text, cut down to the text (see baked())."""
+        for n, ln in enumerate(lines):
+            im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+            d = ImageDraw.Draw(im)
+            d.text((xy[0], xy[1] + n * step), ln, font=f, fill=col)
+            if label and n == 0:
+                d.text((X(30), xy[1] + 2), label[0], font=lab_f, fill=label[1])
+            pg.baked("%s_%d" % (tag, n), im, when)
+    for st, info in enumerate(sk.styles):
+        when, tag = [sk.enabled("style", st)], "s%02d" % st
+        line(tag + "name", (X(312), 58), [info["name"]], big, TOP, when)
+        lo, hi = info["bpm"]
+        line(tag + "bpm", (X(312), 104), ["%d-%d BPM" % (lo, hi)], mid, LABEL, when)
+        jv = ["%s %d %s" % (jv_what[k], n, nm) for k, (n, nm) in enumerate(info["jv"]) if n > 0]
+        if jv:
+            line(tag + "jv", (X(312), 134), wrap("JV-1010 GEN-1 Keys: " + " · ".join(jv), mid, X(1004) - X(312), 2), mid, LABEL, when)
+        for k, (name, col, w) in enumerate(rows):
+            t = info["sounds"][w]
+            if t:
+                line(tag + "r%d" % k, (X(196), 196 + k * 68), wrap(t, txt_f, X(1004) - X(196), 2), txt_f, (0xE6, 0xE8, 0xEA), when,
+                     step=26, label=(name, col) if k == 5 else None)
     pg.qlinks = ["genre", "style"]
     pages.append(pg)
 
@@ -799,6 +874,10 @@ def build(params, out, version, params_extra):
     sk.over = {sk.idx("grid_lane"): 1, sk.idx("on_5"): 1, sk.idx("on_13"): 1, sk.idx("on_16"): 1, sk.idx("out_12"): 1}
     grid_pg.preview().save(os.path.join(out, "preview", "grid_snare.png"))
     sk.over = {}
+    # (0.7.1) the SUGGESTED page for a style with a note: Dubstep
+    sug_pg = next(p for p in pages if p.name == "SUGGESTED")
+    sk.over = {sk.idx("style"): next(n for n, st in enumerate(sk.styles) if st["name"] == "Dubstep")}
+    sug_pg.preview().save(os.path.join(out, "preview", "suggested_dubstep.png"))
     return pages
 
 

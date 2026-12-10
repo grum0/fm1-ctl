@@ -87,6 +87,28 @@ int main(void)
         }
         printf("]}%s\n", i + 1 < NINST ? "," : "");
     }
+    /* (0.7.1: each style's name, tempo range, JV-1010 parts and the style guide's suggested sounds, for the SUGGESTED
+     * page: the core's own tables, so the page says what the app says) */
+    printf("  ],\n  \"styles\": [\n");
+    for (int st = 0; st < GEN_NSTYLES; st++) {
+        int lo, hi, jv[4];
+        gen_style_bpm(st, &lo, &hi);
+        eng_jv_hint(st, jv);
+        printf("    {\"name\": ");
+        json_str(gen_style_name(st));
+        printf(", \"bpm\": [%d, %d], \"jv\": [", lo, hi);
+        for (int k = 0; k < 4; k++) {
+            printf("%s[%d, ", k ? ", " : "", jv[k]);
+            json_str(eng_jv_part(jv[k]));
+            printf("]");
+        }
+        printf("], \"sounds\": [");
+        for (int w = 0; w < SH_COUNT; w++) {
+            printf("%s", w ? ", " : "");
+            json_str(eng_sound_hint(st, w));
+        }
+        printf("]}%s\n", st + 1 < GEN_NSTYLES ? "," : "");
+    }
     printf("  ]\n}\n");
     e->dispatcher(e, effClose, 0, 0, NULL, 0.0f);
     return 0;

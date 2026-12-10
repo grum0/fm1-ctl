@@ -154,6 +154,13 @@ S12. (0.7.0, with app 0.7.8) Three of your requests:
        Bap, Lo-Fi ...) keep their own density.
      SETUP -> GEAR, the JV-1010 row: a velocity offset for each part, used only while that part plays a
        JV-1010 (by default the chords and Marble). Turn the chords' up or down while they play.
+S13. (0.7.1) STYLE, pressed again: SUGGESTED, the style guide's sounds for the style picked: an instrument and a
+     sound for the drums, bass and melodic kick, chords, lead, arp and Marble (Monologue #n and Volca FM #n are
+     the GEN-1 Styles banks' programs), the tempo range, the JV-1010 parts, and a note where a part goes to two
+     synths or a sound is played by hand (Dubstep, Drum and bass, Jungle). Nothing is sent.
+     a. Turn Style (Q-Link, the knob, or A06 / A07): the text follows at once.
+     b. Is the page slow to open, or the plugin slower to load than 0.7.0? The page has 715 small pictures
+        (one per line of text per style); if so, say so and they become fewer.
 Send photos of anything that looks wrong; the pages were drawn without an MPC to look at.
 
 Part T: the test pattern (Source = Test)
@@ -390,7 +397,8 @@ its button; 0.6.8 a rectangle per Q-Link group on every page (the MPC's outline)
 page, HOLD FILL and DROP held or tapped on, a short PANIC tap counts, the pads' names on the page;
 0.6.9 the app's other settings on four new pages (SONG, PART SET, EXTRAS, GEAR), and a grid set while Source =
 Test is saved (0.6.2-0.6.8 lost it; such a project's shown lane comes back from its step buttons); 0.7.0 Fill
-type (Bar end, Now, Roll), busier drums above density 64, a JV-1010 velocity offset per part.
+type (Bar end, Now, Roll), busier drums above density 64, a JV-1010 velocity offset per part; 0.7.1 the SUGGESTED
+page (STYLE pressed again): the style guide's sounds for every part of the style picked.
 
 Remove
 ------
