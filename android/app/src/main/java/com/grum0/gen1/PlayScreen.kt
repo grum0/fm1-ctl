@@ -141,6 +141,8 @@ fun PlayScreen(s: Store) {
 
 private val QUANT = listOf("Now", "Next bar", "Next 4 bars")
 private val MACRO_TGT = listOf("Velocity", "Gate", "Filter")
+/** 0.7.8: what Hold fill plays (GEN_FT_*; Grumo: a fill at once, or a drum machine's roll) */
+private val FILL_TYPES = listOf("At the bar's end", "Now", "Roll")
 
 /** 0.6.0: performance controls. Mute, solo and lock per part; Hold fill and Drop while held; when style, key and
  *  seed changes happen; a new seed; the macro knob (springs back to 0 when let go). All in the core: these only set
@@ -154,6 +156,9 @@ private fun Perform(s: Store) {
         MomentaryLedButton("Drop", Modifier.weight(1f), accent = DevDrums) { s.setHeld(F.DROP, it) }
         SmallButton("New seed", Modifier.weight(1f)) { s.newSeed() }
     }
+    Text("Hold fill plays: the style's fill at the bar's end, from the next beat (Now), or a snare roll that grows (Roll)",
+        style = MaterialTheme.typography.bodySmall)
+    ChipGrid(FILL_TYPES, { it == s.vals[F.FILL_TYPE] }, 3) { s.set(F.FILL_TYPE, it) }
     Text("Mute · Solo · Lock (a locked part keeps its pattern through Mutate and new seeds)", style = MaterialTheme.typography.bodySmall)
     for (p in 0 until F.NPARTS) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {

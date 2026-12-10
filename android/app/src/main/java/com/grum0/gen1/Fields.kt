@@ -90,7 +90,9 @@ object F {
     const val PLOCK_EP0 = 228
     const val MACRO_LATCH = 235
     const val COND0 = 236
-    const val COUNT = 296
+    const val FILL_TYPE = 296
+    const val JV_VEL0 = 297
+    const val COUNT = 304
     const val COND_PRE = 1
     const val COND_NPRE = 2
     const val COND_AB = 3
@@ -469,5 +471,13 @@ object F {
         "COND0+57",
         "COND0+58",
         "COND0+59",
+        "FILL_TYPE",
+        "JV_VEL0",
+        "JV_VEL0+1",
+        "JV_VEL0+2",
+        "JV_VEL0+3",
+        "JV_VEL0+4",
+        "JV_VEL0+5",
+        "JV_VEL0+6",
     )
 }

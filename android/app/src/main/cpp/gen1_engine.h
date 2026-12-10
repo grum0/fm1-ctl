@@ -80,6 +80,9 @@ enum {
     F_MACRO_LATCH,                       /* 0.6.3: the macro knob stays where let go (off: back to 0 at the next bar) */
     F_COND0,                             /*        conditions on locked steps: per drum lane 4 settings of 4 steps, */
     F_COND_LAST = F_COND0 + GEN_NLANES * 4 - 1,   /* 6 bits each (GEN_COND_*: 0 none, PRE, !PRE, A:B), 0..16777215 */
+    F_FILL_TYPE,                         /* 0.7.8: what Hold fill plays (GEN_FT_*: bar end, now, roll; 0) */
+    F_JV_VEL0,                           /*        a velocity offset per part while it plays the JV-1010 (-64..63, 0) */
+    F_JV_VEL_LAST = F_JV_VEL0 + GEN_NPARTS - 1,
     F_COUNT
 };
 enum { PF_ON, PF_CHAN, PF_DEV, PF_VAR, PF_DENS, PF_FLAIR, PF_MODE, PF_OCT };

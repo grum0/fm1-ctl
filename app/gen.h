@@ -136,7 +136,17 @@ typedef struct {
     int8_t macro;                        /* -64..63; 0: nothing */
     /* 0.6.3: conditions on locked-on steps, per lane 4 x 4 steps of 6 bits (step s: cond[l][s / 4] >> (s % 4 * 6)) */
     uint32_t cond[GEN_NLANES][4];
+    /* 0.7.8 (Grumo, 2026-12-10): what Hold fill plays (GEN_FT_*), and where the hold began (the engine sets these
+     * when it is pressed: the song bar, and the next sixteenth in it); a velocity offset per part, only while the
+     * part plays the JV-1010 (-64..63, 0) */
+    uint8_t fill_type;
+    uint8_t hold_step;
+    uint32_t hold_bar;
+    int8_t jv_vel[GEN_NPARTS];
 } gen_cfg_t;
+/* Hold fill: the style's fill at the bar's end (as before 0.7.8); the style's fill from the next beat, the whole bar
+ * while held; a snare roll from the next sixteenth that grows faster and louder while held (the pattern stops) */
+enum { GEN_FT_BAR_END, GEN_FT_NOW, GEN_FT_ROLL };
 /* a step's condition: 0 none, PRE (plays if the lane's conditional step before it played), !PRE (if it didn't), or
  * A:B (plays on the A-th of every B bars, counted from the song start; B 2..8): GEN_COND_AB + the pairs in order
  * 1:2 2:2 1:3 2:3 3:3 ... 8:8 */

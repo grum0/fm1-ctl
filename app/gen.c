@@ -852,6 +852,8 @@ static void gput_ev(int p, int pos, int kind, int a, int b, int dur, int ch)
     e->dur = (uint16_t)gclamp(dur, 1, 4 * (int)GEN_BAR);
     e->kind = (uint8_t)kind;
     e->a = (uint8_t)(a & 127);
+    if (kind == EV_NOTE && g.c->jv_vel[p] && g.c->part[p].dev == DV_JV1010)
+        b = gclamp(b + g.c->jv_vel[p], 1, 127);          /* (0.7.8: the part's velocity offset on the JV-1010) */
     e->b = (uint8_t)(b & 127);
     e->ch = (uint8_t)(ch & 15);
 }
@@ -1249,6 +1251,52 @@ static int snare_src_(int step, int dens)
     return style_hit(L_SNARE, step, grp_dens(L_SNARE, dens));
 }
 
+/* 0.7.8: Density above 64 in Style mode (Grumo, 2026-12-10: below 64 it thins the style, above it barely changed):
+ * hits the style doesn't write, more toward 127: sixteenth hats in its gaps, ghost snares off the beat away from its
+ * snare, kick pickups just before its kicks. A pure function of seed and bar; 64 and below: nothing. */
+static void drums_busier(int to, int x)
+{
+    const style_t *st = sty();
+    const uint16_t kick = wb->lanes[L_KICK], snare = wb->lanes[L_SNARE] | wb->lanes[L_CLAP], hats = wb->lanes[L_CHH];
+    rng_t r;
+    int s;
+    r.s = gh(pseed(GP_DRUMS, 0xB05u), bb);
+    for (s = 0; s < to; s++) {
+        const uint32_t h = gh(pseed(GP_DRUMS, 0xB06u), bb * 16u + (uint32_t)s);
+        const int near = (snare >> s & 1u) || (s > 0 && (snare >> (s - 1) & 1u)) || (s < 15 && (snare >> (s + 1) & 1u));
+        if (st->lane[L_CHH] && hat_keep(s) && !(hats >> s & 1u) && (int)(h % 64u) < x)
+            drum_hit(L_CHH, dpos(L_CHH, s, lane_late(L_CHH), 0, &r), (s & 1) ? 46 : 64);
+        if ((s & 1) && !near && !(kick >> s & 1u) && (int)(h / 64u % 128u) < x)
+            drum_hit(L_SNARE, dpos(L_SNARE, s, lane_late(L_SNARE), 0, &r), 26 + (int)(h / 8192u % 14u));
+        if ((s & 1) && s < 15 && (kick >> (s + 1) & 1u) && !(kick >> s & 1u) && !(snare >> s & 1u) &&
+            (int)(h / 1048576u % 128u) < x)
+            drum_hit(L_KICK, dpos(L_KICK, s, lane_late(L_KICK), 0, &r), 72 + (int)(h / 134217728u % 16u));
+    }
+}
+/* 0.7.8: Hold fill's Now and Roll take over from step `from`: the drums' notes from there go */
+static void drums_cut(int from)
+{
+    gev_t *e = &wb->ev[GEV_OFF[GP_DRUMS]];
+    const int cut = from * (int)GEN_STEP, n = wb->n[GP_DRUMS];
+    int i, k = 0, l;
+    for (i = 0; i < n; i++)
+        if (e[i].kind != EV_NOTE || (int)e[i].pos < cut)
+            e[k++] = e[i];
+    wb->n[GP_DRUMS] = (uint16_t)k;
+    for (l = 0; l < GEN_NLANES; l++)
+        wb->lanes[l] &= (uint16_t)((1u << from) - 1u);
+}
+/* 0.7.8: Fill type Roll (Grumo: a drum machine's roll, at once): the snare from step `from`, k0 sixteenths of it
+ * played before this bar: one hit a sixteenth, then two, three and four, louder as it goes (56 .. 120) */
+static void drums_roll(int from, int k0)
+{
+    int s, i;
+    for (s = from; s < 16; s++) {
+        const int k = k0 + s - from, n = k < 8 ? 1 : k < 16 ? 2 : k < 24 ? 3 : 4, v = 56 + (k < 32 ? k : 32) * 2;
+        for (i = 0; i < n; i++)
+            drum_put(L_SNARE, s * (int)GEN_STEP + i * (int)GEN_STEP / n, i ? v - 6 : v);
+    }
+}
 static void drums_fill(int f, int from, rng_t *r)
 {
     int s, i, fl = g.c->part[GP_DRUMS].flair;
@@ -1357,11 +1405,20 @@ static void build_drums(void)
     int sp = g.c->space >= 75 ? 8 : g.c->space >= 35 ? 4 : 0;
     int gap = sp && (pl == 1 || pb == pl - 1) ? 16 - sp : 16;    /* Space: hats and percussion stop here */
     int rat = g.c->ratchet ? g.c->ratchet * 70 / 127 : st->rat * pt->flair / 127;
+    const int ht = g.c->hold_fill ? g.c->fill_type : GEN_FT_BAR_END;   /* (0.7.8: Hold fill's type) */
+    int hfrom = 16;                                      /* (where Now or Roll takes over in this bar) */
     uint16_t hats = 0;                                   /* the closed hat's steps so far */
     rng_t r, fr;
     r.s = gh(pseed(GP_DRUMS, 1), (uint32_t)pb + epoch() * 64u);
     fr.s = gh(pseed(GP_DRUMS, 2), (uint32_t)pb + epoch() * 64u);
-    if (ftype != FILL_NONE && fill_bar(bb))
+    if (ht != GEN_FT_BAR_END) {
+        hfrom = bb > g.c->hold_bar ? 0 : bb == g.c->hold_bar ? g.c->hold_step : 16;
+        if (ht == GEN_FT_NOW)
+            hfrom = (hfrom + 3) / 4 * 4;                 /* (Now: from the next beat) */
+        if (hfrom > 16)
+            hfrom = 16;
+    }
+    if (ftype != FILL_NONE && fill_bar(bb) && ht == GEN_FT_BAR_END)
         from = chance(&fr, 25 + pt->flair / 4) ? 8 : 12;
     if (cs >= 0) {
         /* Cut-A-Dor's two bars: this one's half, each hit in its pocket (Feel: 8 its Human as shipped), swing as
@@ -1488,6 +1545,8 @@ static void build_drums(void)
         for (s = 0; s < (from < gap ? from : gap); s++)
             if (hat_keep(s) && !(hats >> s & 1u))
                 drum_hit(L_CHH, dpos(L_CHH, s, st->lh, 0, &r), (s & 3) == 0 ? 100 : (s & 1) == 0 ? 84 : 62);
+    if (cs < 0 && pt->mode == DM_STYLE && pt->dens > 64)
+        drums_busier(from < gap ? from : gap, pt->dens - 64);
     if (g.c->ghosts)                                     /* 0.5.3: Ghosts, in every mode */
         drum_ghosts(from < gap ? from : gap);
     if (from < 16)
@@ -1496,8 +1555,15 @@ static void build_drums(void)
         for (s = 0; s < 4; s++)                              /* a snare rush into the next bar, in 32nds */
             drum_put(L_SNARE, 14 * (int)GEN_STEP + s * 12, 52 + s * 16);
     if (bb && fill_bar(bb - 1u) && g.c->fill_every != 2 && ftype != FILL_NONE && ftype != FILL_DROP && ftype != FILL_CAD &&
-        pt->dens >= 40)
+        pt->dens >= 40 && hfrom > 0)
         drum_hit(L_CYM, 0, 100);                             /* a crash after the fill */
+    if (hfrom < 16) {                                    /* 0.7.8: Hold fill Now or Roll, over the pattern from there */
+        drums_cut(hfrom);
+        if (ht == GEN_FT_NOW)
+            drums_fill(ftype == FILL_NONE || ftype == FILL_DROP ? FILL_SNARE : ftype, hfrom, &fr);
+        else
+            drums_roll(hfrom, bb == g.c->hold_bar ? 0 : (int)(bb - g.c->hold_bar) * 16 - g.c->hold_step);
+    }
 }
 
 /* --------------------------------------------------------------- chords --- */
@@ -3284,7 +3350,8 @@ int gen_valid(const gen_cfg_t *c)
         c->bell > 1u || c->bell_cc > 127u || c->pocket > 1u || c->locks > 1u ||
         c->g_euclid > 1u || c->g_swing > 25u || c->g_res > 2u || c->g_ohat > 1u || c->ghosts > 127u ||
         c->m_memory > 1u || c->m_len < 1u || c->m_len > 16u || c->m_rhythm > 2u || c->room > 2u ||
-        c->st_level >= ST_NLV || c->st_hold > 5u || c->chops > 1u || c->chop_chan > 15u || c->chop_len > 4u || c->chop_mix > 127u)
+        c->st_level >= ST_NLV || c->st_hold > 5u || c->chops > 1u || c->chop_chan > 15u || c->chop_len > 4u || c->chop_mix > 127u ||
+        c->fill_type > 2u || c->hold_step > 16u)
         return 0;
     for (i = 0; i < GEN_NLANES; i++)
         if (c->lane_note[i] > 127u)
@@ -3292,7 +3359,7 @@ int gen_valid(const gen_cfg_t *c)
     for (i = 0; i < GEN_NPARTS; i++) {
         const gen_part_t *p = &c->part[i];
         if (p->on > 1u || p->chan > 15u || p->dev >= GEN_NDEV || p->dens > 127u || p->flair > 127u ||
-            p->mode >= NMODES[i] || p->oct < -2 || p->oct > 2)
+            p->mode >= NMODES[i] || p->oct < -2 || p->oct > 2 || c->jv_vel[i] < -64)
             return 0;
     }
     return 1;

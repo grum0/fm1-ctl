@@ -157,6 +157,12 @@ fun RigScreen(s: Store) {
                     "channel: the app keeps sending on its own channels.",
                 style = MaterialTheme.typography.bodySmall,
             )
+            // 0.7.8: a velocity offset for each part while it plays the JV-1010 (Grumo, 2026-12-10)
+            val onJv = (0 until F.NPARTS).filter { INSTRUMENTS[s.target[it]].dev == F.DV_JV1010 }
+            if (onJv.isNotEmpty()) {
+                Text("Velocity offset on the JV-1010", style = MaterialTheme.typography.bodyMedium)
+                for (p in onJv) SliderRow(s, s.partNames[p], F.JV_VEL0 + p, { if (it > 0) "+$it" else "$it" })
+            }
             SwitchRow("Tanzbär sound follows the style and key", s.tanzStyle) {
                 s.tanzStyle = it
                 s.touch()

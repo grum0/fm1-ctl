@@ -296,4 +296,12 @@ static const char *const FIELD_NAMES[F_COUNT] = {
     "COND0+57",
     "COND0+58",
     "COND0+59",
+    "FILL_TYPE",
+    "JV_VEL0",
+    "JV_VEL0+1",
+    "JV_VEL0+2",
+    "JV_VEL0+3",
+    "JV_VEL0+4",
+    "JV_VEL0+5",
+    "JV_VEL0+6",
 };

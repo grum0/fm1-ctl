@@ -155,9 +155,12 @@ void eng_range(int id, int *lo, int *hi)
         case F_MACRO_TGT: case F_QUANT: h = 2; break;
         case F_MACRO_LATCH: h = 1; break;
         case F_MACRO: l = -64, h = 63; break;
+        case F_FILL_TYPE: h = 2; break;
         default:
             if (id >= F_LOCK_ON0 && id < F_LOCK_LAST + 1)
                 h = 65535;
+            else if (id >= F_JV_VEL0 && id < F_JV_VEL_LAST + 1)
+                l = -64, h = 63;
             else if (id >= F_PLOCK_SEED0 && id < F_PLOCK_LAST + 1)
                 h = 65535;
             else if (id >= F_COND0 && id < F_COND_LAST + 1)
@@ -273,7 +276,10 @@ int eng_get(int id)
         case F_MACRO: return E.g.macro;
         case F_MACRO_LATCH: return E.c.macro_latch;
         case F_QUANT: return E.c.quant;
+        case F_FILL_TYPE: return E.g.fill_type;
         default:
+            if (id >= F_JV_VEL0 && id < F_JV_VEL_LAST + 1)
+                return E.g.jv_vel[id - F_JV_VEL0];
             if (id >= F_COND0 && id < F_COND_LAST + 1)
                 return (int)E.g.cond[(id - F_COND0) / 4][(id - F_COND0) % 4];
             if (id >= F_PLOCK_SEED0 && id < F_PLOCK_EP0)
@@ -1397,7 +1403,14 @@ static void set_one(int id, int v, int64_t now)
         case F_LANE_SOLO: E.g.lane_solo = (uint16_t)v; break;
         case F_PART_MUTE: E.g.part_mute = (uint8_t)v; break;
         case F_PART_SOLO: E.g.part_solo = (uint8_t)v; break;
-        case F_HOLD_FILL: E.g.hold_fill = (uint8_t)v; break;
+        case F_HOLD_FILL:
+            if (v && !E.g.hold_fill) {           /* 0.7.8: where it began, for Fill type Now and Roll */
+                E.g.hold_bar = E.running ? gen_song_bar() : 0u;
+                E.g.hold_step = (uint8_t)(E.running ? gen_step() + 1 : 0);
+            }
+            E.g.hold_fill = (uint8_t)v;
+            break;
+        case F_FILL_TYPE: E.g.fill_type = (uint8_t)v; break;
         case F_DROP: E.g.drop = (uint8_t)v; break;
         case F_PLOCK: {                                  /* a part locked now keeps today's seed and epoch */
             int p;
@@ -1418,7 +1431,9 @@ static void set_one(int id, int v, int64_t now)
             break;
         case F_QUANT: E.c.quant = (uint8_t)v; break;
         default:
-            if (id >= F_COND0 && id < F_COND_LAST + 1)
+            if (id >= F_JV_VEL0 && id < F_JV_VEL_LAST + 1)
+                E.g.jv_vel[id - F_JV_VEL0] = (int8_t)v;
+            else if (id >= F_COND0 && id < F_COND_LAST + 1)
                 E.g.cond[(id - F_COND0) / 4][(id - F_COND0) % 4] = (uint32_t)v & 0xFFFFFFu;
             else if (id >= F_PLOCK_SEED0 && id < F_PLOCK_EP0)
                 E.g.plock_seed[id - F_PLOCK_SEED0] = (uint16_t)v;

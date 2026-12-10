@@ -3303,6 +3303,126 @@ static void test_inst_077(void)
     printf("0.7.7: the instrument list ok\n");
 }
 
+/* 0.7.8: note-ons of status st (0: any) and note (-1: any) in bar `bar`, sixteenths s0..s1 */
+static int pf_count_steps(int st, int note, int bar, int s0, int s1)
+{
+    int i, c = 0;
+    for (i = 0; i < nlog; i++) {
+        int64_t pos = (log_[i].t - pf_t0) / pf_per;
+        int step = (int)(pos % 384) / 24;
+        if (log_[i].n != 3 || (log_[i].m[0] & 0xF0) != 0x90 || !log_[i].m[2] || pos / 384 != bar || step < s0 || step > s1)
+            continue;
+        if ((st && log_[i].m[0] != st) || (note >= 0 && log_[i].m[1] != note))
+            continue;
+        c++;
+    }
+    return c;
+}
+static void test_fill_078(void)
+{
+    static uint8_t a[4000], b[4000];
+    const int DR = 0x91, CH = 0x92;
+    int snare, na, nb, i, first = 0, last = 0, ok = 1;
+    /* Roll: held from bar 1's ninth sixteenth: from the tenth only the snare, one a sixteenth, then two, three; bar 2
+     * whole (k 7..22: 1 + 16 + 21 = 38 hits), louder as it goes; let go at bar 3: the groove as without it */
+    pf_begin(GS_DILLA);
+    eng_set(F_FILL_TYPE, GEN_FT_ROLL, vnow);
+    pf_run(4 * 384);
+    nb = pf_notes(DR, 3, b, 4000);
+    snare = eng_get(F_LANE0 + L_SNARE);
+    pf_begin(GS_DILLA);
+    eng_set(F_FILL_TYPE, GEN_FT_ROLL, vnow);
+    pf_run(384 + 8 * 24 + 4);
+    eng_set(F_HOLD_FILL, 1, vnow);
+    pf_run(3 * 384 - (384 + 8 * 24 + 4));
+    eng_set(F_HOLD_FILL, 0, vnow);
+    pf_run(384);
+    na = pf_notes(DR, 3, a, 4000);
+    CHECK(pf_count_steps(DR, -1, 1, 10, 15) == pf_count_steps(DR, snare, 1, 10, 15) && pf_count_steps(DR, snare, 1, 10, 15) == 6,
+          "Roll in bar 1: %d of %d notes snares", pf_count_steps(DR, snare, 1, 10, 15), pf_count_steps(DR, -1, 1, 10, 15));
+    CHECK(pf_count(DR, -1, 2) == 38 && pf_count(DR, snare, 2) == 38, "Roll in bar 2: %d hits (%d snares)", pf_count(DR, -1, 2),
+          pf_count(DR, snare, 2));
+    for (i = 0; i < nlog; i++)
+        if (log_[i].n == 3 && log_[i].m[0] == DR && log_[i].m[2] && (log_[i].t - pf_t0) / pf_per / 384 == 2) {
+            if (!first)
+                first = log_[i].m[2];
+            last = log_[i].m[2];
+        }
+    CHECK(first && last > first + 20, "Roll grows louder: %d to %d", first, last);
+    CHECK(na == nb && !memcmp(a, b, (size_t)na), "let go: bar 3 as without the hold (%d, %d)", na, nb);
+    /* Now: held in bar 1's sixth sixteenth: the bar as before up to the next beat, the style's fill from the ninth;
+     * bar 2 a fill bar from its start */
+    pf_begin(GS_DILLA);
+    eng_set(F_FILL_TYPE, GEN_FT_NOW, vnow);
+    pf_run(3 * 384);
+    nb = pf_count_steps(DR, -1, 1, 0, 6);
+    na = pf_count_steps(DR, -1, 2, 0, 15);
+    pf_notes(DR, 2, b, 4000);
+    pf_begin(GS_DILLA);
+    eng_set(F_FILL_TYPE, GEN_FT_NOW, vnow);
+    pf_run(384 + 5 * 24 + 4);
+    eng_set(F_HOLD_FILL, 1, vnow);
+    pf_run(3 * 384 - (384 + 5 * 24 + 4));
+    pf_notes(DR, 2, a, 4000);
+    CHECK(pf_count_steps(DR, -1, 1, 0, 6) == nb && pf_count_steps(DR, -1, 2, 0, 15) > 0 &&
+              (pf_count_steps(DR, -1, 2, 0, 15) != na || memcmp(a, b, (size_t)(2 * na))),
+          "Now: bar 1 up to the beat %d (%d), bar 2 a fill", pf_count_steps(DR, -1, 1, 0, 6), nb);
+    CHECK(pf_count_steps(DR, snare, 2, 0, 7) > 0, "Now: the fill from bar 2's start (%d snares in its first half)",
+          pf_count_steps(DR, snare, 2, 0, 7));
+    /* Bar end (the default) as before 0.7.8: the goldens cover the rest */
+    eng_set(F_HOLD_FILL, 0, vnow);
+    printf("0.7.8: Fill type ok\n");
+
+    /* Density above 64 in Style mode: more drum hits, the same each time; 64 as before (the goldens) */
+    {
+        static const int st[] = { GS_DILLA, GS_NEP_CLUB, GS_GFUNK, GS_PFUNK };   /* (not Cut-A-Dor's: Density is its own there) */
+        for (i = 0; i < 4; i++) {
+            int n64, n127, again;
+            pf_begin(st[i]);
+            pf_run(2 * 384);
+            n64 = pf_count(DR, -1, 0) + pf_count(DR, -1, 1);
+            pf_begin(st[i]);
+            eng_set(F_PART(GP_DRUMS, PF_DENS), 127, vnow);
+            pf_run(2 * 384);
+            n127 = pf_count(DR, -1, 0) + pf_count(DR, -1, 1);
+            nb = pf_notes(DR, 1, b, 4000);
+            pf_begin(st[i]);
+            eng_set(F_PART(GP_DRUMS, PF_DENS), 127, vnow);
+            pf_run(2 * 384);
+            again = pf_notes(DR, 1, a, 4000);
+            CHECK(n127 > n64 + 8 && again == nb && !memcmp(a, b, (size_t)nb), "Density 127, style %d: %d hits (64: %d)", st[i],
+                  n127, n64);
+        }
+    }
+    printf("0.7.8: Density above 64 ok\n");
+
+    /* the JV-1010 velocity offset: the chords on the JV 20 louder (at most 127); on another device, nothing */
+    pf_begin(GS_DILLA);
+    pf_run(2 * 384);
+    nb = pf_notes(CH, 1, b, 4000);
+    pf_begin(GS_DILLA);
+    eng_set(F_JV_VEL0 + GP_CHORD, 20, vnow);
+    pf_run(2 * 384);
+    na = pf_notes(CH, 1, a, 4000);
+    for (i = 0; i + 1 < na && na == nb; i += 2)
+        ok &= a[i] == b[i] && a[i + 1] == (b[i + 1] + 20 > 127 ? 127 : b[i + 1] + 20);
+    CHECK(na == nb && na > 0 && ok, "JV velocity +20 on the chords (%d notes)", na / 2);
+    pf_begin(GS_DILLA);
+    eng_set(F_PART(GP_CHORD, PF_DEV), DV_MONOLOGUE, vnow);
+    pf_run(2 * 384);
+    nb = pf_notes(CH, 1, b, 4000);
+    pf_begin(GS_DILLA);
+    eng_set(F_PART(GP_CHORD, PF_DEV), DV_MONOLOGUE, vnow);
+    eng_set(F_JV_VEL0 + GP_CHORD, 20, vnow);
+    pf_run(2 * 384);
+    na = pf_notes(CH, 1, a, 4000);
+    CHECK(na == nb && !memcmp(a, b, (size_t)na), "JV velocity: off the JV, nothing");
+    CHECK(eng_get(F_JV_VEL0 + GP_CHORD) == 20 && eng_get(F_FILL_TYPE) == 0, "settings read back");
+    eng_set(F_JV_VEL0 + GP_CHORD, -100, vnow);
+    CHECK(eng_get(F_JV_VEL0 + GP_CHORD) == -64, "JV velocity clamped: %d", eng_get(F_JV_VEL0 + GP_CHORD));
+    printf("0.7.8: JV-1010 velocity offsets ok\n");
+}
+
 int main(void)
 {
     test_ranges();
@@ -3346,6 +3466,7 @@ int main(void)
     test_review_062();
     test_cond_063();
     test_inst_077();
+    test_fill_078();
     test_panic();
     printf(fails ? "FAILED (%d)\n" : "ok\n", fails);
     free(log_);

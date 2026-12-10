@@ -296,6 +296,18 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.7.8** (Grumo's choices of 2026-12-10, with MPC plugin 0.7.0):
+
+- **Hold fill plays** (Play, under Hold fill): *At the bar's end* (as before), *Now* (the style's fill from the next
+  beat, the whole bar while held) or *Roll* (a snare roll from the next sixteenth, one hit a sixteenth, then two,
+  three and four, louder as it goes; the pattern stops while held). Let go: the groove at once. A new setting at the
+  end (`F_FILL_TYPE`); where the hold began is kept in the core with it.
+- **Drum density above 64** (Style mode) adds hits the style doesn't write: sixteenth hats in its gaps, ghost snares
+  off the beat, kick pickups before its kicks, more toward 127. 64 and below as before, so the goldens stand.
+  Cut-A-Dor's styles keep their own density.
+- **A velocity offset per part on the JV-1010** (Rig, under the JV-1010's suggestions: a slider for each part that
+  plays either JV-1010 instrument), -64..+63, only while the part plays the JV-1010 (`F_JV_VEL0`..).
+
 **0.5.3** (full Grids controls, density per lane group, Ghosts):
 
 - **Density per lane group** (Drums): kick, snare / clap / rim, and percussion and hats, each on top of Density, in
