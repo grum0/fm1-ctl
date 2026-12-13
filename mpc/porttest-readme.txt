@@ -94,11 +94,14 @@ steps through a page's groups):
 
 Still to test, most important first. Each step stands on its own: tell me pass or fail for each, and what
 you saw where it failed. (The old step numbers are in brackets, for older messages.)
- S1. Q-Links (was S3). PLAY: tap Swing. The Q-Link list should show Swing, Feel, Mutate and Fill every,
+ S1. Q-Links (was S3). First set the Q-Link mode to Screen (hold the Q-Link button, pick Screen): the page's
+     Q-Link groups only apply in Screen mode. (In Track mode the knobs get a fixed 16 from the skin instead:
+     Style, Key, Scale, Seed, Swing, Feel, Mutate, Macro, the four densities, Fill every, Space, Band, Changes.)
+     PLAY: tap Swing. The Q-Link list should show Swing, Feel, Mutate and Fill every,
      with an outline around them on the page, and the Q-Links should turn them. Tap Seed: Key, Seed, Source
      and Scale. Turn a Q-Link slowly on Key: each small turn moves one step. Try one more page (DRUMS).
      Still empty? Three checks, in this order, and tell me what each showed:
-       a) which Q-Link mode the MPC is in, and what the Q-Link list shows for GEN-1 (blank, dashes, names);
+       a) in Screen mode, what the Q-Link list shows for GEN-1 (blank, dashes, names);
        b) a new project, GEN-1 on a new track: the same?
        c) rename "Plugin Skins" in the plugin's folder to "Plugin Skins off" and load GEN-1 again: the MPC
           shows its own pages of sliders. Do the Q-Links work there? (Rename it back after.)
