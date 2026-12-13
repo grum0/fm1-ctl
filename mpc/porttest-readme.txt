@@ -52,9 +52,10 @@ Set up (new empty project, saved as "gen1 port test")
 
 Part S: on the touchscreen pages (test this next)
 -------------------------------------------------
-Already confirmed on your Live II (2026-12-10), no need to test again: the pages load and fill the screen
-(0.6.6, 0.6.7), and every control takes a touch, TANZBAER's knobs included (0.6.7).
-Set up as above, but Source = GEN-1 (not Test), Band = All 7, all seven tracks.
+Already confirmed on your Live II (2026-12-10 to 13), no need to test again: S1, S2, the pages load and fill
+the screen (0.6.6, 0.6.7), and every control takes a touch, TANZBAER's knobs included (0.6.7).
+Set up as above, but Source = GEN-1 (not Test), Band = All 7, all seven tracks, Q-Link mode Screen, and GEN-1
+on a track made with 0.7.x (see S1).
 
 The pages: a function key, and the same key pressed again for its next page.
   PLAY      Source, Scale, Key, Seed; Swing, Feel, Mutate, Fill every, Space; Changes; the four densities;
@@ -94,19 +95,14 @@ steps through a page's groups):
 
 Still to test, most important first. Each step stands on its own: tell me pass or fail for each, and what
 you saw where it failed. (The old step numbers are in brackets, for older messages.)
- S1. Q-Links (was S3). First set the Q-Link mode to Screen (hold the Q-Link button, pick Screen): the page's
-     Q-Link groups only apply in Screen mode. (In Track mode the knobs get a fixed 16 from the skin instead:
-     Style, Key, Scale, Seed, Swing, Feel, Mutate, Macro, the four densities, Fill every, Space, Band, Changes.)
-     PLAY: tap Swing. The Q-Link list should show Swing, Feel, Mutate and Fill every,
-     with an outline around them on the page, and the Q-Links should turn them. Tap Seed: Key, Seed, Source
-     and Scale. Turn a Q-Link slowly on Key: each small turn moves one step. Try one more page (DRUMS).
-     Still empty? Three checks, in this order, and tell me what each showed:
-       a) in Screen mode, what the Q-Link list shows for GEN-1 (blank, dashes, names);
-       b) a new project, GEN-1 on a new track: the same?
-       c) rename "Plugin Skins" in the plugin's folder to "Plugin Skins off" and load GEN-1 again: the MPC
-          shows its own pages of sliders. Do the Q-Links work there? (Rename it back after.)
- S2. HOLD FILL and DROP by touch (was S3). Hold one with a finger: it acts while held, and goes off when you
-     let go. Tap it quickly: it stays on (lit) until you tap it again. A tap on PANIC stops every note.
+ S1. Q-Links: done (2026-12-13). In Screen mode a touch gives the Q-Links the touched control's group. They
+     need a GEN-1 track made with 0.7.x: a track made with an older version (before the skin had its Q-Link
+     map) keeps the MPC's default layout, 16 parameters a page in plugin order. Load GEN-1 on a new track in
+     such a project. Track mode stays empty: the MPC doesn't take the skin's list there (assign them on the
+     MPC if you want them).
+ S2. HOLD FILL and DROP by touch: done (2026-12-13). A tap turns one on, the next tap turns it off: the MPC
+     reports the touch and the let-go together, so the page can't tell a held finger. To play them held, use
+     pads A01 and A02. A tap on PANIC stops every note.
  S3. The stutter while tweaking (new). Four questions:
        a) Turn a control on another plugin, or an MPC track's own setting, while GEN-1 plays: does GEN-1
           stutter then too? (If yes, the cause is on the MPC's side.)
