@@ -52,7 +52,7 @@ Set up (new empty project, saved as "gen1 port test")
 
 Part S: on the touchscreen pages (test this next)
 -------------------------------------------------
-Already confirmed on your Live II (2026-12-10 to 13), no need to test again: S1, S2, the pages load and fill
+Already confirmed on your Live II (2026-12-10 to 13), no need to test again: S1, S2, S4, the pages load and fill
 the screen (0.6.6, 0.6.7), and every control takes a touch, TANZBAER's knobs included (0.6.7).
 Set up as above, but Source = GEN-1 (not Test), Band = All 7, all seven tracks, Q-Link mode Screen, and GEN-1
 on a track made with 0.7.x (see S1).
@@ -110,16 +110,7 @@ you saw where it failed. (The old step numbers are in brackets, for older messag
        c) Does it happen by touch, with a Q-Link, or both?
        d) Do all parts stutter at once, or do some notes come out doubled or cut short? Which control makes
           it worst?
- S4. Your requests from 0.6.7 (was S12):
-       Fill type, the three buttons under HOLD FILL. Bar end: the style's fill at the bar's end, as before.
-         Now: the style's fill from the next beat, for the whole bar while held. Roll: a snare roll from the
-         next sixteenth, one hit a sixteenth, then two, three, four, louder as it goes, the rest of the drums
-         out while held. Let go: the groove comes back at once. Try each with A01 and by touch.
-       Density: DRUMS, Drum mode Style, style P-Funk. Listen at Drums dens 64, then 100, then 127: from 65
-         up there should be sixteenth hats in the gaps, ghost snares and kick pickups, more toward 127; 64
-         and below as before. (Cut-A-Dor's styles, such as Boom Bap and Lo-Fi, keep their own density.)
-       JV-1010 velocity: SETUP pressed again (GEAR), the JV row. Turn "JV chords" up and down while the
-         chords play: they get louder and softer. A part not on a JV-1010 doesn't change.
+ S4. Fill type, density above 64 and the JV-1010 velocities: done (2026-12-13), all as expected.
  S5. The new pages (was S11). Change a few controls on each while playing: each does what the same control
      does in the app.
        SONG: Phrase, With kick (the bass), Voicing and Make room (the chords); Marble's Spread .. Memory.
