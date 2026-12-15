@@ -383,7 +383,9 @@ page, HOLD FILL and DROP held or tapped on, a short PANIC tap counts, the pads' 
 Test is saved (0.6.2-0.6.8 lost it; such a project's shown lane comes back from its step buttons); 0.7.0 Fill
 type (Bar end, Now, Roll), busier drums above density 64, a JV-1010 velocity offset per part; 0.7.1 the SUGGESTED
 page (STYLE pressed again): the style guide's sounds for every part of the style picked; this read-me's
-part S as a list of what is still to test, most important first (after 0.7.1, the plugin unchanged).
+part S as a list of what is still to test, most important first (after 0.7.1, the plugin unchanged); 0.7.2
+every button at least 48 px each way (the MPC SDK 1.2's minimum: Fill type, the genres, SOUNDS' instruments,
+Blip, CV out, Grids clock were 36-46 px tall), and "tap: on, tap again: off, held: pads A01 A02" by HOLD FILL.
 
 Remove
 ------

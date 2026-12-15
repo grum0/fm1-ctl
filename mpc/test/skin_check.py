@@ -68,8 +68,13 @@ for tab in doc["tabs"]:
                 if r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3]:
                     bad.append("%s: %s lies over %s" % (tab["tabName"], e["componentData"]["name"], name))
                     break
+            if typ == "Image" and not data.get("image"):   # (0.7.2, SDK 1.2: no picture name can crash the MPC)
+                bad.append("%s: %s: an Image with no picture" % (tab["tabName"], e["componentData"]["name"]))
         elif typ == "Button" or defs.get(typ, {}).get("actions"):
             touch.append((e["componentData"]["name"], rect(e)))
+            r = rect(e)                         # (0.7.2: the SDK 1.2's minimum touch target, 48 x 48)
+            if min(r[2] - r[0], r[3] - r[1]) < 48:
+                bad.append("%s: %s is %dx%d, under 48 px" % (tab["tabName"], e["componentData"]["name"], r[2] - r[0], r[3] - r[1]))
             if typ != "Button" and not any(a["onAction"] == "Mouse Down" and a["handler"] == "Q-Link" for a in defs[typ]["actions"]):
                 bad.append("%s: %s: a touch doesn't select its Q-Link" % (tab["tabName"], e["componentData"]["name"]))
 for img in set(re.findall(r'"(?:image|onImage|offImage)": "([^"]+)"', t)):

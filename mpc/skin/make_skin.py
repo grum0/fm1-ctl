@@ -570,12 +570,13 @@ def build(params, out, version, params_extra):
     for n, (k, c) in enumerate((("drums_dens", "drums"), ("bass_dens", "bass"), ("chord_dens", "chords"), ("lead_dens", "lead"))):
         pg.bar(30 + n * 78, 358, k, c)
     pg.panel(358, 318, 660, 302, "PERFORM", LEAD)
-    pg.button(372, 360, 200, 76, "hold_fill", 1, 2, "HOLD FILL", LEAD, momentary=True, toggle=True, tag="A01")
-    pg.button(584, 360, 200, 76, "drop", 1, 2, "DROP", LEAD, momentary=True, toggle=True, tag="A02")
-    pg.button(796, 360, 206, 76, "panic", 1, 2, "PANIC", MUTE, momentary=True, toggle=True, tag="A03")
-    pg.radio(372, 442, 62, 36, "fill_type", 3, LEAD, gap=7, small=True)   # (0.7.0: what HOLD FILL plays)
-    pg.note(1004, 335, "hold: while held · tap: on until the next tap")
-    pg.knob(372, 482, "macro")
+    pg.button(372, 360, 200, 66, "hold_fill", 1, 2, "HOLD FILL", LEAD, momentary=True, toggle=True, tag="A01")
+    pg.button(584, 360, 200, 66, "drop", 1, 2, "DROP", LEAD, momentary=True, toggle=True, tag="A02")
+    pg.button(796, 360, 206, 66, "panic", 1, 2, "PANIC", MUTE, momentary=True, toggle=True, tag="A03")
+    pg.radio(372, 434, 62, 48, "fill_type", 3, LEAD, gap=7, small=True)   # (0.7.0: what HOLD FILL plays)
+    # (0.7.2) the MPC reports a touch and its let-go together, so on the page they are tap on, tap off (2026-12-13)
+    pg.note(1004, 335, "tap: on · tap again: off · held: pads A01 A02")
+    pg.knob(372, 490, "macro")
     pg.label(650, 498, "macro to")
     pg.radio(516, 522, 150, 56, "macro_to", 3)
     # (0.6.8: each group of four together on the page, so the MPC's outline around it reads)
@@ -586,7 +587,7 @@ def build(params, out, version, params_extra):
     # STYLE: genre first, then that genre's styles (Grumo, 2026-12-08)
     pg = Page(sk, "STYLE", 1)
     pg.panel(16, 8, 1002, 150, "GENRE")
-    pg.radio(30, 50, 188, 46, "genre", 5, gap=8)
+    pg.radio(30, 44, 188, 48, "genre", 5, gap=8)   # (0.7.2: 48 px, the SDK 1.2's minimum touch target)
     pg.panel(16, 168, 1002, 452, "STYLE", DRUMS)
     pg.note(1004, 185, "pads: A06 style down · A07 style up")
     genres = sk.param("genre")["options"]
@@ -719,7 +720,7 @@ def build(params, out, version, params_extra):
     pg.radio(30, 164, 150, 52, "timing", 2)
     pg.knob(366, 60, "delay_ms")
     pg.label(110, 236, "blip")
-    pg.radio(30, 252, 100, 44, "blip", 3, small=True)
+    pg.radio(30, 252, 100, 48, "blip", 3, small=True)
     pg.panel(528, 8, 490, 300, "STATUS")
     pg.readout(546, 56, 454, 60, "status", 30)
     pg.label(660, 146, "source")
@@ -727,7 +728,7 @@ def build(params, out, version, params_extra):
     pg.label(900, 146, "report")
     pg.radio(800, 164, 96, 52, "report", 2, small=True)
     pg.label(773, 236, "cv out (Watch only reads while stopped)", 16)
-    pg.radio(546, 252, 146, 44, "cv_out", 3, small=True)
+    pg.radio(546, 252, 146, 48, "cv_out", 3, small=True)
     pg.panel(16, 318, 1002, 302, "TEST PATTERN AND PADS")
     pg.label(100, 362, "pattern")
     pg.radio(30, 380, 130, 52, "pattern", 2)
@@ -765,7 +766,7 @@ def build(params, out, version, params_extra):
 
     pg = Page(sk, "SOUNDS", 5, 1)
     pg.panel(16, 8, 1002, 140, "SOUNDS OF", TOP)
-    pg.radio(30, 50, 188, 40, "sounds_of", 5, gap=8, small=True)
+    pg.radio(30, 44, 188, 48, "sounds_of", 5, gap=6, small=True)   # (0.7.2: 48 px)
     pg.panel(16, 156, 1002, 464, "CONTROLS", TOP)
     for inst, snd in enumerate(sounds):
         when = [sk.enabled("sounds_of", inst)]
@@ -825,8 +826,8 @@ def build(params, out, version, params_extra):
     for n, (k, t) in enumerate((("pocket", "POCKET"), ("sound_locks", "SOUND LOCKS"), ("bell_line", "BELL LINE"),
                                 ("euclidean", "EUCLIDEAN"), ("open_hats", "OPEN HATS"))):
         pg.button(642 + (n % 2) * 184, 52 + (n // 2) * 64, 176, 56, k, 1, 2, t, DRUMS, toggle=True, small=True)
-    pg.label(823, 252, "grids clock", 16)
-    pg.radio(642, 266, 118, 36, "grids_clock", 3, DRUMS, small=True)
+    pg.label(823, 244, "grids clock", 16)
+    pg.radio(642, 256, 118, 48, "grids_clock", 3, DRUMS, small=True)   # (0.7.2: 48 px)
     pg.panel(16, 318, 1002, 302, "GRIDS: LENGTH AND ROTATION (EUCLIDEAN), ACCENT", DRUMS)
     grids = ["bd_length", "sd_length", "hh_length", "bd_rotation", "sd_rotation", "hh_rotation", "bd_accent", "sd_accent",
              "hh_accent"]
