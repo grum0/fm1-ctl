@@ -3423,6 +3423,59 @@ static void test_fill_078(void)
     printf("0.7.8: JV-1010 velocity offsets ok\n");
 }
 
+/* 0.8.0: the cowbell on a channel of its own (Grumo, 2026-12-19): its hits leave the drums' channel and the
+ * Tanzbär's retune CCs stop; there they are pitched notes, the line's (Bell line) or the key's root, around C3 */
+static int pf_cc(int st, int cc, int bar)
+{
+    int i, c = 0;
+    for (i = 0; i < nlog; i++)
+        c += log_[i].n == 3 && log_[i].m[0] == st && log_[i].m[1] == cc && (log_[i].t - pf_t0) / pf_per / 384 == bar;
+    return c;
+}
+static void test_cowb_080(void)
+{
+    const int DR = 0x91, OWN = 0x9F, DRCC = 0xB1;   /* (16: no part of the test rig plays there) */
+    uint8_t b[2000];
+    int cow, all, nc, tunes, n, i, lo = 127, hi = 0, kinds = 0, seen[12] = {0}, root;
+    pf_begin(GS_DETBELL);
+    eng_set(F_BELL, 1, vnow);
+    pf_run(3 * 384);
+    cow = eng_get(F_LANE0 + L_COWB);
+    all = pf_count(DR, -1, 2);
+    nc = pf_count(DR, cow, 2);
+    tunes = pf_cc(DRCC, 84, 2);
+    CHECK(nc > 2, "0.8.0: Detroit bell techno has a cowbell (%d hits)", nc);
+    pf_begin(GS_DETBELL);
+    eng_set(F_BELL, 1, vnow);
+    eng_set(F_COWB_CHAN, 16, vnow);
+    pf_run(3 * 384);
+    CHECK(pf_count(DR, cow, 2) == 0 && pf_count(DR, -1, 2) == all - nc, "0.8.0: the cowbell off the drums' channel (%d of %d left)",
+          pf_count(DR, -1, 2), all - nc);
+    CHECK(pf_cc(DRCC, 84, 2) == 0, "0.8.0: no retune CCs to the Tanzbär (%d before)", tunes);
+    n = pf_notes(OWN, 2, b, 2000);
+    for (i = 0; i < n; i += 2) {
+        lo = b[i] < lo ? b[i] : lo;
+        hi = b[i] > hi ? b[i] : hi;
+        kinds += !seen[b[i] % 12]++;
+    }
+    CHECK(n / 2 == nc && lo >= 60 && hi <= 71 && kinds >= 2, "0.8.0: %d pitched cowbell notes on channel 16 (of %d), %d..%d, %d pitches",
+          n / 2, nc, lo, hi, kinds);
+    /* Bell line off: the key's root, octave +1 */
+    pf_begin(GS_DETBELL);
+    eng_set(F_BELL, 0, vnow);
+    eng_set(F_COWB_CHAN, 16, vnow);
+    eng_set(F_COWB_OCT, 1, vnow);
+    pf_run(3 * 384);
+    root = eng_get(F_ROOT) % 12;
+    n = pf_notes(OWN, 2, b, 2000);
+    for (i = 0, kinds = n > 0; i < n; i += 2)
+        kinds &= b[i] == 72 + root;
+    CHECK(kinds && n / 2 == nc, "0.8.0: Bell line off: the root, %d, on every hit (%d)", 72 + root, n / 2);
+    eng_set(F_COWB_CHAN, 0, vnow);
+    eng_set(F_COWB_OCT, 0, vnow);
+    printf("0.8.0: cowbell channel ok\n");
+}
+
 /* 0.7.9: the style guide's suggested sounds (sound_data.h): every style has a sound for each part, valid UTF-8 of
  * the length the plugin's page is laid out for; the notes only where a part needs more than one synth or a hand. */
 static int utf8_ok(const char *t)
@@ -3505,6 +3558,7 @@ int main(void)
     test_inst_077();
     test_fill_078();
     test_sounds_079();
+    test_cowb_080();
     test_panic();
     printf(fails ? "FAILED (%d)\n" : "ok\n", fails);
     free(log_);

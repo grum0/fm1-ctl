@@ -49,6 +49,7 @@ private val ST_HOLD = listOf("Each pad's own", "1/16", "1/8", "1/4", "1/2", "1 b
 private val CHOP_LEN = listOf("1/16", "1/8", "1/4", "1/2", "1 bar")
 private val FILLS = listOf("at the phrase's end", "never", "every bar", "every 2 bars", "every 4 bars", "every 8 bars", "every 16 bars")
 
+private val COWB_OCT = listOf("-3 (C0)", "-2 (C1)", "-1 (C2)", "0 (C3)", "+1 (C4)", "+2 (C5)", "+3 (C6)")   // 0.8.0
 @Composable
 fun DrumsScreen(s: Store) {
     val drums = F.GP_DRUMS
@@ -78,6 +79,24 @@ fun DrumsScreen(s: Store) {
                 if (s.vals[F.SIM_CHAN] == 0) "same as the drums" else "ch ${s.vals[F.SIM_CHAN]}",
                 listOf("same as the drums") + List(16) { "ch ${it + 1}" },
             ) { s.set(F.SIM_CHAN, it) }
+            // 0.8.0 (Grumo, 2026-12-19): the cowbell to another synth or an MPC program, as pitched notes
+            Pick(
+                "Cowbell channel",
+                if (s.vals[F.COWB_CHAN] == 0) "the drums' (the Tanzbär)" else "ch ${s.vals[F.COWB_CHAN]}",
+                listOf("the drums' (the Tanzbär)") + List(16) { "ch ${it + 1}" },
+            ) { s.set(F.COWB_CHAN, it) }
+            if (s.vals[F.COWB_CHAN] > 0) {
+                Pick(
+                    "Cowbell octave",
+                    COWB_OCT.getOrElse(s.vals[F.COWB_OCT] + 3) { "?" },
+                    COWB_OCT,
+                ) { s.set(F.COWB_OCT, it - 3) }
+                Text(
+                    "On its own channel the cowbell leaves the Tanzbär and plays pitched notes: the line (Cowbell pitch " +
+                        "Melodic, or a bell style's own) or the key's root, from C3 (60) in octave 0.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
         }
 
         if (s.drumsOnSt224()) Section("ST-224 (the drums' instrument)") {

@@ -92,7 +92,9 @@ object F {
     const val COND0 = 236
     const val FILL_TYPE = 296
     const val JV_VEL0 = 297
-    const val COUNT = 304
+    const val COWB_CHAN = 304
+    const val COWB_OCT = 305
+    const val COUNT = 306
     const val COND_PRE = 1
     const val COND_NPRE = 2
     const val COND_AB = 3
@@ -486,5 +488,7 @@ object F {
         "JV_VEL0+4",
         "JV_VEL0+5",
         "JV_VEL0+6",
+        "COWB_CHAN",
+        "COWB_OCT",
     )
 }

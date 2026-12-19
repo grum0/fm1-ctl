@@ -296,6 +296,13 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.8.0** (Grumo, 2026-12-19, with MPC plugin 0.7.4): **the cowbell on a channel of its own**, for another synth or
+an MPC program. Drums page, under the Simmons channel: "Cowbell channel" (the drums', as before, or 1-16) and, when
+set, "Cowbell octave". There the cowbell leaves the Tanzbär (no hit, no retune CCs) and plays pitched notes: the line
+(Cowbell pitch Melodic, or a bell style's own line) or else the key's root, from C3 (60) in octave 0, folded into one
+octave as on the Tanzbär. In the core (`F_COWB_CHAN`, `F_COWB_OCT`; `cowb_notes()` last in the drums' pass), so the
+plugin does the same; both are saved with "rig" presets. Defaults change nothing (goldens unchanged).
+
 **0.7.9** (round 54, with MPC plugin 0.7.1): **suggested sounds for every instrument**. The style guide's "Sounds per
 part" tab (an instrument and a sound for each style's drums, bass and melodic kick, chords, lead, and arp / Marble,
 with the Monologue and Volca FM programs of the GEN-1 Styles banks, and a note where a part goes to two synths or a

@@ -143,6 +143,8 @@ typedef struct {
     uint8_t hold_step;
     uint32_t hold_bar;
     int8_t jv_vel[GEN_NPARTS];
+    uint8_t cowb_chan;                   /* 0.8.0: the cowbell lane's channel 1..16 (pitched notes, off the Tanzbär), 0: the drums' */
+    int8_t cowb_oct;                     /* 0.8.0: there, the octave of its notes, -3..3 around C3 (60, the MPC's names) */
 } gen_cfg_t;
 /* Hold fill: the style's fill at the bar's end (as before 0.7.8); the style's fill from the next beat, the whole bar
  * while held; a snare roll from the next sixteenth that grows faster and louder while held (the pattern stops) */

@@ -83,6 +83,8 @@ enum {
     F_FILL_TYPE,                         /* 0.7.8: what Hold fill plays (GEN_FT_*: bar end, now, roll; 0) */
     F_JV_VEL0,                           /*        a velocity offset per part while it plays the JV-1010 (-64..63, 0) */
     F_JV_VEL_LAST = F_JV_VEL0 + GEN_NPARTS - 1,
+    F_COWB_CHAN,                         /* 0.8.0: the cowbell's own channel 1..16 (pitched notes, off the Tanzbär); 0 */
+    F_COWB_OCT,                          /*        there, the octave of its notes around C3 (-3..3, 0) */
     F_COUNT
 };
 enum { PF_ON, PF_CHAN, PF_DEV, PF_VAR, PF_DENS, PF_FLAIR, PF_MODE, PF_OCT };

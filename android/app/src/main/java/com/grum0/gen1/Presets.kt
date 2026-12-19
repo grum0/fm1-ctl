@@ -18,7 +18,7 @@ val PRESET_KINDS = listOf("all", "rig", "song")
 
 /** The settings a "rig" slot holds; a "song" slot holds the rest (never the momentary controls). */
 fun rigIds(): Set<Int> = buildSet {
-    addAll(listOf(F.CLOCK, F.KEYS_CHAN, F.SEQ_CH, F.SIM_CHAN, F.OUT_DELAY, F.CHOP_CHAN))
+    addAll(listOf(F.CLOCK, F.KEYS_CHAN, F.SEQ_CH, F.SIM_CHAN, F.OUT_DELAY, F.CHOP_CHAN, F.COWB_CHAN, F.COWB_OCT))
     for (l in 0 until F.NLANES) add(F.LANE0 + l)
     for (p in 0 until F.NPARTS) { add(F.part(p, F.PF_CHAN)); add(F.part(p, F.PF_DEV)) }
     for (t in 0 until F.NTRACKS) add(F.trk(t, F.TF_NOTE))

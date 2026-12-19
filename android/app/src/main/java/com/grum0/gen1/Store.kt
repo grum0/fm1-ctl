@@ -172,7 +172,7 @@ class Store(ctx: Context) {
         if (waits) {                                        // 0.6.0: a change waiting for its bar line
             quantWaiting = true
             applyTanzSoundAtBar()
-        } else if (id == F.STYLE || id == F.ROOT || id == F.MINOR || id == F.LOCKS || id == F.part(F.GP_DRUMS, F.PF_ON)) applyTanzSound()   // (locks off: the style's sound back)
+        } else if (id == F.STYLE || id == F.ROOT || id == F.MINOR || id == F.LOCKS || id == F.part(F.GP_DRUMS, F.PF_ON) || id == F.COWB_CHAN) applyTanzSound()   // (locks off: the style's sound back)
         if (id == F.TEMPO || id == F.STYLE) sendTempoAll()   // (0.5.7: a unit whose tempo follows the app's)
     }
 
@@ -220,7 +220,8 @@ class Store(ctx: Context) {
      * the engine from the Tanzbär profile (0.5.0, eng_tanz_sound); the values also move the Control page's sliders,
      * which stay free to change after.
      */
-    private fun tanzMelodic() = tanzStyle && drumsOnTanz() && Native.nBellMelodic(bellMode) == 1
+    private fun tanzMelodic() =   // (0.8.0: or the cowbell on its own channel, as pitched notes)
+        (tanzStyle && drumsOnTanz() || vals[F.COWB_CHAN] > 0) && Native.nBellMelodic(bellMode) == 1
 
     /** 0.4.1: the offset slot of a Tanzbär CC the style sets, while the sound follows the style; else -1 (a plain
      *  knob). Tunings, pans, clap trigger and cymbal tune have no slot. */

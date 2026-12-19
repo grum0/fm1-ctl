@@ -1006,6 +1006,8 @@ static int on_st224(void) { return g.c->part[GP_DRUMS].dev == DV_ST224; }
 static int lnote(int l) { return on_st224() && l < L_SIM1 ? ST_LANE[l] : g.c->lane_note[l]; }
 static int lane_ch(int l)
 {
+    if (l == L_COWB && g.c->cowb_chan)                    /* (0.8.0: the cowbell on a channel of its own) */
+        return g.c->cowb_chan - 1;
     return (l == L_SIM1 || l == L_SIM2) && g.c->sim_chan ? g.c->sim_chan - 1 : g.c->part[GP_DRUMS].chan;
 }
 static int lane_sent(int l)
@@ -2423,31 +2425,49 @@ static int bell_val(int pc)
             return g.c->bell_tab[(pc + off[i]) % 12];
     return -1;
 }
+/* the cowbell line's pitch class for a hit at this step: the style's line, or a chord tone (0.8.0: from bell_line) */
+static int bell_pc(int li, int step)
+{
+    if (li >= 0)
+        return (g.c->root + scale_semis(bell_deg(li, bb, step))) % 12;
+    chord_t c = chord_step(step);
+    uint32_t k = gh(g.c->seed + bb * 16u + (uint32_t)step, 0xBE11u) % 5u;
+    return (c.root + (k < 2u ? 0 : k < 4u ? QIV[c.q][2] : QIV[c.q][1])) % 12;
+}
+static int bell_step(const gev_t *e)
+{
+    int step = (e->pos + GEN_STEP / 4) / GEN_STEP;       /* (a hit a little early still counts as its step) */
+    return step > 15 ? 15 : step;
+}
 static void bell_line(void)
 {
     const gev_t *e = &wb->ev[GEV_OFF[GP_DRUMS]];
     int n = wb->n[GP_DRUMS], i, v, note = lnote(L_COWB), ch = lane_ch(L_COWB), li = bell_line_of(g.c->style);
     for (i = 0; i < n; i++) {
-        int step, pc;
         if (e[i].kind != EV_NOTE || e[i].a != note || e[i].pos < BELL_LEAD)
             continue;
-        step = (e[i].pos + GEN_STEP / 4) / GEN_STEP;     /* (a hit a little early still counts as its step) */
-        if (step > 15)
-            step = 15;
-        if (li >= 0) {
-            pc = g.c->root + scale_semis(bell_deg(li, bb, step));
-        } else {
-            chord_t c = chord_step(step);
-            uint32_t k = gh(g.c->seed + bb * 16u + (uint32_t)step, 0xBE11u) % 5u;
-            pc = c.root + (k < 2u ? 0 : k < 4u ? QIV[c.q][2] : QIV[c.q][1]);
-        }
-        v = bell_val(pc % 12);
+        v = bell_val(bell_pc(li, bell_step(&e[i])));
         if (v >= 0)
             gput_ev(GP_DRUMS, e[i].pos - BELL_LEAD, EV_CC, g.c->bell_cc, v, 1, ch);
     }
     v = bell_val((g.c->root + (li >= 0 ? scale_semis(bell_deg(li, bb + 1u, 0)) : 0)) % 12);
     if (v >= 0)                                          /* the next bar's first hit */
         gput_ev(GP_DRUMS, (int)GEN_BAR - BELL_LEAD, EV_CC, g.c->bell_cc, v, 1, ch);
+}
+/* 0.8.0 (Grumo, 2026-12-19): the cowbell on a channel of its own, for another synth or an MPC program: its hits
+ * become pitched notes there, the line's (Bell line, or the style's line) or else the key's root, in an octave around
+ * C3 (60); the Tanzbär gets no cowbell and no retune CCs. Last in the drums' pass: everything before finds the
+ * cowbell's hits by its lane note and channel. */
+static void cowb_notes(void)
+{
+    gev_t *e = &wb->ev[GEV_OFF[GP_DRUMS]];
+    int n = wb->n[GP_DRUMS], i, note = lnote(L_COWB), ch = lane_ch(L_COWB), li = bell_line_of(g.c->style);
+    int base = 60 + 12 * gclamp(g.c->cowb_oct, -3, 3);
+    for (i = 0; i < n; i++) {
+        if (e[i].kind != EV_NOTE || e[i].a != note || e[i].ch != ch)
+            continue;
+        e[i].a = (uint8_t)gclamp(base + (g.c->bell ? bell_pc(li, bell_step(&e[i])) : g.c->root % 12), 0, 127);
+    }
 }
 /* Sound locks (0.5.1), like an Elektron's parameter locks: in the styles below, single drum hits get their own
  * sound, a CC half a sixteenth before the hit, and the style's value back before the next hit of that voice (or at the
@@ -3130,7 +3150,8 @@ void gen_service(void)
             step_locks();
             lane_quiet();
         }
-        if (p == GP_DRUMS && g.c->bell && g.c->bell_cc && !on_st224())   /* (a tune CC means nothing to the ST-224) */
+        /* (a tune CC means nothing to the ST-224, nor to the cowbell's own synth: cowb_notes, 0.8.0) */
+        if (p == GP_DRUMS && g.c->bell && g.c->bell_cc && !on_st224() && !g.c->cowb_chan)
             bell_line();
         if (p == GP_DRUMS) {
             sound_locks();
@@ -3140,6 +3161,8 @@ void gen_service(void)
                 macro(p);                                /* (0.6.2 review: before the levels are worked out) */
                 st224();
             }
+            if (g.c->cowb_chan)
+                cowb_notes();
         }
         if (p == GP_CHORD) {
             pump();
@@ -3347,7 +3370,7 @@ int gen_valid(const gen_cfg_t *c)
         c->sim_chan > 16u || c->bend < 1u || c->bend > 12u || c->mb_xpose < -24 || c->mb_xpose > 24 || c->mb_tune > 127u ||
         c->mb_lo < 12u || c->mb_lo > 96u || c->hat_dens > 3u || c->flam > 127u || c->fill_every > 6u ||
         c->hat_straight > 100u || c->space > 100u || c->spread > 24u || c->couple > 3u || c->voice > 3u || c->ratchet > 127u ||
-        c->bell > 1u || c->bell_cc > 127u || c->pocket > 1u || c->locks > 1u ||
+        c->bell > 1u || c->bell_cc > 127u || c->cowb_chan > 16u || c->cowb_oct < -3 || c->cowb_oct > 3 || c->pocket > 1u || c->locks > 1u ||
         c->g_euclid > 1u || c->g_swing > 25u || c->g_res > 2u || c->g_ohat > 1u || c->ghosts > 127u ||
         c->m_memory > 1u || c->m_len < 1u || c->m_len > 16u || c->m_rhythm > 2u || c->room > 2u ||
         c->st_level >= ST_NLV || c->st_hold > 5u || c->chops > 1u || c->chop_chan > 15u || c->chop_len > 4u || c->chop_mix > 127u ||

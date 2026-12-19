@@ -304,4 +304,6 @@ static const char *const FIELD_NAMES[F_COUNT] = {
     "JV_VEL0+4",
     "JV_VEL0+5",
     "JV_VEL0+6",
+    "COWB_CHAN",
+    "COWB_OCT",
 };
