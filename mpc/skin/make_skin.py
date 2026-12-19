@@ -22,6 +22,7 @@ What the MPC can't do for plugins, and what this does instead (from Open MPC's h
 import json
 import math
 import os
+import shutil
 import sys
 
 from PIL import Image, ImageDraw, ImageFont
@@ -138,9 +139,18 @@ FOCUS = O([("version", 1), ("backgroundColour", "19ffffff"), ("outlineColour", a
            ("outlineThickness", 1.0)])
 EDIT = [action("Mouse Down", "Q-Link"), action("Double Click", "Show Overlay", "Data", "knob overlay"),
         action("Enter Pressed", "Show Overlay", "Data", "knob overlay")]
-KW, KH = 130, 132          # a knob slot: knob, value under it (the MPC's), name under that
+KW, KH = 130, 132          # a knob slot: knob, value under it, name under that
+KS, SKS = 76, 64           # (0.7.5) the knob pictures' sizes: knob_art.py's film strips, Moog style (Grumo, 2026-12-19)
+KFRAMES = 64
 SW = 70                    # a slider slot's width
 SKW, SKH = 116, 92         # a small knob slot (SOUNDS): knob and value; its name is baked per instrument
+
+
+def film_knob(strip):
+    """(0.7.5) A FilmStrip knob (verified on a Live II by Open MPC's forks), dragged up and down as the generic one was.
+    It draws no value: the slot's Value label does."""
+    return O([("version", 3), ("knobType", "FilmStrip"), ("filmStrip", strip), ("numFrames", KFRAMES), ("invert", False),
+              ("dragOrientation", "Vertical"), ("handleName", "Data")])
 
 
 def library():
@@ -149,9 +159,9 @@ def library():
         entry("focus", "Focus", FOCUS, O([("version", 1), ("acceptsHWFocus", "No"), ("showWhenDataModelInvalid", "Show"),
                                           ("whenVisible", "WhenFocussed"), ("boundsType", "Absolute"),
                                           ("bounds", "0 0 %d %d" % (KW, KH))])),
-        entry("knob", "Knob", O([("version", 5), ("knobType", "GenericLegacy"), ("polarity", "UniPolar"),
-                                 ("dragOrientation", "Vertical"), ("handleName", "Data")]),
-              bounds((KW - 96) // 2, 0, 96, 104)),
+        entry("knob", "Knob", film_knob("knob_moog_76.png"), bounds((KW - KS) // 2, 4, KS, KS)),
+        entry("value", "Label", O([("version", 1), ("textStyle", text_style(18, CAP, style="Regular", case="Original")),
+                                   ("type", "Value"), ("handleName", "Data")]), bounds(0, 80, KW, 24)),
         entry("name", "Label", O([("version", 1), ("textStyle", text_style(19, LABEL)), ("type", "Name"),
                                   ("handleName", "Data")]), bounds(0, 104, KW, 26)),
     ], EDIT)
@@ -159,9 +169,9 @@ def library():
         entry("focus", "Focus", FOCUS, O([("version", 1), ("acceptsHWFocus", "No"), ("showWhenDataModelInvalid", "Show"),
                                           ("whenVisible", "WhenFocussed"), ("boundsType", "Absolute"),
                                           ("bounds", "0 0 %d %d" % (SKW, SKH))])),
-        entry("knob", "Knob", O([("version", 5), ("knobType", "GenericLegacy"), ("polarity", "UniPolar"),
-                                 ("dragOrientation", "Vertical"), ("handleName", "Data")]),
-              bounds((SKW - 84) // 2, 0, 84, 92)),
+        entry("knob", "Knob", film_knob("knob_moog_64.png"), bounds((SKW - SKS) // 2, 2, SKS, SKS)),
+        entry("value", "Label", O([("version", 1), ("textStyle", text_style(17, CAP, style="Regular", case="Original")),
+                                   ("type", "Value"), ("handleName", "Data")]), bounds(0, 66, SKW, 24)),
     ], EDIT)
     lib = [("knob slot", knob), ("small knob slot", small)]
     for nm, col, bi in (("top", TOP, False), ("drums", DRUMS, False), ("bass", BASS, False), ("chords", CHORDS, False),
@@ -368,6 +378,13 @@ class Page:
                 q[QLINK_SLOTS[slot] - 1] = ("Q-Link %d" % QLINK_SLOTS[slot], self.sk.idx(key))
         return O([("Tab", self.fn + 1), ("SubTab", self.sub + 1), ("Bank Direction", "Column"), ("Q-Links", q)])
 
+    def knob_frame(self, im, strip, size, x, y, f):
+        """(0.7.5) The preview's knob: the strip's frame for value f, as the MPC picks it."""
+        st = Image.open(os.path.join(self.sk.skin_dir, strip))
+        k = min(KFRAMES - 1, max(0, int(round(f * (KFRAMES - 1)))))
+        fr = st.crop((0, k * size, size, k * size + size))
+        im.paste(fr, (x, y), fr)
+
     def preview(self):
         """The artwork with rough stand-ins for what the MPC draws (knobs, bars, values, lit buttons) at the defaults."""
         im = self.img.copy()
@@ -375,11 +392,8 @@ class Page:
         for what, a in self.prev_ops:
             if what == "knob":
                 x, y, i = a
-                cx, cy, r = x + KW // 2, y + 46, 34
-                d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(0x16, 0x17, 0x19), outline=(0x55, 0x58, 0x5d), width=3)
-                f = self.sk.norm(i)
-                ang = math.radians(225 - 270 * f)
-                d.line((cx, cy, cx + r * 0.8 * math.cos(ang), cy - r * 0.8 * math.sin(ang)), fill=CAP, width=4)
+                cx = x + KW // 2
+                self.knob_frame(im, "knob_moog_76.png", KS, x + (KW - KS) // 2, y + 4, self.sk.norm(i))
                 d.text((cx, y + 92), self.sk.text(i), font=font(18, False), fill=CAP, anchor="mm")
                 d.text((cx, y + 117), self.sk.params[i]["name"].upper(), font=font(17, False), fill=LABEL, anchor="mm")
             elif what == "bar":
@@ -401,11 +415,9 @@ class Page:
                 x, y, i, when = a
                 if when and not self.sk.when_ok(when):
                     continue
-                cx, cy, r = x + SKW // 2, y + 38, 28
-                d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(0x16, 0x17, 0x19), outline=(0x55, 0x58, 0x5d), width=3)
-                ang = math.radians(225 - 270 * self.sk.norm(i))
-                d.line((cx, cy, cx + r * 0.8 * math.cos(ang), cy - r * 0.8 * math.sin(ang)), fill=CAP, width=3)
-                d.text((cx, y + 80), self.sk.text(i), font=font(17, False), fill=CAP, anchor="mm")
+                cx = x + SKW // 2
+                self.knob_frame(im, "knob_moog_64.png", SKS, x + (SKW - SKS) // 2, y + 2, self.sk.norm(i))
+                d.text((cx, y + 78), self.sk.text(i), font=font(17, False), fill=CAP, anchor="mm")
             elif what == "names":
                 path, when = a
                 if self.sk.when_ok(when):
@@ -436,6 +448,8 @@ class Skin:
         self.out = out
         self.skin_dir = os.path.join(out, "Plugin Skins")
         os.makedirs(self.skin_dir, exist_ok=True)
+        for art in ("knob_moog_76.png", "knob_moog_64.png"):   # (0.7.5: knob_art.py's strips, committed)
+            shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "art", art), self.skin_dir)
         self.images = {}
         self.taps = {}          # (0.6.7) a button component per picture, step and group size: [(name, definition)]
         self.repl = {}

@@ -125,6 +125,9 @@ you saw where it failed. (The old step numbers are in brackets, for older messag
  S5d. Cowbell ch (NOTES, 0.7.4): set it to a channel a synth or an MPC keygroup program listens on. The cowbell
      leaves the Tanzbaer and plays pitched notes there: with Bell line On (or a bell style, e.g. Detroit bell
      techno) the line, else the key's root. Cowbell oct moves them (C3 = 60). Back to Drums: the Tanzbaer again.
+ S5e. Knobs (0.7.5): every knob is a Moog-style picture knob now, with its value under it. Drag up and down
+     and double-tap (the big knob) as before. Do they turn smoothly, is every value readable, is any page or the
+     plugin's loading slower than 0.7.4? (One picture strip for the knobs, one for SOUNDS' small knobs.)
  S5c. Bell line (EXTRAS, fixed in 0.7.3; in 0.6.9-0.7.2 the next style change switched it back): drums on the
      Tanzbaer, a style without a cowbell line (e.g. P-Funk), Bell line On: the cowbell plays a melodic line, and
      still does after a style change. Off: only the styles that have one (as the app's Cowbell pitch: Style).
@@ -399,7 +402,8 @@ part S as a list of what is still to test, most important first (after 0.7.1, th
 every button at least 48 px each way (the MPC SDK 1.2's minimum: Fill type, the genres, SOUNDS' instruments,
 Blip, CV out, Grids clock were 36-46 px tall), and "tap: on, tap again: off, held: pads A01 A02" by HOLD FILL; 0.7.3 the NOTES page (DRUMS' fourth): the note of
 each drum lane, as on the app's Drums page (Grumo, 2026-12-19); Bell line fixed (the Tanzbaer's sound set it
-back from the style); 0.7.4 Cowbell ch and Cowbell oct (NOTES): the cowbell to its own channel as pitched notes.
+back from the style); 0.7.4 Cowbell ch and Cowbell oct (NOTES): the cowbell to its own channel as pitched notes; 0.7.5 Moog-style
+picture knobs (Grumo, 2026-12-19).
 
 Remove
 ------

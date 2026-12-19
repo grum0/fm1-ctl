@@ -77,7 +77,7 @@ for tab in doc["tabs"]:
                 bad.append("%s: %s is %dx%d, under 48 px" % (tab["tabName"], e["componentData"]["name"], r[2] - r[0], r[3] - r[1]))
             if typ != "Button" and not any(a["onAction"] == "Mouse Down" and a["handler"] == "Q-Link" for a in defs[typ]["actions"]):
                 bad.append("%s: %s: a touch doesn't select its Q-Link" % (tab["tabName"], e["componentData"]["name"]))
-for img in set(re.findall(r'"(?:image|onImage|offImage)": "([^"]+)"', t)):
+for img in set(re.findall(r'"(?:image|onImage|offImage|filmStrip)": "([^"]+)"', t)):   # (0.7.5: knob strips too)
     if img and not os.path.exists(os.path.join(skin, img)):
         bad.append("missing image " + img)
 for rs in json.loads(t)["pageData"]["replacementStrings"]:
