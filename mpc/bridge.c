@@ -89,7 +89,7 @@ int br_tanz(int bell_mode, uint8_t *cc, uint8_t *val, int *chan, int64_t now_ns)
     /* (0.7.3: the cowbell's mode comes from the caller, as the app's Cowbell pitch: F_BELL is derived here, never set
      * by a parameter of its own, or the next sound would undo it) */
     const int on_tanz = eng_get(F_PART(GP_DRUMS, PF_ON)) == 1 && eng_get(F_PART(GP_DRUMS, PF_DEV)) == DV_TANZBAR;
-    const int melodic = on_tanz && eng_bell_melodic(bell_mode);
+    const int melodic = (on_tanz || eng_get(F_COWB_CHAN)) && eng_bell_melodic(bell_mode);   /* (0.7.4: or its own channel) */
     br_set(F_BELL, melodic, now_ns);
     *chan = eng_get(F_PART(GP_DRUMS, PF_CHAN)) & 15;
     return on_tanz ? eng_tanz_sound(0, melodic, cc, val) : 0;

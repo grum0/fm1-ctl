@@ -844,10 +844,12 @@ def build(params, out, version, params_extra):
     lanes = ["kick_note", "snare_note", "rim_note", "clap_note", "ch_hat_note", "oh_hat_note", "lo_tom_note",
              "hi_tom_note", "lo_conga_nt", "hi_conga_nt", "cowbell_note", "claves_note", "cymbal_note",
              "simmons_1", "simmons_2"]   # (parameter names: 12 characters at most)
+    lanes += ["cowbell_ch", "cowbell_oct"]   # (0.7.4: the cowbell to its own channel, as pitched notes)
     for n, k in enumerate(lanes):
-        pg.knob(30 + (n % 5) * 200, 52 + (n // 5) * 172, k)
-    pg.label(517, 580, "On the ST-224 the kit lanes play its pads; the Simmons keep their notes. Defaults: the Tanzbaer's", 16)
-    pg.qlinks = lanes[0:4] + lanes[4:8] + lanes[8:12] + lanes[12:15] + [None]
+        pg.knob(26 + (n % 6) * 166, 52 + (n // 6) * 172, k)
+    pg.label(517, 562, "On the ST-224 the kit lanes play its pads; the Simmons keep their notes. Defaults: the Tanzbaer's", 16)
+    pg.label(517, 588, "Cowbell ch: off the Tanzbaer to that channel, as pitched notes (Bell line's, or the key's root)", 16)
+    pg.qlinks = lanes[0:4] + lanes[4:8] + lanes[8:12] + [lanes[12], "cowbell_ch", "cowbell_oct", None]   # (Simmons: DRUMS)
     pages.append(pg)
 
     pg = Page(sk, "GEAR", 4, 1)

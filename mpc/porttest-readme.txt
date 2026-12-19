@@ -67,7 +67,7 @@ The pages: a function key, and the same key pressed again for its next page.
      again  PART SET: each part's Mode, Variation, Flair (Marble: Chance), Octave
   DRUMS     drum mode; Grids X, Y, Chaos, Ghosts; the drum densities; Drum set; the Simmons; Fill every
      again  GRID: a lane's button, its 16 On and 16 Out steps;  again: EXTRAS (hats, flams, Grids' extras);
-            again: NOTES (the note each drum lane sends, 0.7.3)
+            again: NOTES (the note each drum lane sends, 0.7.3; the cowbell's own channel, 0.7.4)
   SETUP     Routing, Timing, Delay, Blip; Status; Source, Report, CV out; the test pattern; Pads from
      again  GEAR: MBase kick, bend range, the JV-1010's velocity per part, the ST-224
   TANZBAER  the Tanzbaer's 16 knobs as offsets on the style's sound
@@ -88,7 +88,7 @@ steps through a page's groups):
   GRID      On 1-4 | On 5-8 | On 9-12 | On 13-16
   EXTRAS    Hat straight, Flam, Ratchets, Hats | BD/SD/HH length | BD/SD/HH rotation | BD/SD/HH accent
   NOTES     Kick Snare Rim Clap | CH hat, OH hat, Lo tom, Hi tom | Lo conga, Hi conga, Cowbell, Claves |
-            Cymbal, Simmons 1, Simmons 2
+            Cymbal, Cowbell ch, Cowbell oct (the Simmons notes by touch; on DRUMS' Q-Links)
   SETUP     Part A-D channels | Delay, Routing, Timing, Blip | Pads from, Pattern, Parts |
             Source, Report, CV out
   GEAR      MBase xpose, tune, lowest, Bend range | JV drums, bass, chords, lead | JV arp, kick, Marble |
@@ -122,12 +122,15 @@ you saw where it failed. (The old step numbers are in brackets, for older messag
          Grids clock; Grids' lengths and rotations (Euclidean mode) and accents.
        GEAR: the MBase kick's transpose, tune and lowest note, the lead's bend range; the ST-224's levels,
          pad hold and chops.
+ S5d. Cowbell ch (NOTES, 0.7.4): set it to a channel a synth or an MPC keygroup program listens on. The cowbell
+     leaves the Tanzbaer and plays pitched notes there: with Bell line On (or a bell style, e.g. Detroit bell
+     techno) the line, else the key's root. Cowbell oct moves them (C3 = 60). Back to Drums: the Tanzbaer again.
  S5c. Bell line (EXTRAS, fixed in 0.7.3; in 0.6.9-0.7.2 the next style change switched it back): drums on the
      Tanzbaer, a style without a cowbell line (e.g. P-Funk), Bell line On: the cowbell plays a melodic line, and
      still does after a style change. Off: only the styles that have one (as the app's Cowbell pitch: Style).
  S5b. NOTES (0.7.3): DRUMS pressed four times. Each knob is the note a drum lane sends (the MPC's names,
-     C-2 = 0; the Tanzbaer's notes by default). Turn Snare note to another note while playing: the snare moves to that
-     note at once. Save and reload: it stays. On the ST-224 the kit lanes keep playing its pads.
+     C-2 = 0; the Tanzbaer's notes by default). Turn Snare note to another note while playing: the snare
+     moves to that note at once. Save and reload: it stays. On the ST-224 the kit lanes keep playing its pads.
  S6. SUGGESTED (was S13): STYLE pressed again. It shows the style picked: an instrument and a sound for each
      part (Monologue #n and Volca FM #n are the GEN-1 Styles banks' programs), the tempo range, the JV-1010
      parts, and a note for Dubstep, Drum and bass and Jungle. Nothing is sent.
@@ -396,7 +399,7 @@ part S as a list of what is still to test, most important first (after 0.7.1, th
 every button at least 48 px each way (the MPC SDK 1.2's minimum: Fill type, the genres, SOUNDS' instruments,
 Blip, CV out, Grids clock were 36-46 px tall), and "tap: on, tap again: off, held: pads A01 A02" by HOLD FILL; 0.7.3 the NOTES page (DRUMS' fourth): the note of
 each drum lane, as on the app's Drums page (Grumo, 2026-12-19); Bell line fixed (the Tanzbaer's sound set it
-back from the style).
+back from the style); 0.7.4 Cowbell ch and Cowbell oct (NOTES): the cowbell to its own channel as pitched notes.
 
 Remove
 ------

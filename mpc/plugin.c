@@ -138,6 +138,7 @@ enum {
     P_MBXPOSE, P_MBTUNE, P_MBLO, P_BEND, P_STLEVEL, P_STHOLD, P_CHOPS, P_CHOPCH, P_CHOPLEN, P_CHOPMIX,   /* gear */
     P_FILLTYPE, P_JVVEL0, P_JVVEL_LAST = P_JVVEL0 + GEN_NPARTS - 1,   /* 0.7.0: Hold fill's type; JV-1010 velocity per part */
     P_LNOTE0, P_LNOTE_LAST = P_LNOTE0 + L_SIM1 - 1,   /* 0.7.3: the note of each kit lane, Kick .. Cymbal (Simmons: above) */
+    P_COWBCH, P_COWBOCT,                                /* 0.7.4: the cowbell's own channel (pitched notes) and octave */
     NPAR
 };
 
@@ -178,7 +179,8 @@ static const char *const PAR_NAME[NPAR] = {
     "Chop length", "Rearrange",
     "Fill type", "JV drums", "JV chords", "JV arp", "JV bass", "JV lead", "JV kick", "JV marble",
     "Kick note", "Snare note", "Rim note", "Clap note", "CH hat note", "OH hat note", "Lo tom note", "Hi tom note",
-    "Lo conga nt", "Hi conga nt", "Cowbell note", "Claves note", "Cymbal note"
+    "Lo conga nt", "Hi conga nt", "Cowbell note", "Claves note", "Cymbal note",
+    "Cowbell ch", "Cowbell oct"
 };
 static const int PAR_STEPS[NPAR] = { 3, 2, 16, 16, 16, 16, 5, 1, 2, 41, 2, 3, 8, 3, 4, 2, 2, GEN_NSTYLES, 12, 2, 10000, 5,
                                      /* 0.4.0: from the engine's ranges at load (g_steps) */ };
@@ -244,6 +246,7 @@ static const EngMap EMAP[] = {
     { P_LNOTE0 + 4, F_LANE0 + 4 }, { P_LNOTE0 + 5, F_LANE0 + 5 }, { P_LNOTE0 + 6, F_LANE0 + 6 },
     { P_LNOTE0 + 7, F_LANE0 + 7 }, { P_LNOTE0 + 8, F_LANE0 + 8 }, { P_LNOTE0 + 9, F_LANE0 + 9 },
     { P_LNOTE0 + 10, F_LANE0 + 10 }, { P_LNOTE0 + 11, F_LANE0 + 11 }, { P_LNOTE0 + 12, F_LANE0 + 12 },
+    { P_COWBCH, F_COWB_CHAN }, { P_COWBOCT, F_COWB_OCT },   /* 0.7.4 (Grumo, 2026-12-19) */
 };
 _Static_assert(P_LNOTE_LAST - P_LNOTE0 == L_CYM - L_KICK && L_CYM + 1 == L_SIM1, "0.7.3's lane notes: Kick .. Cymbal");
 /* 0.6.9: which GEN-1 part each Mode / Octave parameter is (the drums have none here) */
@@ -1069,8 +1072,9 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
                 if (k != s->applied[EMAP[i].par]) {
                     s->applied[EMAP[i].par] = k;
                     br_set(EMAP[i].id, g_lo[EMAP[i].par] + k, block_ns);
-                    if (EMAP[i].par >= P_TZOFS0 && EMAP[i].par <= P_TZOFS_LAST)
-                        s->tz_force = 1;            /* (0.5.8: an offset: the Tanzbaer's sound again) */
+                    if ((EMAP[i].par >= P_TZOFS0 && EMAP[i].par <= P_TZOFS_LAST) || EMAP[i].par == P_COWBCH)
+                        s->tz_force = 1;            /* (0.5.8: an offset: the Tanzbaer's sound again; 0.7.4: the
+                                                       cowbell's channel decides its line, F_BELL, there too) */
                 }
             }
         }
@@ -1804,6 +1808,10 @@ static void param_text(Inst *s, int i, char *dst)
             snprintf(b, sizeof b, "%s", gen_mode_name(MELODIC[i - P_MODE0], v));
         else if (i >= P_LNOTE0 && i <= P_LNOTE_LAST)   /* (0.7.3: the MPC's note names, C-2 = 0, as the Simmons') */
             snprintf(b, sizeof b, "%s%d %d", KEY_TXT[(v & 127) % 12], (v & 127) / 12 - 2, v & 127);
+        else if (i == P_COWBCH)                    /* (0.7.4) */
+            snprintf(b, sizeof b, v ? "%d" : "Drums", v);
+        else if (i == P_COWBOCT)                   /* (0.7.4: the octave of its notes: C3 + 12 x this) */
+            snprintf(b, sizeof b, "C%d", 3 + v);
         else if (i <= P_FLAIR_LAST || (i >= P_GLEN0 && i <= P_GROT_LAST) || (i == P_MBTUNE && v))
             snprintf(b, sizeof b, "%d", v);
         else if (i <= P_OCT_LAST || i == P_MBXPOSE || (i >= P_JVVEL0 && i <= P_JVVEL_LAST))
