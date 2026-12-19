@@ -141,6 +141,8 @@ object F {
     const val PV_DRUM = 0
     const val PV_MONO = 1
     const val PV_POLY = 2
+    const val SND_MIDI = 0
+    const val SND_DRUMS = 1
     const val PK_CC = 0
     const val PK_PC = 1
     const val PK_TEMPO = 2

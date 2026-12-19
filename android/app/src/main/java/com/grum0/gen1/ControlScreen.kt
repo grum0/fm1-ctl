@@ -113,6 +113,14 @@ private fun InstrumentPage(s: Store, instNames: List<String>) {
     val prof = s.profiles[t]
     Pick("Instrument", instNames[t], instNames) { s.chooseCcTarget(it) }
     if (ins.dev == F.DV_TANZBAR) {
+        if (ins.out != F.SND_MIDI) {                        // 0.9.0: the built-in drums, a Tanzbär of their own
+            Text(
+                "The built-in drums play the Tanzbär's controls, in its section above (they follow the style).",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            ValueSlider("Volume  (CC 7)", s.ccValue(t, 7), { s.setCc(t, 7, it) })
+            return
+        }
         Text("The Tanzbär's controls are in its section above (they follow the style).", style = MaterialTheme.typography.bodySmall)
         return
     }

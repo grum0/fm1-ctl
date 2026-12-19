@@ -1,0 +1,543 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SND: GEN-1's built-in sounds. See snd.h. */
+#include "snd.h"
+#include "snd_tanz.h"
+#include <math.h>
+#include <string.h>
+
+#define TWO_PI 6.28318531f
+
+/* the Tanzbär Lite's notes (36 kick ... 47 cymbal), as voices; -1 none */
+static const int8_t NOTE_DRUM[12] = {SD_BD, SD_SD, SD_RS, SD_OH, SD_TT, SD_CP, -1, SD_HH, SD_CO, SD_CB, SD_CL, SD_CY};
+/* each voice's level in the mix, and its place (0 left, 1 right; the tom and conga have a pan controller) */
+static const float LEVEL[SND_NDRUM] = {1.00f, 0.80f, 0.50f, 0.80f, 0.80f, 0.70f, 0.45f, 0.45f, 0.60f, 0.60f, 0.50f};
+static const float PLACE[SND_NDRUM] = {0.50f, 0.50f, 0.45f, 0.50f, 0.50f, 0.50f, 0.40f, 0.62f, 0.58f, 0.58f, 0.60f};
+/* the 808's six square waves for the hats, cymbal (Hz) */
+static const float METAL[6] = {205.3f, 304.4f, 369.6f, 522.7f, 540.0f, 800.0f};
+
+/* ------------------------------------------------------------------------------------------ small parts --- */
+
+static float soft(float x)                       /* a soft clip (tanh-like, 1:1 near 0, ±1 beyond ±3) */
+{
+    if (x > 3.0f)
+        return 1.0f;
+    if (x < -3.0f)
+        return -1.0f;
+    return x * (27.0f + x * x) / (27.0f + 9.0f * x * x);
+}
+
+static float white(snd_t *s)                     /* -1..1 */
+{
+    s->noise = s->noise * 1664525u + 1013904223u;
+    return (float)(int32_t)s->noise * (1.0f / 2147483648.0f);
+}
+
+static void svf_set(const snd_t *s, snd_svf_t *f, float fc, float q)   /* (Cytomic's trapezoidal state-variable) */
+{
+    const float top = 0.42f * (float)s->rate;
+    float g;
+    if (fc > top)
+        fc = top;
+    if (fc < 20.0f)
+        fc = 20.0f;
+    g = tanf(3.14159265f * fc * s->inv);
+    f->k = 1.0f / q;
+    f->a1 = 1.0f / (1.0f + g * (g + f->k));
+    f->a2 = g * f->a1;
+    f->a3 = g * f->a2;
+    f->ic1 = f->ic2 = 0.0f;
+}
+
+static float svf_run(snd_svf_t *f, float x, float *lp, float *hp)       /* returns the band-pass */
+{
+    const float v3 = x - f->ic2, v1 = f->a1 * f->ic1 + f->a2 * v3, v2 = f->ic2 + f->a2 * f->ic1 + f->a3 * v3;
+    f->ic1 = 2.0f * v1 - f->ic1;
+    f->ic2 = 2.0f * v2 - f->ic2;
+    if (lp)
+        *lp = v2;
+    if (hp)
+        *hp = x - f->k * v1 - v2;
+    return v1;
+}
+
+static float fdec(const snd_t *s, float ms)      /* the factor per frame that falls 40 dB in ms */
+{
+    if (ms < 0.5f)
+        ms = 0.5f;
+    return expf(-4.60517f * 1000.0f / (ms * (float)s->rate));
+}
+
+static float decay_ms(int cc, int v)             /* a decay controller's length (ms to -40 dB), as measured */
+{
+    static const float AT[5] = {0.0f, 32.0f, 64.0f, 96.0f, 127.0f};
+    for (int i = 0; i < SNDT_NDECAY; i++) {
+        if (SNDT_DECAY[i].cc != cc)
+            continue;
+        for (int k = 0; k < 4; k++)
+            if ((float)v <= AT[k + 1] || k == 3) {
+                const float a = logf((float)SNDT_DECAY[i].ms[k]), b = logf((float)SNDT_DECAY[i].ms[k + 1]);
+                return expf(a + (b - a) * ((float)v - AT[k]) / (AT[k + 1] - AT[k]));
+            }
+    }
+    return 200.0f;
+}
+
+static float tune_hz(int cc, int v)              /* a tune controller's pitch (Hz), from the measured notes */
+{
+    for (int i = 0; i < SNDT_NTUNE; i++) {
+        const int n = SNDT_TUNE[i].n;
+        int k = 0;
+        float note;
+        if (SNDT_TUNE[i].cc != cc)
+            continue;
+        while (k < n - 2 && v > SNDT_TUNE[i].val[k + 1])
+            k++;                                 /* (the segment it is on, or the end one it is beyond) */
+        note = (float)SNDT_TUNE[i].note[k] + (float)(SNDT_TUNE[i].note[k + 1] - SNDT_TUNE[i].note[k]) *
+               (float)(v - SNDT_TUNE[i].val[k]) / (float)(SNDT_TUNE[i].val[k + 1] - SNDT_TUNE[i].val[k]);
+        return 440.0f * exp2f((note - 69.0f) / 12.0f);
+    }
+    return 440.0f;
+}
+
+static float c01(const snd_t *s, int cc) { return (float)s->cc[cc] * (1.0f / 127.0f); }
+
+static void place(snd_voice_t *v, float p)       /* constant power, 1 each side in the middle */
+{
+    v->pl = 1.41421356f * cosf(p * 1.57079633f);
+    v->pr = 1.41421356f * sinf(p * 1.57079633f);
+}
+
+/* ------------------------------------------------------------------------------------------- the voices --- */
+
+static void retune(snd_t *s, int d)              /* a voice's pitch from its tune controller (at the hit, or live) */
+{
+    snd_voice_t *v = &s->v[d];
+    switch (d) {
+    case SD_BD: v->base = tune_hz(3, s->cc[3]); break;
+    case SD_TT: v->base = tune_hz(19, s->cc[19]); break;
+    case SD_CO: v->base = tune_hz(79, s->cc[79]); break;
+    case SD_CL: v->base = tune_hz(86, s->cc[86]); break;
+    case SD_CB:
+        v->base = tune_hz(84, s->cc[84]);
+        v->inc[0] = v->base * s->inv;
+        v->inc[1] = v->base * 1.48148f * s->inv;     /* (the 808's 540 and 800 Hz) */
+        svf_set(s, &v->f[0], v->base * 1.48148f * 1.2f, 0.9f);
+        break;
+    case SD_CY: {
+        const float k = exp2f(c01(s, 89) - 0.5f);
+        for (int i = 0; i < 6; i++)
+            v->inc[i] = METAL[i] * k * s->inv;
+        break;
+    }
+    default: break;
+    }
+}
+
+static void hit(snd_t *s, int d, int vel)
+{
+    snd_voice_t *v = &s->v[d];
+    const float g = (float)vel / 127.0f;
+    v->click = v->on ? v->last : 0.0f;           /* a retrigger: the step it makes is faded out over 1.5 ms */
+    v->cdec = fdec(s, 6.0f);
+    v->gain = LEVEL[d] * g * (0.3f + 0.7f * g);
+    v->t = 0;
+    v->on = 1;
+    v->amp = 1.0f;
+    v->amp2 = 0.0f;
+    v->dec2 = 0.0f;
+    v->sweep = 0.0f;
+    v->sdec = 0.0f;
+    place(v, PLACE[d]);
+    retune(s, d);
+    switch (d) {
+    case SD_BD: {
+        const float tone = c01(s, 2);
+        v->ph[0] = 0.0f;
+        v->sweep = 1.5f + 4.0f * tone;
+        v->sdec = expf(-1.0f / (0.007f * (float)s->rate));
+        v->dec = fdec(s, decay_ms(64, s->cc[64]));
+        v->amp2 = 0.08f + 0.35f * tone;          /* the beater's click */
+        v->dec2 = fdec(s, 7.0f);
+        v->drive = 1.2f + 2.5f * tone;
+        svf_set(s, &v->f[0], 2500.0f, 0.7f);
+        break;
+    }
+    case SD_SD: {
+        const float k = exp2f(c01(s, 11) - 0.5f), ms = decay_ms(67, s->cc[67]);
+        v->ph[0] = v->ph[1] = 0.0f;
+        v->inc[0] = 185.0f * k * s->inv;
+        v->inc[1] = 330.0f * k * s->inv;
+        v->sweep = 0.4f;
+        v->sdec = expf(-1.0f / (0.012f * (float)s->rate));
+        v->dec = fdec(s, ms * 0.55f);
+        v->amp2 = 1.0f;
+        v->dec2 = fdec(s, ms);
+        svf_set(s, &v->f[0], 1800.0f, 0.7f);
+        svf_set(s, &v->f[1], 9000.0f, 0.7f);
+        break;
+    }
+    case SD_RS:
+        v->ph[0] = v->ph[1] = 0.0f;
+        v->inc[0] = 455.0f * s->inv;
+        v->inc[1] = 1667.0f * s->inv;
+        v->dec = fdec(s, 25.0f);
+        v->amp2 = 1.0f;
+        v->dec2 = fdec(s, 15.0f);
+        svf_set(s, &v->f[0], 3000.0f, 0.7f);
+        break;
+    case SD_CP: {
+        const int nb = 2 + (int)(c01(s, 77) * 3.0f + 0.5f);
+        v->sp = (uint32_t)((0.004f + 0.010f * c01(s, 76)) * (float)s->rate);
+        v->rem = (uint8_t)(nb - 1);
+        v->next = v->sp;
+        v->dec2 = fdec(s, (float)v->sp * 1000.0f * s->inv * 0.8f);   /* (a burst) */
+        v->tail = fdec(s, decay_ms(75, s->cc[75]));
+        v->dec = v->dec2;
+        svf_set(s, &v->f[0], 700.0f * exp2f(2.3f * c01(s, 18)), 1.3f);
+        break;
+    }
+    case SD_TT:
+        v->ph[0] = 0.0f;
+        v->sweep = 0.35f;
+        v->sdec = expf(-1.0f / (0.025f * (float)s->rate));
+        v->dec = fdec(s, decay_ms(20, s->cc[20]));
+        v->amp2 = 0.15f;
+        v->dec2 = fdec(s, 25.0f);
+        svf_set(s, &v->f[0], 4000.0f, 0.7f);
+        place(v, c01(s, 73));
+        break;
+    case SD_CO:
+        v->ph[0] = 0.0f;
+        v->sweep = 0.12f;
+        v->sdec = expf(-1.0f / (0.006f * (float)s->rate));
+        v->dec = fdec(s, decay_ms(78, s->cc[78]));
+        v->amp2 = 1.0f;
+        v->dec2 = fdec(s, 40.0f);
+        place(v, c01(s, 82));
+        break;
+    case SD_CB:
+        v->dec = fdec(s, decay_ms(85, s->cc[85]));
+        v->amp2 = 1.0f;
+        v->dec2 = fdec(s, 25.0f);
+        break;
+    case SD_CL:
+        v->ph[0] = 0.0f;
+        v->dec = fdec(s, decay_ms(87, s->cc[87]));
+        break;
+    case SD_HH:
+    case SD_OH:
+        for (int i = 0; i < 6; i++)
+            v->inc[i] = METAL[i] * s->inv;
+        v->dec = fdec(s, decay_ms(d == SD_HH ? 91 : 90, s->cc[d == SD_HH ? 91 : 90]));
+        svf_set(s, &v->f[0], 10000.0f, 0.9f);
+        svf_set(s, &v->f[1], 7500.0f, 0.7f);
+        if (d == SD_HH && s->v[SD_OH].on)
+            s->v[SD_OH].dec = fdec(s, 15.0f);    /* the closed hat chokes the open one */
+        break;
+    case SD_CY: {
+        const float ms = decay_ms(88, s->cc[88]);
+        v->dec = fdec(s, ms);
+        v->amp2 = 1.0f;
+        v->dec2 = fdec(s, ms * 0.6f);
+        svf_set(s, &v->f[0], 3500.0f * exp2f(c01(s, 89) - 0.5f), 1.2f);
+        svf_set(s, &v->f[1], 7500.0f, 0.7f);
+        break;
+    }
+    default: break;
+    }
+}
+
+static float sq(float ph) { return ph < 0.5f ? 1.0f : -1.0f; }
+
+static float blep(float t, float dt)             /* the step correction near a square's edge (PolyBLEP) */
+{
+    if (t < dt) {
+        t /= dt;
+        return t + t - t * t - 1.0f;
+    }
+    if (t > 1.0f - dt) {
+        t = (t - 1.0f) / dt;
+        return t * t + t + t + 1.0f;
+    }
+    return 0.0f;
+}
+
+static float sq_bl(float ph, float dt)           /* a square with its edges smoothed */
+{
+    float h = ph + 0.5f;
+    if (h >= 1.0f)
+        h -= 1.0f;
+    return sq(ph) + blep(ph, dt) - blep(h, dt);
+}
+
+static float step(float *ph, float inc)
+{
+    *ph += inc;
+    if (*ph >= 1.0f)
+        *ph -= 1.0f;
+    return *ph;
+}
+
+static float metal(snd_voice_t *v)               /* the six squares, -1..1 */
+{
+    float x = 0.0f;
+    for (int i = 0; i < 6; i++)
+        x += sq(step(&v->ph[i], v->inc[i]));
+    return x * (1.0f / 6.0f);
+}
+
+static float voice(snd_t *s, int d)              /* one frame of a sounding voice, mono */
+{
+    snd_voice_t *v = &s->v[d];
+    float x = 0.0f, lp, hp;
+    switch (d) {
+    case SD_BD: {
+        const float f = v->base * (1.0f + v->sweep);
+        v->sweep *= v->sdec;
+        x = soft(v->drive * sinf(TWO_PI * step(&v->ph[0], f * s->inv))) / soft(v->drive) * v->amp;
+        svf_run(&v->f[0], white(s), 0, &hp);
+        x += hp * v->amp2;
+        break;
+    }
+    case SD_SD: {
+        const float k = 1.0f + v->sweep, nl = c01(s, 13);
+        float n;
+        v->sweep *= v->sdec;
+        x = (0.6f * sinf(TWO_PI * step(&v->ph[0], v->inc[0] * k)) + 0.4f * sinf(TWO_PI * step(&v->ph[1], v->inc[1] * k)))
+            * v->amp * (1.0f - 0.4f * nl);
+        svf_run(&v->f[0], white(s), 0, &hp);
+        svf_run(&v->f[1], hp, &n, 0);
+        x += n * v->amp2 * nl * 1.6f;
+        break;
+    }
+    case SD_RS:
+        svf_run(&v->f[0], white(s), 0, &hp);
+        x = soft(2.0f * (0.5f * sinf(TWO_PI * step(&v->ph[0], v->inc[0])) * v->amp +
+                         (0.6f * sinf(TWO_PI * step(&v->ph[1], v->inc[1])) + 0.3f * hp) * v->amp2));
+        break;
+    case SD_CP:
+        if (v->rem && v->t >= v->next) {         /* the next burst */
+            v->amp = 1.0f;
+            v->rem--;
+            v->next += v->sp;
+            if (!v->rem)
+                v->dec = v->tail;
+        }
+        x = svf_run(&v->f[0], white(s), 0, 0) * v->amp * 2.2f;
+        break;
+    case SD_TT: {
+        const float f = v->base * (1.0f + v->sweep);
+        v->sweep *= v->sdec;
+        svf_run(&v->f[0], white(s), &lp, 0);
+        x = sinf(TWO_PI * step(&v->ph[0], f * s->inv)) * v->amp + lp * v->amp2;
+        break;
+    }
+    case SD_CO: {
+        const float f = v->base * (1.0f + v->sweep);
+        float p;
+        v->sweep *= v->sdec;
+        p = step(&v->ph[0], f * s->inv);
+        x = (sinf(TWO_PI * p) + 0.1f * sinf(2.0f * TWO_PI * p) * v->amp2) * v->amp;
+        break;
+    }
+    case SD_CB: {
+        const float a = sq_bl(step(&v->ph[0], v->inc[0]), v->inc[0]), b = sq_bl(step(&v->ph[1], v->inc[1]), v->inc[1]);
+        const float m = 0.5f * (a + b);
+        x = (1.6f * svf_run(&v->f[0], m, 0, 0) + 0.3f * m) * (0.65f * v->amp + 0.35f * v->amp2);
+        break;
+    }
+    case SD_CL:
+        x = sinf(TWO_PI * step(&v->ph[0], v->base * s->inv)) * v->amp;
+        break;
+    case SD_HH:
+    case SD_OH: {
+        const float m = metal(v) + 0.3f * white(s);
+        svf_run(&v->f[1], 2.0f * svf_run(&v->f[0], m, 0, 0), 0, &hp);
+        x = hp * v->amp;
+        break;
+    }
+    case SD_CY: {
+        const float m = metal(v) + 0.2f * white(s), tone = c01(s, 92);
+        const float lo = svf_run(&v->f[0], m, 0, 0);
+        svf_run(&v->f[1], m, 0, &hp);
+        x = 1.5f * lo * (1.0f - 0.6f * tone) * v->amp + hp * (0.4f + 0.8f * tone) * v->amp2;
+        break;
+    }
+    default: break;
+    }
+    v->amp *= v->dec;
+    v->amp2 *= v->dec2;
+    v->t++;
+    x = x * v->gain + v->click;
+    v->click *= v->cdec;
+    v->last = x;
+    if (v->amp < 1e-4f && v->amp2 < 1e-4f && !v->rem && v->click * v->click < 1e-10f)
+        v->on = 0;
+    return x;
+}
+
+/* ----------------------------------------------------------------------------------------------- the kit --- */
+
+static void drums_defaults(snd_t *s)
+{
+    memset(s->cc, 64, sizeof s->cc);
+    s->cc[7] = 100;                              /* the kit's volume */
+}
+
+static void all_off(snd_t *s)
+{
+    for (int d = 0; d < SND_NDRUM; d++) {
+        s->v[d].rem = 0;
+        if (s->v[d].on)
+            s->v[d].dec = s->v[d].dec2 = fdec(s, 10.0f);
+    }
+}
+
+static void drums_midi(snd_t *s, const uint8_t *m, int len)
+{
+    const int k = m[0] & 0xF0;
+    if (k == 0x90 && len >= 3 && m[2]) {
+        const int n = m[1] - 36;
+        if (n >= 0 && n < 12 && NOTE_DRUM[n] >= 0)
+            hit(s, NOTE_DRUM[n], m[2]);
+    } else if (k == 0xB0 && len >= 3) {
+        const int c = m[1] & 127;
+        if (c == 120 || c == 123)
+            all_off(s);
+        else if (c == 121)
+            drums_defaults(s);
+        else {
+            s->cc[c] = m[2] & 127;
+            if (c == 84 && s->v[SD_CB].on)
+                retune(s, SD_CB);                /* (the melodic cowbell: a held note follows its tune) */
+        }
+    }
+}
+
+/* ------------------------------------------------------------------------------------------------ the API --- */
+
+void snd_set_rate(snd_t *s, int rate)
+{
+    s->rate = rate < 8000 ? 8000 : rate;
+    s->inv = 1.0f / (float)s->rate;
+}
+
+void snd_init(snd_t *s, int rate)
+{
+    memset(s, 0, sizeof *s);
+    snd_set_rate(s, rate);
+    s->noise = 0x12345678u;
+    drums_defaults(s);
+}
+
+void snd_set_chan(snd_t *s, int ch, int kit)
+{
+    if (ch >= 0 && ch < 16)
+        __atomic_store_n(&s->chan_kit[ch], (uint8_t)(kit > 0 && kit < SND_NKIT ? kit : 0), __ATOMIC_RELAXED);
+}
+
+int snd_chan(const snd_t *s, int ch)
+{
+    return ch >= 0 && ch < 16 ? __atomic_load_n(&s->chan_kit[ch], __ATOMIC_RELAXED) : 0;
+}
+
+int snd_push(snd_t *s, int64_t when, int now, const uint8_t *m, int len)
+{
+    const uint32_t w = __atomic_load_n(&s->qw, __ATOMIC_RELAXED), r = __atomic_load_n(&s->qr, __ATOMIC_ACQUIRE);
+    snd_ev_t *e;
+    if (len < 1 || len > 3)
+        return 1;
+    if (w - r >= SND_QN) {
+        __atomic_add_fetch(&s->dropped, 1u, __ATOMIC_RELAXED);
+        return 0;
+    }
+    e = &s->q[w & (SND_QN - 1u)];
+    e->when = when;
+    e->now = (uint8_t)(now != 0);
+    e->len = (uint8_t)len;
+    memcpy(e->m, m, (size_t)len);
+    __atomic_store_n(&s->qw, w + 1u, __ATOMIC_RELEASE);
+    return 1;
+}
+
+void snd_midi(snd_t *s, const uint8_t *m, int len)
+{
+    if (len < 1 || m[0] < 0x80 || m[0] >= 0xF0)
+        return;
+    switch (snd_chan(s, m[0] & 15)) {
+    case SND_DRUMS: drums_midi(s, m, len); break;
+    default: break;
+    }
+}
+
+void snd_run(snd_t *s, float *lr, int n)
+{
+    const float vol = (float)s->cc[7] * (1.0f / 100.0f) * 0.8f;
+    memset(lr, 0, (size_t)n * 2u * sizeof *lr);
+    for (int d = 0; d < SND_NDRUM; d++) {
+        snd_voice_t *v = &s->v[d];
+        for (int i = 0; i < n && v->on; i++) {
+            const float x = voice(s, d);
+            lr[2 * i] += x * v->pl;
+            lr[2 * i + 1] += x * v->pr;
+        }
+    }
+    for (int i = 0; i < 2 * n; i++)
+        lr[i] = soft(lr[i] * vol);
+}
+
+int64_t snd_render(snd_t *s, float *lr, int n, int64_t t0)
+{
+    uint32_t r = __atomic_load_n(&s->qr, __ATOMIC_RELAXED);
+    const uint32_t w = __atomic_load_n(&s->qw, __ATOMIC_ACQUIRE);
+    int32_t off[SND_PN];
+    int64_t late = 0;
+    int pos = 0, keep = 0;
+    while (r != w && s->npend < SND_PN)
+        s->pend[s->npend++] = s->q[r++ & (SND_QN - 1u)];
+    __atomic_store_n(&s->qr, r, __ATOMIC_RELEASE);
+    for (int i = 0; i < s->npend; i++) {         /* each message's frame in this block (n or more: a later one) */
+        const snd_ev_t *e = &s->pend[i];
+        const int64_t d = e->when - t0;
+        if (e->now || d <= 0) {
+            off[i] = 0;
+            if (!e->now && -d > late)
+                late = -d;
+        } else
+            off[i] = d >= (int64_t)1000000000 ? n : (int32_t)(d * s->rate / 1000000000LL);
+    }
+    for (;;) {                                   /* in frame order (then the order they came in) */
+        int best = -1;
+        for (int i = 0; i < s->npend; i++)
+            if (off[i] < n && off[i] >= 0 && (best < 0 || off[i] < off[best]))
+                best = i;
+        if (best < 0)
+            break;
+        if (off[best] > pos) {
+            snd_run(s, lr + 2 * pos, off[best] - pos);
+            pos = off[best];
+        }
+        {
+            const snd_ev_t *e = &s->pend[best];
+            const int note_on = (e->m[0] & 0xF0) == 0x90 && e->len >= 3 && e->m[2];
+            if (!(note_on && t0 - e->when > SND_STALE_NS))   /* (a note long overdue: the stream was stopped) */
+                snd_midi(s, e->m, e->len);
+        }
+        off[best] = -1;                          /* (done) */
+    }
+    if (pos < n)
+        snd_run(s, lr + 2 * pos, n - pos);
+    for (int i = 0; i < s->npend; i++)           /* the rest wait for a later block */
+        if (off[i] >= 0)
+            s->pend[keep++] = s->pend[i];
+    s->npend = keep;
+    return late;
+}
+
+int snd_sounding(const snd_t *s)
+{
+    int k = 0;
+    for (int d = 0; d < SND_NDRUM; d++)
+        k += s->v[d].on;
+    return k;
+}

@@ -12,7 +12,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /** A piece of hardware on the MIDI splitter: its profile in the generators and the channel it listens on. */
-data class Instrument(val key: String, val name: String, val dev: Int, val defChan: Int)
+/** An instrument of the list; [out] is F.SND_MIDI, or the built-in kit that plays it (0.9.0). */
+data class Instrument(val key: String, val name: String, val dev: Int, val defChan: Int, val out: Int = F.SND_MIDI)
 
 // The instrument list and each part's default (INSTRUMENTS, DEFAULT_TARGET) are in InstrumentData.kt, generated
 // from tools/profiles/instruments.tsv (0.7.7: the one list, shared with the core and the MPC plugin).
@@ -177,7 +178,8 @@ class Store(ctx: Context) {
     }
 
     // ------------------------------------------------------------------ the Tanzbär's sound per style and key --
-    private fun tanzIndex() = INSTRUMENTS.indexOfFirst { it.dev == F.DV_TANZBAR }
+    private fun tanzIndex() =   // (0.9.0: the drum part's, when it is the Tanzbär or the built-in drums)
+        target[F.GP_DRUMS].takeIf { INSTRUMENTS[it].dev == F.DV_TANZBAR } ?: INSTRUMENTS.indexOfFirst { it.dev == F.DV_TANZBAR }
 
     // 0.5.6: MIDI export (not saved; Rig → Export MIDI)
     var exportBars by mutableIntStateOf(8)
@@ -323,8 +325,64 @@ class Store(ctx: Context) {
         Native.nSet(F.KEYS_CHAN, chan[keysTarget] - 1)
         Native.nSet(F.SEQ_CH, chan[seqTarget] - 1)
         INSTRUMENTS.indexOfFirst { it.dev == F.DV_ST224 }.takeIf { it >= 0 }?.let { Native.nSet(F.CHOP_CHAN, chan[it] - 1) }   // (the chop part: the ST-224's)
+        applySound()
         refreshAll()
         touch()
+    }
+
+    // ------------------------------------------------------------------ the built-in sounds (0.9.0) --
+    /** The phone's audio out is open (a built-in instrument is in use), the last error opening it (0 none), and a line
+     *  about it for the Rig page. */
+    var audioOn by mutableStateOf(false)
+        private set
+    var audioErr by mutableIntStateOf(0)
+        private set
+    var audioText by mutableStateOf("")
+        private set
+    private val audioInfo = IntArray(8)
+    private var audioPolled = 0L
+
+    /** The built-in instruments some part, the keys or the sequencer plays. */
+    fun builtInUsed() = (target.toList() + keysTarget + seqTarget).distinct().filter { INSTRUMENTS[it].out != F.SND_MIDI }
+
+    /** Each channel's kit (a built-in instrument in use takes its channel: what goes on it plays on the phone instead
+     *  of going to MIDI out), and the audio out open while one is in use. Opened, the kit starts from its defaults:
+     *  the style's sound and the instrument pages' values go to it, as when a MIDI output opens. */
+    private fun applySound() {
+        val used = builtInUsed()
+        val kit = IntArray(16)
+        used.forEach { kit[chan[it] - 1] = INSTRUMENTS[it].out }
+        for (ch in 0 until 16) Native.nSndChan(ch, kit[ch])
+        val on = used.isNotEmpty()
+        if (on == audioOn) return
+        audioErr = Native.nAudio(on)
+        audioOn = on
+        audioPolled = 0L
+        if (on) {
+            sendTanzAll()
+            applyTanzSound()
+            sendProfiles()
+        }
+    }
+
+    private fun pollAudio() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - audioPolled < 500) return
+        audioPolled = now
+        if (!audioOn) {
+            if (audioText.isNotEmpty()) audioText = ""
+            return
+        }
+        Native.nAudioInfo(audioInfo)
+        val a = audioInfo
+        val t = when {
+            a[0] == 0 -> "The phone's audio out did not open (error ${a[7]}); trying again."
+            else -> "Playing on the phone: ${a[1]} Hz, ${a[3]} frames of buffer" +
+                (if (a[4] > 0) ", ${a[4]} ms behind MIDI out" else "") +
+                (if (a[5] > 0) ", ${a[5]} underruns" else "") +
+                (if (a[6] > 0) ", ${a[6]} messages dropped" else "") + "."
+        }
+        if (t != audioText) audioText = t
     }
 
     fun setChan(inst: Int, c: Int) {
@@ -418,14 +476,14 @@ class Store(ctx: Context) {
             vals[id] = Native.nGet(id)
         }
         tanz[cc] = v
-        sendCc(0, cc, v)
+        sendCc(tanzIndex(), cc, v)           // (0.9.0: the drum part's Tanzbär, or the built-in drums)
         touch()
     }
 
     fun tanzValue(cc: Int): Int = tanz[cc] ?: 64
 
     /** The Tanzbär's controllers as last left, sent again when the MIDI output opens, so the unit matches the sliders. */
-    fun sendTanzAll() = tanz.forEach { (cc, v) -> sendCc(0, cc, v) }
+    fun sendTanzAll() = tanzIndex().let { ti -> tanz.forEach { (cc, v) -> sendCc(ti, cc, v) } }
 
     /** 0.5.8: a step of the pattern grid: nothing → locked on → knocked out → nothing. */
     fun cycleLock(lane: Int, step: Int) {
@@ -499,7 +557,7 @@ class Store(ctx: Context) {
      *  first, then the controllers moved, then the tempo. The Tanzbär's go with its own sound. Screen side only. */
     fun sendProfiles() {
         INSTRUMENTS.forEachIndexed { i, ins ->
-            if (ins.dev == F.DV_TANZBAR) return@forEachIndexed
+            if (ins.dev == F.DV_TANZBAR && ins.out == F.SND_MIDI) return@forEachIndexed   // (the built-in drums: its volume)
             val pre = ins.key + ":"
             ccVals["${pre}pc"]?.let { Native.nSend(0xC0 or (chan[i] - 1), it.coerceIn(0, 127), 0) }
             ccVals.filterKeys { it.startsWith(pre) }.forEach { (k, v) -> k.removePrefix(pre).toIntOrNull()?.let { sendCc(i, it, v) } }
@@ -558,6 +616,7 @@ class Store(ctx: Context) {
             val b = Native.nLaneSteps(l)
             if (lanes[l] != b) lanes[l] = b
         }
+        pollAudio()
         if (dirty && SystemClock.elapsedRealtime() - dirtyAt > 1500) save()
     }
 

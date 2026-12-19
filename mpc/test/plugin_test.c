@@ -380,11 +380,12 @@ int main(void)
                 e->setParameter(e, P_TZOFS0, 127.0f / 254.0f);
                 /* 0.6.6: the instruments from the core's list, as the plugin's own table had them */
                 {
+                    /* (0.7.7: the app's built-in drums at the end; here, for now, the Tanzbaer's MIDI on channel 10) */
                     static const char *shortn[] = { "Tanzbaer", "MBase 11", "MB-33", "Hades", "Monologue", "JV-1010",
-                                                    "JV-1010 pt 2", "Volca FM", "Other", "ST-224" };
-                    static const int chans[] = { 4, 8, 12, 9, 3, 13, 7, 2, 16, 1 }, defs[GEN_NPARTS] = { 0, 5, 7, 2, 4, 1, 6 };
-                    int same = NINST == 10;
-                    for (int i = 0; i < NINST && i < 10; i++) {
+                                                    "JV-1010 pt 2", "Volca FM", "Other", "ST-224", "GEN-1 drums" };
+                    static const int chans[] = { 4, 8, 12, 9, 3, 13, 7, 2, 16, 1, 10 }, defs[GEN_NPARTS] = { 0, 5, 7, 2, 4, 1, 6 };
+                    int same = NINST == 11 && INST[10].dev == DV_TANZBAR;
+                    for (int i = 0; i < NINST && i < 11; i++) {
                         e->setParameter(e, P_SND_INST, (float)i / (float)(NINST - 1));
                         e->dispatcher(e, effGetParamDisplay, P_SND_INST, 0, buf, 0.0f);
                         same &= !strcmp(buf, shortn[i]) && INST[i].chan == chans[i];

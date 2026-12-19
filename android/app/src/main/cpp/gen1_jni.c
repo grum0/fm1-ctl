@@ -2,7 +2,8 @@
 /* GEN-1 for Android: the glue between Kotlin (Native.kt), the engine (gen1_engine.c) and the phone's MIDI service
  * (the NDK's AMidi). One thread makes the internal clock and the generators' bars; one mutex serialises it with the
  * screen and the MIDI input. Messages go out stamped with the time they should sound (CLOCK_MONOTONIC, the same
- * clock as System.nanoTime), so a late thread does not make late notes. */
+ * clock as System.nanoTime), so a late thread does not make late notes. A channel a built-in kit plays (0.9.0) goes
+ * to the kits' queue instead (gen1_audio.c, app/snd.c), with the same stamps. */
 #include <jni.h>
 #include <amidi/AMidi.h>
 #include <android/log.h>
@@ -13,6 +14,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include "gen1_engine.h"
+#include "gen1_audio.h"
 
 #define TAG "GEN-1"
 #define PERIOD_NS 4000000L               /* the thread wakes every 4 ms; the engine looks 30 ms ahead */
@@ -160,6 +162,11 @@ static void mon_put(int dir, int64_t t, const uint8_t *m, int len)
 static void sink(void *ud, int64_t when, const uint8_t *m, int len)   /* (mu held) */
 {
     (void)ud;
+    if (len >= 1 && m[0] >= 0x80 && m[0] < 0xF0 && snd_chan(&gen1_snd, m[0] & 15)) {   /* (0.9.0: a built-in kit's) */
+        snd_push(&gen1_snd, when, when <= now_ns(), m, len);
+        mon_put(0, when, m, len);
+        return;
+    }
     if (!out_port)
         return;                          /* (not tracked: it never went out) */
     if (AMidiInputPort_sendWithTimestamp(out_port, m, (size_t)len, when <= now_ns() ? 0 : when) >= 0) {
@@ -178,6 +185,7 @@ static void *loop(void *arg)
         eng_pump(now_ns());
         rep_run(now_ns());
         pthread_mutex_unlock(&mu);
+        gen1_audio_poll();               /* (0.9.0: the built-in sounds' stream, outside the lock) */
         nanosleep(&nap, 0);
     }
     return 0;
@@ -190,6 +198,7 @@ JNIEXPORT void JNICALL J(nInit)(JNIEnv *env, jobject self)
     (void)env, (void)self;
     pthread_mutex_lock(&mu);
     if (!inited) {
+        gen1_audio_init();
         eng_init(sink, 0);
         inited = 1;
     }
@@ -210,6 +219,7 @@ JNIEXPORT void JNICALL J(nShutdown)(JNIEnv *env, jobject self)
         thr_run = 0;
         pthread_join(thr, 0);
     }
+    gen1_audio_set(0);
 }
 
 JNIEXPORT jint JNICALL J(nOpenOut)(JNIEnv *env, jobject self, jobject midi_device, jint port)
@@ -797,4 +807,26 @@ JNIEXPORT jint JNICALL J(nModeCount)(JNIEnv *env, jobject self, jint part)
 {
     (void)env, (void)self;
     return part >= 0 && part < GEN_NPARTS ? gen_nmodes(part) : 0;
+}
+
+/* 0.9.0: the built-in sounds. Which kit plays a channel (0 none: the channel goes to MIDI out), the output opened
+ * or closed (0, or an AAudio error), and its state for the screen (gen1_audio_info). */
+JNIEXPORT void JNICALL J(nSndChan)(JNIEnv *env, jobject self, jint ch, jint kit)
+{
+    (void)env, (void)self;
+    snd_set_chan(&gen1_snd, ch, kit);
+}
+
+JNIEXPORT jint JNICALL J(nAudio)(JNIEnv *env, jobject self, jboolean on)
+{
+    (void)env, (void)self;
+    return gen1_audio_set(on ? 1 : 0);
+}
+
+JNIEXPORT void JNICALL J(nAudioInfo)(JNIEnv *env, jobject self, jintArray out)
+{
+    int32_t a[8];
+    (void)self;
+    gen1_audio_info(a);
+    (*env)->SetIntArrayRegion(env, out, 0, 8, (const jint *)a);
 }

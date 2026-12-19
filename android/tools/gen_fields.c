@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "gen1_engine.h"
+#include "snd.h"
 
 /* 0.6.1: with "names" it prints field_names.h instead: every setting's name (the nearest listed one at or below it,
  * "+n" for a member of a group, e.g. "PART0+13"), by which preset slots store settings. So: list a group by its
@@ -102,6 +103,7 @@ static void fields(void)
     KN("DV_JV1010", DV_JV1010); KN("DV_VOLCAFM", DV_VOLCAFM); KN("DV_MBASE", DV_MBASE); KN("DV_TANZBAR", DV_TANZBAR);
     KN("DV_ST224", DV_ST224);
     KN("PV_DRUM", PV_DRUM); KN("PV_MONO", PV_MONO); KN("PV_POLY", PV_POLY);
+    KN("SND_MIDI", SND_MIDI); KN("SND_DRUMS", SND_DRUMS);                                      /* 0.9.0 */
     KN("PK_CC", PK_CC); KN("PK_PC", PK_PC); KN("PK_TEMPO", PK_TEMPO);
     KN("PI_CHAN", PI_CHAN); KN("PI_VOICES", PI_VOICES); KN("PI_PARTS", PI_PARTS); KN("PI_CUTOFF", PI_CUTOFF);
     KN("PI_NCC", PI_NCC); KN("PI_NDRUM", PI_NDRUM);

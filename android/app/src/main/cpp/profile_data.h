@@ -133,6 +133,31 @@ static const prof_cc_t PROF_CC[] = {
     {"Parameter 2", "Effect", "", PK_CC, 13, 0, 100, 50},
     {"Effect sync", "Effect", "", PK_CC, 81, 0, 127, 0},
     {"Effect BPM follows the tempo", "Effect", "", PK_TEMPO, 14, 0, 1, 0},
+    {"Bass drum tune", "Bass drum", "", PK_CC, 3, 0, 127, -1},
+    {"Bass drum tone", "Bass drum", "", PK_CC, 2, 0, 127, -1},
+    {"Bass drum decay", "Bass drum", "", PK_CC, 64, 0, 127, -1},
+    {"Snare drum tone", "Snare drum", "", PK_CC, 11, 0, 127, -1},
+    {"Snare drum decay", "Snare drum", "", PK_CC, 67, 0, 127, -1},
+    {"Snare drum noise", "Snare drum", "", PK_CC, 13, 0, 127, -1},
+    {"Claps decay", "Claps", "", PK_CC, 75, 0, 127, -1},
+    {"Claps filter", "Claps", "", PK_CC, 18, 0, 127, -1},
+    {"Claps attack", "Claps", "", PK_CC, 76, 0, 127, -1},
+    {"Claps trigger", "Claps", "", PK_CC, 77, 0, 127, -1},
+    {"Toms tune", "Toms", "", PK_CC, 19, 0, 127, -1},
+    {"Toms decay", "Toms", "", PK_CC, 20, 0, 127, -1},
+    {"Conga tune", "Conga", "", PK_CC, 79, 0, 127, -1},
+    {"Conga decay", "Conga", "", PK_CC, 78, 0, 127, -1},
+    {"Conga pan", "Conga", "", PK_CC, 82, 0, 127, -1},
+    {"Toms pan", "Toms", "", PK_CC, 73, 0, 127, -1},
+    {"Cowbell tune", "Cowbell", "", PK_CC, 84, 0, 127, -1},
+    {"Cowbell decay", "Cowbell", "", PK_CC, 85, 0, 127, -1},
+    {"Claves tune", "Claves", "", PK_CC, 86, 0, 127, -1},
+    {"Claves decay", "Claves", "", PK_CC, 87, 0, 127, -1},
+    {"Cymbal tune", "Cymbal", "", PK_CC, 89, 0, 127, -1},
+    {"Cymbal tone", "Cymbal", "", PK_CC, 92, 0, 127, -1},
+    {"Cymbal decay", "Cymbal", "", PK_CC, 88, 0, 127, -1},
+    {"Open hi hat decay", "Open hi hat", "", PK_CC, 90, 0, 127, -1},
+    {"Closed hi hat decay", "Closed hi hat", "", PK_CC, 91, 0, 127, -1},
 };
 static const prof_drum_t PROF_DRUM[] = {
     {"Kick", 36},
@@ -170,6 +195,17 @@ static const prof_drum_t PROF_DRUM[] = {
     {"Chop 6", 57},
     {"Chop 7", 58},
     {"Chop 8", 59},
+    {"Kick", 36},
+    {"Snare", 37},
+    {"Rim", 38},
+    {"Open hat", 39},
+    {"Tom", 40},
+    {"Clap", 41},
+    {"Closed hat", 43},
+    {"Conga", 44},
+    {"Cowbell", 45},
+    {"Clave", 46},
+    {"Cymbal", 47},
 };
 static const prof_t PROF[] = {
     {"tanzbar", "Tanzbär Lite", "midiguide/Tanzbar Lite.csv", 4, PV_DRUM, 1, -1, 0, 25, 0, 11},
@@ -181,23 +217,26 @@ static const prof_t PROF[] = {
     {"jv1010b", "Roland JV-1010, 2nd part", "midiguide/JV-1010.csv", 7, PV_POLY, 16, 74, 88, 24, 11, 0},
     {"volca", "Volca FM", "midiguide/volca fm.csv", 2, PV_POLY, 1, -1, 112, 11, 11, 0},
     {"st224", "Zoom ST-224", "own/st224.csv", 1, PV_DRUM, 1, -1, 123, 6, 11, 24},
+    {"gen1drums", "GEN-1 drums (built in)", "midiguide/Tanzbar Lite.csv", 10, PV_DRUM, 1, -1, 129, 25, 35, 11},
 };
-#define PROF_N 9
+#define PROF_N 10
 
-/* The instrument list: key, name, short name (the plugin page), device, default channel, profile (-1 none). */
+/* The instrument list: key, name, short name (the plugin page), device, default channel, profile (-1 none),
+ * output (SND_MIDI, or a built-in kit). */
 static const inst_t INST_DATA[] = {
-    {"tanzbar", "Tanzbär Lite", "Tanzbaer", DV_TANZBAR, 4, 0},
-    {"mbase", "Jomox MBase 11", "MBase 11", DV_MBASE, 8, 1},
-    {"mb33", "MAM MB-33", "MB-33", DV_MB33, 12, 2},
-    {"hades", "Dreadbox Hades", "Hades", DV_HADES, 9, 3},
-    {"monologue", "Korg Monologue", "Monologue", DV_MONOLOGUE, 3, 4},
-    {"jv1010", "Roland JV-1010", "JV-1010", DV_JV1010, 13, 5},
-    {"jv1010b", "Roland JV-1010, 2nd part", "JV-1010 pt 2", DV_JV1010, 7, 6},
-    {"volca", "Volca FM", "Volca FM", DV_VOLCAFM, 2, 7},
-    {"other", "Other (generic)", "Other", DV_GENERIC, 16, -1},
-    {"st224", "Zoom ST-224", "ST-224", DV_ST224, 1, 8},
+    {"tanzbar", "Tanzbär Lite", "Tanzbaer", DV_TANZBAR, 4, 0, SND_MIDI},
+    {"mbase", "Jomox MBase 11", "MBase 11", DV_MBASE, 8, 1, SND_MIDI},
+    {"mb33", "MAM MB-33", "MB-33", DV_MB33, 12, 2, SND_MIDI},
+    {"hades", "Dreadbox Hades", "Hades", DV_HADES, 9, 3, SND_MIDI},
+    {"monologue", "Korg Monologue", "Monologue", DV_MONOLOGUE, 3, 4, SND_MIDI},
+    {"jv1010", "Roland JV-1010", "JV-1010", DV_JV1010, 13, 5, SND_MIDI},
+    {"jv1010b", "Roland JV-1010, 2nd part", "JV-1010 pt 2", DV_JV1010, 7, 6, SND_MIDI},
+    {"volca", "Volca FM", "Volca FM", DV_VOLCAFM, 2, 7, SND_MIDI},
+    {"other", "Other (generic)", "Other", DV_GENERIC, 16, -1, SND_MIDI},
+    {"st224", "Zoom ST-224", "ST-224", DV_ST224, 1, 8, SND_MIDI},
+    {"gen1drums", "GEN-1 drums (built in)", "GEN-1 drums", DV_TANZBAR, 10, 9, SND_DRUMS},
 };
-#define INST_N 10
+#define INST_N 11
 /* Each part's instrument in a new setup, in the engine's part order (an index into INST_DATA). */
 static const uint8_t INST_PART_DEFAULT[] = {0, 5, 7, 2, 4, 1, 6};
 

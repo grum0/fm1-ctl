@@ -133,9 +133,10 @@ enum { PS_KEY, PS_NAME, PS_SOURCE, PS_CC_NAME, PS_CC_SECTION, PS_CC_OPTIONS, PS_
 enum { PC_KIND, PC_NUM, PC_LO, PC_HI, PC_DEF, PC_DRUM_NOTE };
 /* 0.7.7: the instrument list (tools/profiles/instruments.tsv, the one list for the app's Rig, the core and the MPC
  * plugin): in its order, by key, never reordered; each with a name, a short name (the plugin page), its device
- * (DV_*), default channel and profile (-1 none), and each part's instrument in a new setup. */
-#define ENG_NINST 10                                      /* (checked against the list when the core builds) */
-enum { II_DEV, II_CHAN, II_PROF };
+ * (DV_*), default channel and profile (-1 none), and each part's instrument in a new setup. 0.9.0: its output,
+ * SND_MIDI or a built-in kit (app/snd.h; the device it stands in for is its DV_*, so the core treats it as that). */
+#define ENG_NINST 11                                      /* (checked against the list when the core builds) */
+enum { II_DEV, II_CHAN, II_PROF, II_OUT };
 enum { IS_KEY, IS_NAME, IS_SHORT };
 int eng_inst_count(void);
 int eng_inst_info(int i, int what);                       /* II_*; -1 if out of range */

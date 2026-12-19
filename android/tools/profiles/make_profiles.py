@@ -5,13 +5,15 @@ CC BY-SA 4.0, and ours in own/, same columns plus `kind` (cc, pc, tempo) and `op
 app/src/main/cpp/profile_data.h, read by the portable core (gen1_engine.c, eng_prof_*). Run after editing any of
 them; commit the output. `--check` exits 1 if an output is stale. NRPN-only rows are left out.
 0.6.6 / app 0.7.7: instruments.tsv's `inst` and `parts` lines are the one instrument list: the C table in
-profile_data.h (eng_inst_*, read by the MPC plugin) and the app's InstrumentData.kt (INSTRUMENTS, DEFAULT_TARGET)."""
+profile_data.h (eng_inst_*, read by the MPC plugin) and the app's InstrumentData.kt (INSTRUMENTS, DEFAULT_TARGET).
+App 0.9.0: an `out` line makes an instrument a built-in one (a kit of app/snd.c, SND_* in snd.h) instead of MIDI out."""
 import csv, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, '..', '..', 'app', 'src', 'main', 'cpp', 'profile_data.h')
 OUT_KT = os.path.join(HERE, '..', '..', 'app', 'src', 'main', 'java', 'com', 'grum0', 'gen1', 'InstrumentData.kt')
 GEN_H = os.path.join(HERE, '..', '..', '..', 'app', 'gen.h')
+SND_H = os.path.join(HERE, '..', '..', '..', 'app', 'snd.h')
 VOICES = {'drum': 'PV_DRUM', 'mono': 'PV_MONO', 'poly': 'PV_POLY'}
 KINDS = {'cc': 'PK_CC', 'pc': 'PK_PC', 'tempo': 'PK_TEMPO'}
 
@@ -32,7 +34,7 @@ def num(s, what):
 
 
 def load():
-    insts, renames, rig, part_keys = [], {}, [], None
+    insts, renames, rig, part_keys, outs = [], {}, [], None, {}
     for n, line in enumerate(open(os.path.join(HERE, 'instruments.tsv'), encoding='utf-8'), 1):
         line = line.rstrip('\n')
         if not line.strip() or line.startswith('#'):
@@ -48,6 +50,11 @@ def load():
             continue
         if f[0] == 'parts':
             part_keys = f[1:]
+            continue
+        if f[0] == 'out':
+            if len(f) != 3 or f[1] in outs:
+                die('instruments.tsv line %d: out key kit, once per instrument' % n)
+            outs[f[1]] = f[2]
             continue
         if len(f) != 8 or f[3] not in VOICES:
             die('instruments.tsv line %d: 8 columns, voices drum / mono / poly' % n)
@@ -78,13 +85,20 @@ def load():
                 nm, note = d.strip().rsplit(' ', 1)
                 dr.append((nm, num(note, key)))
         out.append((key, name, num(chan, key), VOICES[voices], num(parts, key), src, -1 if cut == '-' else num(cut, key), ccs, dr))
-    return out, instruments(out, rig, part_keys)
+    return out, instruments(out, rig, part_keys, outs)
 
 
-def instruments(profs, rig, parts):
-    """The list (key, name, short name, device, channel, profile index or -1) and each part's instrument index."""
+def instruments(profs, rig, parts, outs):
+    """The list (key, name, short name, device, channel, profile index or -1, output) and each part's instrument index."""
     devs = open(GEN_H, encoding='utf-8').read().split('enum { DV_GENERIC', 1)[1].split('GEN_NDEV', 1)[0]
     devs = ['DV_GENERIC'] + [d.strip() for d in devs.split(',') if d.strip()]
+    kits = open(SND_H, encoding='utf-8').read().split('enum { SND_MIDI', 1)[1].split('SND_NKIT', 1)[0]
+    kits = ['SND_MIDI'] + [k.strip() for k in kits.split(',') if k.strip()]
+    for k, kit in outs.items():
+        if kit not in kits:
+            die('out %s: kit %s is not in snd.h' % (k, kit))
+        if k not in [f[0] for f in rig]:
+            die('out %s: not in the instrument list (an inst line)' % k)
     by = {p[0]: i for i, p in enumerate(profs)}
     out, keys = [], []
     for f in rig:
@@ -106,7 +120,7 @@ def instruments(profs, rig, parts):
         if not 1 <= chan <= 16:
             die('inst %s: channel %d' % (key, chan))
         keys.append(key)
-        out.append((key, name, short, dev, chan, prof))
+        out.append((key, name, short, dev, chan, prof, outs.get(key, 'SND_MIDI')))
     for p in profs:
         if p[0] not in keys:
             die('profile %s is not in the instrument list (an inst line)' % p[0])
@@ -122,8 +136,9 @@ def render_kt(rig):
          '/** The instruments on the MIDI splitter (0.7.7: the one list, shared with the core and the MPC plugin). Channels',
          ' *  and choices are saved by key, so the list can grow: new ones at the end, never reordered. */',
          'val INSTRUMENTS = listOf(']
-    for key, name, short, dev, chan, prof in insts:
-        o.append('    Instrument("%s", "%s", F.%s, %d),' % (key, name.replace('\\', '\\\\').replace('"', '\\"').replace('$', '\\$'), dev, chan))
+    for key, name, short, dev, chan, prof, kit in insts:
+        o.append('    Instrument("%s", "%s", F.%s, %d%s),' % (key, name.replace('\\', '\\\\').replace('"', '\\"').replace('$', '\\$'), dev, chan,
+                                                       '' if kit == 'SND_MIDI' else ', F.' + kit))
     o += [')', '',
           '/** Each part\'s instrument in a new setup (drums, chords, arp, bass, lead, kick, Marble): the firmware\'s own pairing. */',
           'val DEFAULT_TARGET = listOf(%s)' % ', '.join(str(i) for i in parts), '']
@@ -153,10 +168,11 @@ def render(profs, rig):
         o.append('    {%s, %s, %s, %d, %s, %d, %d, %d, %d, %d, %d},' % (cstr(key), cstr(name), cstr(src), chan, voices, parts, cut, c0, nc, d0, nd))
     o += ['};', '#define PROF_N %d' % len(rows), '']
     insts, parts = rig
-    o += ['/* The instrument list: key, name, short name (the plugin page), device, default channel, profile (-1 none). */',
+    o += ['/* The instrument list: key, name, short name (the plugin page), device, default channel, profile (-1 none),',
+          ' * output (SND_MIDI, or a built-in kit). */',
           'static const inst_t INST_DATA[] = {']
-    for key, name, short, dev, chan, prof in insts:
-        o.append('    {%s, %s, %s, %s, %d, %d},' % (cstr(key), cstr(name), cstr(short), dev, chan, prof))
+    for key, name, short, dev, chan, prof, kit in insts:
+        o.append('    {%s, %s, %s, %s, %d, %d, %s},' % (cstr(key), cstr(name), cstr(short), dev, chan, prof, kit))
     o += ['};', '#define INST_N %d' % len(insts),
           '/* Each part\'s instrument in a new setup, in the engine\'s part order (an index into INST_DATA). */',
           'static const uint8_t INST_PART_DEFAULT[] = {%s};' % ', '.join(str(i) for i in parts), '', '#endif', '']

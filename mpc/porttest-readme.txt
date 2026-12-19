@@ -406,7 +406,9 @@ Blip, CV out, Grids clock were 36-46 px tall), and "tap: on, tap again: off, hel
 each drum lane, as on the app's Drums page (Grumo, 2026-12-19); Bell line fixed (the Tanzbaer's sound set it
 back from the style); 0.7.4 Cowbell ch and Cowbell oct (NOTES): the cowbell to its own channel as pitched notes; 0.7.5 Moog-style
 picture knobs (Grumo, 2026-12-19); 0.7.6 black bakelite buttons with
-lamps, and faders for the density bars (Grumo's picks A and D).
+lamps, and faders for the density bars (Grumo's picks A and D); 0.7.7 one more instrument at the end of
+each part's list, GEN-1 drums (the app's built-in drums, from app 0.9.0): here, for now, it sends the
+Tanzbaer's notes and controls on channel 10 (the plugin playing them itself may come later).
 
 Remove
 ------

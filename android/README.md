@@ -6,7 +6,8 @@ Around it: a clock (the phone's own, or the MPC's), the arpeggiator, the four-tr
 Lite controllers and a touch keyboard.
 
 What differs from the firmware: a touch screen instead of four knobs; **a MIDI channel for each instrument**
-(Rig page) instead of one per part; no onboard synth (it sends MIDI only); no Bluetooth MIDI; no MIDI thru.
+(Rig page) instead of one per part; no Bluetooth MIDI; no MIDI thru. From 0.9.0 it has built-in sounds too (the
+drums first), so it can play on its own, with no MIDI gear.
 
 **On this branch `app/gen.c` is ahead of the firmware's** (branch `gen-1`, which is untouched until the FM-1 has
 been tried). Version 0.2.0 adds:
@@ -296,6 +297,33 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.9.0** (Grumo, 2026-12-20, with MPC plugin 0.7.7): **built-in drums**, the first of the standalone app's sounds.
+A new instrument at the end of the list, *GEN-1 drums (built in)*, channel 10: choose it as the drums' instrument
+(Parts) and the drums play on the phone (speaker, headphones or a USB audio interface) instead of going to MIDI out.
+It is an analogue drum machine on the Tanzbär Lite's notes and controllers, modelled on the 808 and 909 circuits (a
+swept sine kick with a click, two tuned bodies and noise for the snare, six square waves through band-passes for the
+hats, cymbal and cowbell, noise bursts for the clap, sine toms, conga and claves), with its tunings and lengths taken
+from the curves measured from Grumo's Tanzbär (`tools/tanzbar/measured.tsv`, written by `make_tanz.py` into
+`app/snd_tanz.h`): the core treats it as a Tanzbär (`DV_TANZBAR`), so the styles' sounds, the key tunings, sound
+locks, the Tanzbär section's knobs and the melodic cowbell work on it unchanged. Control page: its Volume (CC 7).
+Rig → Built-in sounds says whether the phone's audio is open, at what rate and buffer, and how far behind MIDI out it
+plays. How it works:
+
+- `app/snd.c` / `snd.h` (portable C, float, no allocation, no locks): the kits, and a queue the output sink fills
+  with each message and its time; the audio callback places each one on its frame. A channel a built-in instrument
+  uses (one a part, the keys or the sequencer plays) is taken by its kit: what goes on it plays on the phone and no
+  longer goes to MIDI out (`instruments.tsv`'s new `out` line; `II_OUT` in the core's list; `Instrument.out`).
+- `android/app/src/main/cpp/gen1_audio.c`: an AAudio stream (low latency, float, stereo), opened while a built-in
+  instrument is in use and opened again if the device goes (headphones pulled, a USB card unplugged); a burst more
+  of buffer after an underrun. If the phone's audio path is slower than the engine's 30 ms look-ahead (Bluetooth,
+  some USB cards), every timed note is delayed by the same amount, so the timing stays steady: Rig shows it.
+- `host-test/snd_test.c` (in `run.sh`): each voice sounds, stays in range and ends; every measured tune point plays
+  its note within 2 %; the kick's length follows its decay as measured; renders are the same every time; the queue
+  (a timed note on its frame, now-messages at once, late ones counted, stale notes dropped, full queue); the
+  routing, the hats' choke, all notes off; then the engine playing seven styles into the kit.
+  `build/snd_test wav DIR` writes them (and every voice alone) as WAV files to listen to.
+- Goldens unchanged. On the MPC plugin the new instrument sends the Tanzbär's MIDI on channel 10 for now.
+
 **0.8.0** (Grumo, 2026-12-19, with MPC plugin 0.7.4): **the cowbell on a channel of its own**, for another synth or
 an MPC program. Drums page, under the Simmons channel: "Cowbell channel" (the drums', as before, or 1-16) and, when
 set, "Cowbell octave". There the cowbell leaves the Tanzbär (no hit, no retune CCs) and plays pitched notes: the line
@@ -507,6 +535,12 @@ app's thread wakes late (the internal clock is made 30 ms ahead). Following the 
 clock reaching the phone over USB; the three subticks between two clock ticks are spread over the last tick's length.
 A foreground service (the GEN-1 notification) keeps the app and the processor running with the screen off or
 another app in front; *Keep the screen on* (Rig → Settings) is on by default all the same.
+
+The built-in sounds (0.9.0) use the same stamps: the audio callback works out when each block will be heard (the
+stream's timestamp) and places every note on its frame. When the phone's audio path is longer than the 30 ms
+look-ahead, all timed notes are delayed by the same amount instead of some being late (Rig → Built-in sounds shows
+the delay); keys, pads and sliders play at once. Wired headphones or a USB audio interface are best; Bluetooth adds
+a delay of a few hundred milliseconds that the app can't remove.
 
 Plugged straight into the MPC (the phone as a USB MIDI device), Android must be told *Use USB for: MIDI*, and it
 forgets after a replug or a lock: the app shows a red line when the cable is in but not in MIDI mode.

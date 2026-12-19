@@ -13,7 +13,8 @@ typedef struct {
     int16_t cutoff;
     uint16_t cc0, ncc, dr0, ndr;
 } prof_t;
-typedef struct { const char *key, *name, *shrt; uint8_t dev, chan; int8_t prof; } inst_t;   /* 0.7.7 */
+typedef struct { const char *key, *name, *shrt; uint8_t dev, chan; int8_t prof; uint8_t out; } inst_t;   /* 0.7.7; out 0.9.0 */
+#include "snd.h"                                /* (0.9.0: the built-in kits, SND_*, for the list) */
 #include "profile_data.h"                       /* (generated: tools/profiles/make_profiles.py) */
 #include "field_names.h"                        /* (generated: tools/gen_fields.sh) */
 
@@ -635,6 +636,7 @@ int eng_inst_info(int i, int what)
     case II_DEV: return INST_DATA[i].dev;
     case II_CHAN: return INST_DATA[i].chan;
     case II_PROF: return INST_DATA[i].prof;
+    case II_OUT: return INST_DATA[i].out;
     default: return -1;
     }
 }

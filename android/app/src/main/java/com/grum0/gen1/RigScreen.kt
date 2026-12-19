@@ -78,6 +78,22 @@ fun RigScreen(s: Store) {
             }
         }
 
+        Section("Built-in sounds") {                         // 0.9.0
+            Text(
+                "GEN-1 drums plays on the phone (its speaker, headphones or a USB audio interface): an analogue drum " +
+                    "machine on the Tanzbär's notes and controls, tuned and timed from the Tanzbär's measurements, so " +
+                    "the styles' sounds, the key and the cowbell lines work on it. Choose it as the drums' instrument " +
+                    "(Parts); its channel then plays here instead of going to MIDI out.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                s.audioText.ifEmpty { "Not in use: no part plays a built-in instrument." },
+                Modifier.padding(top = 4.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = valueColor(),
+            )
+        }
+
         Section("Instruments: the channel each one listens on") {
             Text(
                 "Everything goes down one cable, so give each instrument its own channel here and on the instrument. " +

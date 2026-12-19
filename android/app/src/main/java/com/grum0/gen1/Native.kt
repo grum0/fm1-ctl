@@ -54,4 +54,11 @@ object Native {
     external fun nCount(kind: Int): Int
     external fun nModeCount(part: Int): Int
     external fun nStyleInfo(style: Int, out: IntArray)
+
+    // 0.9.0: the built-in sounds: the kit that plays a channel (0 none: MIDI out), the phone's audio out opened or
+    // closed (0, or an AAudio error), its state ([0] open, [1] rate, [2] burst, [3] buffer, [4] delay ms,
+    // [5] underruns, [6] dropped, [7] last error)
+    external fun nSndChan(ch: Int, kit: Int)
+    external fun nAudio(on: Boolean): Int
+    external fun nAudioInfo(out: IntArray)
 }
