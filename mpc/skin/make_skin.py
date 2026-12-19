@@ -142,14 +142,15 @@ EDIT = [action("Mouse Down", "Q-Link"), action("Double Click", "Show Overlay", "
 KW, KH = 130, 132          # a knob slot: knob, value under it, name under that
 KS, SKS = 76, 64           # (0.7.5) the knob pictures' sizes: knob_art.py's film strips, Moog style (Grumo, 2026-12-19)
 KFRAMES = 64
+FW, FH, FFRAMES = 56, 160, 48   # (0.7.6) a fader picture (knob_art.py, Grumo's "D": the part colour on the cap's line)
 SW = 70                    # a slider slot's width
 SKW, SKH = 116, 92         # a small knob slot (SOUNDS): knob and value; its name is baked per instrument
 
 
-def film_knob(strip):
+def film_knob(strip, frames=None):
     """(0.7.5) A FilmStrip knob (verified on a Live II by Open MPC's forks), dragged up and down as the generic one was.
     It draws no value: the slot's Value label does."""
-    return O([("version", 3), ("knobType", "FilmStrip"), ("filmStrip", strip), ("numFrames", KFRAMES), ("invert", False),
+    return O([("version", 3), ("knobType", "FilmStrip"), ("filmStrip", strip), ("numFrames", frames or KFRAMES), ("invert", False),
               ("dragOrientation", "Vertical"), ("handleName", "Data")])
 
 
@@ -174,16 +175,14 @@ def library():
                                    ("type", "Value"), ("handleName", "Data")]), bounds(0, 66, SKW, 24)),
     ], EDIT)
     lib = [("knob slot", knob), ("small knob slot", small)]
-    for nm, col, bi in (("top", TOP, False), ("drums", DRUMS, False), ("bass", BASS, False), ("chords", CHORDS, False),
-                        ("lead", LEAD, False), ("arp", ARP, False), ("marble", MARBLE, False), ("drums bi", DRUMS, True)):
+    # (0.7.6: picture faders; only the colours the pages use, each a strip: knob_art.py's FADERS)
+    for nm, col, bi in (("drums", DRUMS, False), ("bass", BASS, False), ("chords", CHORDS, False), ("lead", LEAD, False),
+                        ("drums bi", DRUMS, True)):
         bar = component([
             entry("focus", "Focus", FOCUS, O([("version", 1), ("acceptsHWFocus", "No"), ("showWhenDataModelInvalid", "Show"),
                                               ("whenVisible", "WhenFocussed"), ("boundsType", "Absolute"),
                                               ("bounds", "0 0 %d 230" % SW)])),
-            entry("bar", "Slider", O([("version", 2), ("sliderType", "ColourBar"), ("direction", "Vertical"),
-                                      ("backgroundColour", argb(EDGE)), ("outlineColour", argb(PANEL_TOP)),
-                                      ("valueColour", argb(col)), ("isBipolar", bi), ("handleName", "Data")]),
-                  bounds((SW - 26) // 2, 6, 26, 160)),
+            entry("bar", "Knob", film_knob("fader_%s.png" % nm.split()[0], FFRAMES), bounds((SW - FW) // 2, 6, FW, FH)),
             entry("value", "Label", O([("version", 1), ("textStyle", text_style(20, CAP, style="Regular")), ("type", "Value"),
                                        ("handleName", "Data")]), bounds(0, 168, SW, 28)),
             entry("name", "Label", O([("version", 1), ("textStyle", text_style(17, LABEL)), ("type", "Name"),
@@ -400,15 +399,10 @@ class Page:
                 x, y, i, colour = a
                 col = {"top": TOP, "drums": DRUMS, "bass": BASS, "chords": CHORDS, "lead": LEAD, "arp": ARP, "marble": MARBLE,
                        "drums bi": DRUMS}[colour]
-                bx = x + (SW - 26) // 2
-                d.rectangle((bx, y + 6, bx + 26, y + 166), fill=EDGE, outline=PANEL_TOP)
-                f = self.sk.norm(i)
-                if colour.endswith(" bi"):
-                    mid = y + 86
-                    top = y + 164 - int(156 * f)
-                    d.rectangle((bx + 2, min(mid, top), bx + 24, max(mid, top)), fill=col)
-                else:
-                    d.rectangle((bx + 2, y + 164 - int(156 * f), bx + 24, y + 164), fill=col)
+                st = Image.open(os.path.join(self.sk.skin_dir, "fader_%s.png" % colour.split()[0]))
+                k = min(FFRAMES - 1, max(0, int(round(self.sk.norm(i) * (FFRAMES - 1)))))
+                fr = st.crop((0, k * FH, FW, k * FH + FH))
+                im.paste(fr, (x + (SW - FW) // 2, y + 6), fr)
                 d.text((x + SW // 2, y + 182), self.sk.text(i), font=font(18, False), fill=CAP, anchor="mm")
                 d.text((x + SW // 2, y + 210), self.sk.params[i]["name"].upper(), font=font(15, False), fill=LABEL, anchor="mm")
             elif what == "sknob":
@@ -448,7 +442,8 @@ class Skin:
         self.out = out
         self.skin_dir = os.path.join(out, "Plugin Skins")
         os.makedirs(self.skin_dir, exist_ok=True)
-        for art in ("knob_moog_76.png", "knob_moog_64.png"):   # (0.7.5: knob_art.py's strips, committed)
+        for art in ("knob_moog_76.png", "knob_moog_64.png", "fader_drums.png", "fader_bass.png", "fader_chords.png",
+                    "fader_lead.png"):                      # (0.7.5, 0.7.6: knob_art.py's strips, committed)
             shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "art", art), self.skin_dir)
         self.images = {}
         self.taps = {}          # (0.6.7) a button component per picture, step and group size: [(name, definition)]
@@ -510,28 +505,60 @@ class Skin:
         return self.taps[k][0]
 
     def button_images(self, w, h, text, col, small=False, tag=""):
-        """A key cap with an LED: off (dark LED) and on (lit LED, accent glow); the text baked in; a pad's name (tag)
-        in the top right corner (0.6.8)."""
+        """A key cap with a lamp: off (dark lamp) and on (lit, glowing in the part colour); the text baked in; a pad's
+        name (tag) in the top right corner (0.6.8). 0.7.6: black bakelite with a cream legend (Grumo's "A")."""
         k = (w, h, text, col, small, tag)
         if k in self.images:
             return self.images[k]
         n = len(self.images)
         names = ("btn%d_on.png" % n, "btn%d_off.png" % n)
         for lit, nm in zip((True, False), names):
-            im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+            # (0.7.6, Grumo's "A": black bakelite, a lamp in the part colour, cream legend; drawn at 2x, then scaled down)
+            z = 2
+            big = Image.new("RGBA", (w * z, h * z), (0, 0, 0, 0))
+            m = Image.new("L", (w * z, h * z), 0)
+            ImageDraw.Draw(m).rounded_rectangle((z, z, w * z - 1 - 2 * z, h * z - 1 - 3 * z), 7 * z, fill=255)
+            sh = Image.new("RGBA", big.size, (0, 0, 0, 0))
+            ImageDraw.Draw(sh).rounded_rectangle((3 * z, 4 * z, w * z - 1, h * z - 1), 7 * z, fill=(0, 0, 0, 130))
+            big.alpha_composite(sh)
+            top_c, bot_c = ((0x38, 0x38, 0x3a), (0x16, 0x16, 0x17)) if lit else ((0x30, 0x30, 0x32), (0x11, 0x11, 0x12))
+            grad = Image.new("RGBA", big.size)
+            gd = ImageDraw.Draw(grad)
+            for yy in range(h * z):
+                t = yy / max(1, h * z - 1)
+                gd.line((0, yy, w * z, yy), fill=tuple(int(a + (b - a) * t) for a, b in zip(top_c, bot_c)) + (255,))
+            big.paste(grad, (0, 0), m)
+            bd = ImageDraw.Draw(big)
+            bd.rounded_rectangle((z, z, w * z - 1 - 2 * z, h * z - 1 - 3 * z), 7 * z, outline=(0x4a, 0x4a, 0x4d), width=z)
+            ov = Image.new("RGBA", big.size, (0, 0, 0, 0))     # (blended: ImageDraw replaces pixels, alpha and all)
+            ImageDraw.Draw(ov).rounded_rectangle((4 * z, 4 * z, w * z - 1 - 5 * z, int(h * z * 0.42)), 5 * z,
+                                                 fill=(255, 255, 255, 12))
+            big.alpha_composite(ov)
+            lx, ly, lr = (11 * z, 11 * z, 4 * z) if small else (15 * z, 15 * z, 6 * z)   # the lamp, top left
+            gr = 13 * z if small else 19 * z
+            if lit:
+                glow = Image.new("RGBA", big.size, (0, 0, 0, 0))
+                gdr = ImageDraw.Draw(glow)
+                for rr_ in range(gr, lr, -z):
+                    a = int(210 * (1 - (rr_ - lr) / (gr - lr)) ** 2)
+                    gdr.ellipse((lx - rr_, ly - rr_, lx + rr_, ly + rr_), fill=col + (a,))
+                big.alpha_composite(glow)
+            lamp = col if lit else tuple(int(c_ * 0.22) for c_ in col)
+            bd.ellipse((lx - lr, ly - lr, lx + lr, ly + lr), fill=lamp, outline=(0, 0, 0), width=z)
+            if lit:
+                ov = Image.new("RGBA", big.size, (0, 0, 0, 0))
+                ImageDraw.Draw(ov).ellipse((lx - lr // 2 - z, ly - lr // 2 - z, lx - z, ly - z), fill=(255, 255, 255, 140))
+                big.alpha_composite(ov)
+            im = big.resize((w, h), Image.LANCZOS)
             d = ImageDraw.Draw(im)
-            d.rounded_rectangle((0, 0, w - 1, h - 1), 8, fill=(0x30, 0x33, 0x37) if not lit else (0x38, 0x3b, 0x40),
-                                outline=col if lit else EDGE, width=2)
-            led = (8, 8, 8 + 18, 8 + 6)
-            d.rounded_rectangle(led, 3, fill=col if lit else (0x1a, 0x1b, 0x1d))
             size = 20 if small else 24
             f = font(size)
             t = text
             while f.getlength(t) > w - 12 and len(t) > 3:
                 t = t[:-1]
-            d.text((w / 2, h / 2 + 5), t, font=f, fill=CAP if lit else LABEL, anchor="mm")
+            d.text((w / 2, h / 2 + 4), t, font=f, fill=(0xF6, 0xEC, 0xCF) if lit else (0x8E, 0x88, 0x7A), anchor="mm")
             if tag:
-                d.text((w - 8, 10), tag, font=font(15, False), fill=col if lit else LABEL, anchor="ra")
+                d.text((w - 8, 10), tag, font=font(15, False), fill=col if lit else (0x8A, 0x85, 0x78), anchor="ra")
             im.save(os.path.join(self.skin_dir, nm))
         self.images[k] = names
         return names

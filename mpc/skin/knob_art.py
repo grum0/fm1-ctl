@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""The plugin's knob artwork (0.7.5, Grumo 2026-12-19: "Moog style knobs"): a black knurled skirt, a brushed
+"""The plugin's knob and fader artwork (0.7.5, Grumo 2026-12-19: "Moog style knobs"): a black knurled skirt, a brushed
 aluminium cap and a white pointer, drawn here (no third-party artwork), as vertical film strips the MPC's FilmStrip
 knob steps through: frame 0 the minimum, 64 angles over 270 degrees (Open MPC renders knobs at 64 angles; strips
 stay far under the 12288 px reported safe on the Live II). The light stays put while the knob turns: the cap's shine
 and the shadow are fixed, the knurls and the pointer turn.
+
+Faders (0.7.6, Grumo's pick "D"): a black slot with a tick scale and a black cap with a line in the part's colour,
+48 positions, one strip per colour the pages use (frame 0: the cap at the bottom).
 
 Run by hand after a change (needs cairocffi: pip install cairocffi); the PNGs in art/ are committed, so building the
 skin (here and in CI) needs only Pillow.  usage: python3 mpc/skin/knob_art.py"""
@@ -100,6 +103,71 @@ def frame(cr, s, f):
     cr.stroke()
 
 
+FW, FH, FFRAMES = 56, 160, 48                         # (0.7.6) a fader's frame and positions
+FADERS = {"drums": (0xFF, 0x8A, 0x2A), "bass": (0x2E, 0xC4, 0xB6), "chords": (0xA9, 0x8B, 0xFF),
+          "lead": (0xFF, 0x6F, 0xA8)}                  # (make_skin.py's part colours: the ones the pages' faders use)
+
+
+def rrect(cr, x, y, w, h, r):
+    cr.new_sub_path()
+    cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+    cr.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
+    cr.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+    cr.arc(x + r, y + r, r, math.pi, 1.5 * math.pi)
+    cr.close_path()
+
+
+def fader_frame(cr, f, col):
+    """One fader frame, FW x FH, at value f (0..1)."""
+    sx = FW / 2.0 + 6                                  # the slot's centre (the scale on its left)
+    cr.set_source_rgba(0.6, 0.6, 0.62, 0.55)           # the scale: 11 ticks, longer at 0, 5, 10
+    cr.set_line_width(1)
+    for k in range(11):
+        ty = 14 + (FH - 28) * k / 10.0 + 0.5
+        cr.move_to(2, ty)
+        cr.line_to(12 if k % 5 == 0 else 8, ty)
+        cr.stroke()
+    rrect(cr, sx - 5, 4, 10, FH - 8, 4)                # the slot
+    cr.set_source_rgb(0.03, 0.03, 0.035)
+    cr.fill_preserve()
+    cr.set_source_rgba(1, 1, 1, 0.08)
+    cr.set_line_width(1)
+    cr.stroke()
+    cy = 14 + (FH - 28) * (1 - f)                      # the cap's centre
+    cw, ch = 38, 24
+    rrect(cr, sx - cw / 2 + 2, cy - ch / 2 + 3, cw, ch, 4)   # its shadow
+    cr.set_source_rgba(0, 0, 0, 0.55)
+    cr.fill()
+    g = cairo.LinearGradient(0, cy - ch / 2, 0, cy + ch / 2)
+    g.add_color_stop_rgb(0, 0.27, 0.27, 0.28)
+    g.add_color_stop_rgb(0.45, 0.09, 0.09, 0.095)
+    g.add_color_stop_rgb(1, 0.19, 0.19, 0.20)
+    rrect(cr, sx - cw / 2, cy - ch / 2, cw, ch, 4)
+    cr.set_source(g)
+    cr.fill_preserve()
+    cr.set_source_rgba(0, 0, 0, 0.8)
+    cr.set_line_width(1)
+    cr.stroke()
+    cr.set_source_rgb(col[0] / 255.0, col[1] / 255.0, col[2] / 255.0)   # the line, in the part's colour
+    cr.set_line_width(3)
+    cr.move_to(sx - cw / 2 + 4, cy)
+    cr.line_to(sx + cw / 2 - 4, cy)
+    cr.stroke()
+
+
+def fader_strip(name, col):
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, FW, FH * FFRAMES)
+    cr = cairo.Context(surf)
+    for i in range(FFRAMES):
+        cr.save()
+        cr.translate(0, FH * i)
+        cr.rectangle(0, 0, FW, FH)
+        cr.clip()
+        fader_frame(cr, i / (FFRAMES - 1.0), col)
+        cr.restore()
+    surf.write_to_png(os.path.join(HERE, "art", "fader_%s.png" % name))
+
+
 def strip(name, s):
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, s, s * FRAMES)
     cr = cairo.Context(surf)
@@ -118,3 +186,6 @@ if __name__ == "__main__":
     for nm, sz in SIZES.items():
         strip(nm, sz)
         print("knob_art: art/%s (%d x %d, %d frames)" % (nm, sz, sz * FRAMES, FRAMES))
+    for nm, col in FADERS.items():
+        fader_strip(nm, col)
+        print("knob_art: art/fader_%s.png (%d x %d, %d frames)" % (nm, FW, FH * FFRAMES, FFRAMES))
