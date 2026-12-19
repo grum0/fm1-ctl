@@ -137,6 +137,7 @@ enum {
     P_GACC0, P_GACC_LAST = P_GACC0 + 2, P_GRES, P_GOHAT,                                 /* Grids */
     P_MBXPOSE, P_MBTUNE, P_MBLO, P_BEND, P_STLEVEL, P_STHOLD, P_CHOPS, P_CHOPCH, P_CHOPLEN, P_CHOPMIX,   /* gear */
     P_FILLTYPE, P_JVVEL0, P_JVVEL_LAST = P_JVVEL0 + GEN_NPARTS - 1,   /* 0.7.0: Hold fill's type; JV-1010 velocity per part */
+    P_LNOTE0, P_LNOTE_LAST = P_LNOTE0 + L_SIM1 - 1,   /* 0.7.3: the note of each kit lane, Kick .. Cymbal (Simmons: above) */
     NPAR
 };
 
@@ -175,7 +176,9 @@ static const char *const PAR_NAME[NPAR] = {
     "BD accent", "SD accent", "HH accent", "Grids clock", "Open hats",
     "MBase xpose", "MBase tune", "MBase lowest", "Bend range", "ST levels", "ST hold", "Chops", "Chop ch",
     "Chop length", "Rearrange",
-    "Fill type", "JV drums", "JV chords", "JV arp", "JV bass", "JV lead", "JV kick", "JV marble"
+    "Fill type", "JV drums", "JV chords", "JV arp", "JV bass", "JV lead", "JV kick", "JV marble",
+    "Kick note", "Snare note", "Rim note", "Clap note", "CH hat note", "OH hat note", "Lo tom note", "Hi tom note",
+    "Lo conga nt", "Hi conga nt", "Cowbell note", "Claves note", "Cymbal note"
 };
 static const int PAR_STEPS[NPAR] = { 3, 2, 16, 16, 16, 16, 5, 1, 2, 41, 2, 3, 8, 3, 4, 2, 2, GEN_NSTYLES, 12, 2, 10000, 5,
                                      /* 0.4.0: from the engine's ranges at load (g_steps) */ };
@@ -226,7 +229,7 @@ static const EngMap EMAP[] = {
     { P_SPREAD, F_SPREAD }, { P_MBIAS, F_M_BIAS }, { P_MSHAPE, F_M_SHAPE }, { P_MSTEPS, F_M_STEPS }, { P_MMEM, F_M_MEMORY },
     { P_MSHUF, F_M_SHUFFLE }, { P_MLEN, F_M_LEN }, { P_MRHY, F_M_RHYTHM },
     { P_HATS, F_HAT_DENS }, { P_HATSTR, F_HAT_STRAIGHT }, { P_FLAM, F_FLAM }, { P_RATCHET, F_RATCHET }, { P_POCKET, F_POCKET },
-    { P_LOCKS, F_LOCKS }, { P_BELL, F_BELL },
+    { P_LOCKS, F_LOCKS },   /* (P_BELL: not here from 0.7.3; it picks the cowbell's mode for br_tanz, below) */
     { P_GEUCLID, F_G_EUCLID }, { P_GLEN0, F_G_LEN0 }, { P_GLEN0 + 1, F_G_LEN0 + 1 }, { P_GLEN0 + 2, F_G_LEN0 + 2 },
     { P_GROT0, F_G_ROT0 }, { P_GROT0 + 1, F_G_ROT0 + 1 }, { P_GROT0 + 2, F_G_ROT0 + 2 },
     { P_GACC0, F_G_ACC0 }, { P_GACC0 + 1, F_G_ACC0 + 1 }, { P_GACC0 + 2, F_G_ACC0 + 2 }, { P_GRES, F_G_RES }, { P_GOHAT, F_G_OHAT },
@@ -236,7 +239,13 @@ static const EngMap EMAP[] = {
     { P_FILLTYPE, F_FILL_TYPE },
     { P_JVVEL0, F_JV_VEL0 }, { P_JVVEL0 + 1, F_JV_VEL0 + 1 }, { P_JVVEL0 + 2, F_JV_VEL0 + 2 }, { P_JVVEL0 + 3, F_JV_VEL0 + 3 },
     { P_JVVEL0 + 4, F_JV_VEL0 + 4 }, { P_JVVEL0 + 5, F_JV_VEL0 + 5 }, { P_JVVEL0 + 6, F_JV_VEL0 + 6 },
+    /* 0.7.3 (Grumo, 2026-12-19): the kit lanes' notes, as the app's Drums page sets them */
+    { P_LNOTE0, F_LANE0 }, { P_LNOTE0 + 1, F_LANE0 + 1 }, { P_LNOTE0 + 2, F_LANE0 + 2 }, { P_LNOTE0 + 3, F_LANE0 + 3 },
+    { P_LNOTE0 + 4, F_LANE0 + 4 }, { P_LNOTE0 + 5, F_LANE0 + 5 }, { P_LNOTE0 + 6, F_LANE0 + 6 },
+    { P_LNOTE0 + 7, F_LANE0 + 7 }, { P_LNOTE0 + 8, F_LANE0 + 8 }, { P_LNOTE0 + 9, F_LANE0 + 9 },
+    { P_LNOTE0 + 10, F_LANE0 + 10 }, { P_LNOTE0 + 11, F_LANE0 + 11 }, { P_LNOTE0 + 12, F_LANE0 + 12 },
 };
+_Static_assert(P_LNOTE_LAST - P_LNOTE0 == L_CYM - L_KICK && L_CYM + 1 == L_SIM1, "0.7.3's lane notes: Kick .. Cymbal");
 /* 0.6.9: which GEN-1 part each Mode / Octave parameter is (the drums have none here) */
 static const uint8_t MELODIC[GEN_NPARTS - 1] = { GP_CHORD, GP_ARP, GP_BASS, GP_LEAD, GP_KICK, GP_RAND };
 /* Grumo's rig as the app has it (Store.kt: INSTRUMENTS, DEFAULT_TARGET): Tanzbaer Lite 4, JV-1010 13, Volca FM 2,
@@ -482,6 +491,8 @@ static const char *prog_name(const Inst *s, int i)
 
 static Inst *self(AEffect *e) { return (Inst *)e->object; }
 static int par_get(const Inst *s, int i) { return __atomic_load_n(&s->par[i], __ATOMIC_RELAXED); }
+/* 0.7.3: Bell line On: the cowbell always plays a line (the app's Cowbell pitch Melodic); Off: as the style has it */
+static int bell_mode(const Inst *s) { return par_get(s, P_BELL) ? BELL_LINE : BELL_STYLE; }
 static void par_set(Inst *s, int i, int v) { __atomic_store_n(&s->par[i], v, __ATOMIC_RELAXED); }
 static unsigned on_mask(const Inst *s)
 {
@@ -1041,6 +1052,10 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
                     parts_moved = 1;
                 }
             }
+            if (par_get(s, P_BELL) != s->applied[P_BELL]) {   /* (0.7.3: Bell line: the Tanzbaer's sound again, with it) */
+                s->applied[P_BELL] = par_get(s, P_BELL);
+                s->tz_force = 1;
+            }
             if (parts_moved)                        /* (Band shows the nearest) */
                 par_set(s, P_BAND, best_band(on_mask(s)));
             for (int i = 0; i < NEMAP; i++) {
@@ -1075,7 +1090,7 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
         br_tanz_sig(sig);
         const int tz_now = s->tz_force || (flags & XP_START) || memcmp(sig, s->tz_sig, sizeof sig);
         if (tz_now) {
-            s->tz_n = br_tanz(s->tz_cc, s->tz_val, &s->tz_ch, block_ns);
+            s->tz_n = br_tanz(bell_mode(s), s->tz_cc, s->tz_val, &s->tz_ch, block_ns);
             memcpy(s->tz_sig, sig, sizeof sig);
             s->tz_force = 0;
             s->tz_pend = 0;
@@ -1095,7 +1110,7 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
                 /* The engine made a waiting change (Changes = Next bar / 4 bars, or a restore while playing): it
                  * does so in the last beat before the bar line it plays from. Its sound goes 10 ms before that
                  * line, as the app sends it. */
-                s->tz_n = br_tanz(s->tz_cc, s->tz_val, &s->tz_ch, block_ns);
+                s->tz_n = br_tanz(bell_mode(s), s->tz_cc, s->tz_val, &s->tz_ch, block_ns);
                 memcpy(s->tz_sig, sig, sizeof sig);
                 uint32_t bar;
                 int step;
@@ -1787,6 +1802,8 @@ static void param_text(Inst *s, int i, char *dst)
         const int v = g_lo[i] + k;
         if (i <= P_MODE_LAST)
             snprintf(b, sizeof b, "%s", gen_mode_name(MELODIC[i - P_MODE0], v));
+        else if (i >= P_LNOTE0 && i <= P_LNOTE_LAST)   /* (0.7.3: the MPC's note names, C-2 = 0, as the Simmons') */
+            snprintf(b, sizeof b, "%s%d %d", KEY_TXT[(v & 127) % 12], (v & 127) / 12 - 2, v & 127);
         else if (i <= P_FLAIR_LAST || (i >= P_GLEN0 && i <= P_GROT_LAST) || (i == P_MBTUNE && v))
             snprintf(b, sizeof b, "%d", v);
         else if (i <= P_OCT_LAST || i == P_MBXPOSE || (i >= P_JVVEL0 && i <= P_JVVEL_LAST))

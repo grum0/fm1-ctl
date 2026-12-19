@@ -47,7 +47,7 @@ int br_panic(int64_t now_ns, double sr, int port, tp_ev *out, int max, unsigned 
  * applyTanzSound, with the app's defaults: the sound follows the style, Kick tune = Style, Cowbell pitch = Style).
  * Sets the cowbell's line on or off for the style (F_BELL), then gives the CCs and the drums' channel (0..15);
  * returns how many (0: the drums are off or not on the Tanzbaer); cc and val hold ENG_TANZ_MAX. Audio thread. */
-int br_tanz(uint8_t *cc, uint8_t *val, int *chan, int64_t now_ns);
+int br_tanz(int bell_mode, uint8_t *cc, uint8_t *val, int *chan, int64_t now_ns);   /* bell_mode: BELL_* (0.7.3) */
 /* What the Tanzbaer's sound depends on (style, key, scale, the drums' part and device, sound locks): a change in
  * these means sending it again. */
 void br_tanz_sig(int sig[7]);

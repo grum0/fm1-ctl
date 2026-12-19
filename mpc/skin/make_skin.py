@@ -834,8 +834,20 @@ def build(params, out, version, params_extra):
     for n, k in enumerate(grids):
         pg.knob(26 + n * 104 + (n // 3) * 16, 368, k)
     pg.label(517, 540, "Pocket: Cut-A-Dor's pocket on the styles' drums, by Feel. Sound locks: the Tanzbaer, some styles", 16)
-    pg.label(517, 568, "Bell line: the cowbell plays a melodic line. Open hats: the loudest hats to the open hat", 16)
+    pg.label(517, 568, "Bell line on: the cowbell plays a line in every style (off: as the style has it). Open hats: loudest hats open", 16)
     pg.qlinks = ["hat_straight", "flam", "ratchets", "hats"] + grids[0:3] + [None] + grids[3:6] + [None] + grids[6:9] + [None]
+    pages.append(pg)
+
+    # DRUMS' fourth page (0.7.3, Grumo 2026-12-19): the note each drum lane sends, as on the app's Drums page
+    pg = Page(sk, "NOTES", 3, 3)
+    pg.panel(16, 8, 1002, 612, "DRUM NOTES: THE NOTE EACH LANE SENDS (C-2 = 0)", DRUMS)
+    lanes = ["kick_note", "snare_note", "rim_note", "clap_note", "ch_hat_note", "oh_hat_note", "lo_tom_note",
+             "hi_tom_note", "lo_conga_nt", "hi_conga_nt", "cowbell_note", "claves_note", "cymbal_note",
+             "simmons_1", "simmons_2"]   # (parameter names: 12 characters at most)
+    for n, k in enumerate(lanes):
+        pg.knob(30 + (n % 5) * 200, 52 + (n // 5) * 172, k)
+    pg.label(517, 580, "On the ST-224 the kit lanes play its pads; the Simmons keep their notes. Defaults: the Tanzbaer's", 16)
+    pg.qlinks = lanes[0:4] + lanes[4:8] + lanes[8:12] + lanes[12:15] + [None]
     pages.append(pg)
 
     pg = Page(sk, "GEAR", 4, 1)

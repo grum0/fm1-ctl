@@ -103,7 +103,7 @@ static void phase_core(long steps)
         case 5: {
             uint8_t cc[ENG_TANZ_MAX], val[ENG_TANZ_MAX];
             int ch = -1;
-            const int k = br_tanz(cc, val, &ch, now);
+            const int k = br_tanz(rn(3), cc, val, &ch, now);
             CHECK(k >= 0 && k <= ENG_TANZ_MAX && ch >= 0 && ch < 16, "tanz %d ch %d", k, ch);
             for (int i = 0; i < k; i++)
                 CHECK(cc[i] < 128 && val[i] < 128, "tanz cc %d=%d", cc[i], val[i]);

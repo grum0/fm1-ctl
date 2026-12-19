@@ -85,7 +85,7 @@ int main(void)
     CHECK(e && e->magic == kEffectMagic && e->object && e->resvd2 == 0, "identity");
     if (!e)
         return 1;
-    CHECK(e->numParams == NPAR && NPAR == 231 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
+    CHECK(e->numParams == NPAR && NPAR == 244 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
     CHECK(e->processReplacing && e->setParameter && e->getParameter && e->process, "functions");
 
     char buf[64];
@@ -487,7 +487,34 @@ int main(void)
                     e->processReplacing(e, NULL, out, 128);
                     moved += br_get(EMAP[m].id) == g_lo[i] + was;
                 }
-                CHECK(!bad && moved == NPAR - P_MODE0, "0.6.9's settings: %d wrong, %d of %d back", bad, moved, NPAR - P_MODE0);
+                CHECK(!bad && moved == NPAR - P_MODE0 - 1, "0.6.9's settings: %d wrong, %d of %d back", bad, moved,
+                      NPAR - P_MODE0 - 1);        /* (- 1: Bell line, 0.7.3, below) */
+            }
+            /* 0.7.3: Bell line picks the cowbell's mode when the Tanzbaer's sound is sent (it used to set the engine's
+             * F_BELL, which the next sound set back from the style): On = a line in any style, Off = the style's */
+            {
+                int st = 0;
+                while (st < GEN_NSTYLES && gen_style_bell(st))
+                    st++;                                   /* (a style without a cowbell line) */
+                e->setParameter(e, P_STYLE, (float)st / (float)(g_steps[P_STYLE] - 1));
+                e->setParameter(e, P_BELL, 1.0f);
+                for (int b = 0; b < 4; b++)
+                    e->processReplacing(e, NULL, out, 128);
+                const int drums_tanz = br_get(F_PART(GP_DRUMS, PF_DEV)) == DV_TANZBAR && br_get(F_PART(GP_DRUMS, PF_ON)) == 1;
+                const int on = br_get(F_BELL);
+                e->setParameter(e, P_STYLE, 0.0f);         /* (another style: the sound again; Bell line still on) */
+                for (int b = 0; b < 4; b++)
+                    e->processReplacing(e, NULL, out, 128);
+                const int still = br_get(F_BELL);
+                e->setParameter(e, P_BELL, 0.0f);
+                e->setParameter(e, P_STYLE, (float)st / (float)(g_steps[P_STYLE] - 1));
+                for (int b = 0; b < 4; b++)
+                    e->processReplacing(e, NULL, out, 128);
+                CHECK(!drums_tanz || (on == 1 && still == 1 && br_get(F_BELL) == 0),
+                      "0.7.3: Bell line on %d, after a style change %d, off %d", on, still, br_get(F_BELL));
+                CHECK(drums_tanz, "0.7.3: the drums on the Tanzbaer for the Bell line check");
+                e->setParameter(e, P_STYLE, 0.0f);
+                e->processReplacing(e, NULL, out, 128);
             }
             /* 0.6.2: the pattern grid (one lane's 16 steps: On / Out, not both) and the Q-Link step on short lists */
             {

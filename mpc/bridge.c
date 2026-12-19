@@ -84,10 +84,12 @@ const char *br_name(int id) { return eng_field_name(id); }
 int br_find(const char *name) { return eng_field_find(name); }
 int br_default(int id) { return eng_default(id); }
 
-int br_tanz(uint8_t *cc, uint8_t *val, int *chan, int64_t now_ns)
+int br_tanz(int bell_mode, uint8_t *cc, uint8_t *val, int *chan, int64_t now_ns)
 {
+    /* (0.7.3: the cowbell's mode comes from the caller, as the app's Cowbell pitch: F_BELL is derived here, never set
+     * by a parameter of its own, or the next sound would undo it) */
     const int on_tanz = eng_get(F_PART(GP_DRUMS, PF_ON)) == 1 && eng_get(F_PART(GP_DRUMS, PF_DEV)) == DV_TANZBAR;
-    const int melodic = on_tanz && eng_bell_melodic(BELL_STYLE);
+    const int melodic = on_tanz && eng_bell_melodic(bell_mode);
     br_set(F_BELL, melodic, now_ns);
     *chan = eng_get(F_PART(GP_DRUMS, PF_CHAN)) & 15;
     return on_tanz ? eng_tanz_sound(0, melodic, cc, val) : 0;
