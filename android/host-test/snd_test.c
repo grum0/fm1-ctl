@@ -13,7 +13,9 @@
  * bend range by RPN 0, the same every time); the engine playing styles with the whole built-in band. 0.13.0, the FM
  * (every program of the GEN-1 Styles bank sounds and ends, operators in tune by ratio and fixed, transpose, velocity,
  * six voices at most, program change and the algorithm knob, the same every time, its cost); the engine playing the
- * arp and the chords on it with the style's program.
+ * arp and the chords on it with the style's program. 0.14.0, the JV (every program sounds and ends, two parts at once
+ * with their own programs, in tune, sixteen voices between them, the hold pedal, the bend range, the programs' names
+ * as the instrument pages list them, the same every time, its cost); the engine playing chords and Marble on it.
  *   run.sh builds it with every warning on and the sanitizers. */
 #define GEN_STANDALONE
 #include <stdio.h>
@@ -77,6 +79,8 @@ static void kit(void)
     snd_set_chan(&S, 14, SND_KICK);
     snd_set_chan(&S, 4, SND_LEAD);
     snd_set_chan(&S, 5, SND_FM);
+    snd_set_chan(&S, 12, SND_JV);                /* (its two parts, on the JV-1010's channels 13 and 7) */
+    snd_set_chan(&S, 6, SND_JV);
     for (int i = 0; i < snd_kits(0); i++)
         snd_slot_set(&S, i, PCM[i] ? &SMP[i] : 0);
 }
@@ -380,11 +384,20 @@ static void play_style(int style, const char *name, const char *dir, int skit, i
     eng_set(F_STYLE, style, vnow);
     bpm = eng_style_tempo(1);
     eng_set(F_TEMPO, bpm, vnow);
-    /* (band: the built-in bass and kick too, on their channels; 2 the lead; 3 the arp on the FM, 4 the chords on it) */
+    /* (band: the built-in bass and kick too, on their channels; 2 the lead; 3 the arp on the FM, 4 the chords on it;
+     *  5 the chords and Marble on the JV's two parts) */
     const int fmpart = band == 3 ? GP_ARP : band == 4 ? GP_CHORD : -1;
     for (int p = 0; p < GEN_NPARTS; p++)
         eng_set(F_PART(p, PF_ON), p == GP_DRUMS || (band && (p == GP_BASS || p == GP_KICK)) || (band > 1 && p == GP_LEAD) ||
-                p == fmpart, vnow);
+                p == fmpart || (band == 5 && (p == GP_CHORD || p == GP_RAND)), vnow);
+    if (band == 5)                               /* (the app: each part's program from the style, then the notes) */
+        for (int k = 0; k < 2; k++) {
+            const int part = k ? GP_RAND : GP_CHORD, ch = k ? 6 : 12, prog = eng_style_prog(style, part, SND_JV);
+            eng_set(F_PART(part, PF_CHAN), ch, vnow);
+            eng_set(F_PART(part, PF_DEV), DV_JV1010, vnow);
+            CHECK(prog >= 0, "%s: no JV program for part %d", name, part);
+            eng_send_now((uint8_t)(0xC0 | ch), (uint8_t)(prog < 0 ? 0 : prog), 0, vnow);
+        }
     if (fmpart >= 0) {                           /* (the app: the style's program, then the notes) */
         const int prog = eng_style_prog(style, fmpart, SND_FM);
         eng_set(F_PART(fmpart, PF_CHAN), 5, vnow);
@@ -934,6 +947,149 @@ static void test_fm(void)
     }
 }
 
+/* the period by autocorrelation (the left channel, frames a..b; 50-1000 Hz): for sounds with many harmonics */
+static double acf_freq(const float *x, int a, int b)
+{
+    static double c[RATE / 50 + 2];
+    int best = 0;
+    double top = 0.0;
+    for (int lag = RATE / 1000 - 1; lag <= RATE / 50 + 1; lag++) {
+        c[lag] = 0.0;
+        for (int i = a; i + lag < b; i++)
+            c[lag] += (double)x[2 * i] * x[2 * (i + lag)];
+        if (lag >= RATE / 1000 && lag <= RATE / 50 && c[lag] > top)
+            top = c[lag];
+    }
+    for (int lag = RATE / 1000; lag <= RATE / 50 && !best; lag++)   /* (the first peak near the top: not a multiple) */
+        if (c[lag] >= 0.85 * top && c[lag] >= c[lag - 1] && c[lag] >= c[lag + 1])
+            best = lag;
+    if (!best)
+        return 0.0;
+    {                                            /* (between frames: a parabola through the peak) */
+        const double d = c[best - 1] - 2.0 * c[best] + c[best + 1];
+        return (double)RATE / ((double)best + (d != 0.0 ? 0.5 * (c[best - 1] - c[best + 1]) / d : 0.0));
+    }
+}
+
+static void test_jv(void)
+{
+    double f;
+    /* every program sounds (a chord on the first part), stays finite and in range, ends after the release */
+    for (int p = 0; p < snd_jv_count(); p++) {
+        float peak = 0.0f;
+        int finite = 1;
+        kit();
+        midi3(0xCC, p, 0);
+        CHECK(S.jvp[12].prog == p, "JV program %d", p);
+        midi3(0x9C, 48, 100), midi3(0x9C, 60, 100), midi3(0x9C, 64, 100), midi3(0x9C, 67, 100);
+        snd_run(&S, buf, RATE / 2);
+        for (int i = 0; i < RATE; i++) {
+            if (!isfinite(buf[i]))
+                finite = 0;
+            if (fabsf(buf[i]) > peak)
+                peak = fabsf(buf[i]);
+        }
+        midi3(0x8C, 48, 0), midi3(0x8C, 60, 0), midi3(0x8C, 64, 0), midi3(0x8C, 67, 0);
+        for (int k = 0; k < 12; k++)
+            snd_run(&S, buf, RATE / 2);
+        CHECK(finite && peak > 0.05f && peak <= 1.0f, "JV %d %s: peak %.3f", p, snd_jv_name(p), peak);
+        CHECK(jv_sounding(&S) == 0, "JV %d %s: still sounding 6 s after the release", p, snd_jv_name(p));
+    }
+    CHECK(snd_jv_count() >= 16 && !strcmp(snd_jv_name(0), "Jazz Rhodes") && !strcmp(snd_jv_name(13), "OrchestraHit") &&
+              !strcmp(snd_jv_name(snd_jv_count()), ""), "the JV's programs: the GEN-1 Keys parts first");
+    /* the names the instrument pages list are the programs' (the FM's: the bank's) */
+    {
+        const int pj = eng_prof_find("gen1jv"), pf = eng_prof_find("gen1fm");
+        char want[2048] = "";
+        for (int p = 0; p < snd_jv_count(); p++)
+            strcat(strcat(want, p ? "|" : ""), snd_jv_name(p));
+        CHECK(pj >= 0 && eng_prof_find("gen1jvb") >= 0 && !strcmp(eng_prof_str(pj, PS_CC_OPTIONS, 0), want),
+              "gen1jv.csv's programs are not snd.c's: %s", pj >= 0 ? eng_prof_str(pj, PS_CC_OPTIONS, 0) : "-");
+        want[0] = 0;
+        for (int p = 0; p < SNDFM_NVOICE; p++) {
+            char nm[11];
+            int n = 10;
+            memcpy(nm, SNDFM_BANK[p] + 118, 10);
+            while (n > 0 && nm[n - 1] == ' ')
+                n--;
+            nm[n] = 0;
+            strcat(strcat(want, p ? "|" : ""), nm);
+        }
+        CHECK(pf >= 0 && !strcmp(eng_prof_str(pf, PS_CC_OPTIONS, 0), want), "gen1fm.csv's programs are not the bank's");
+    }
+    /* two parts at once, each its own program; in tune (Moody Tron's two saws on A3, the filter's top harmonics gone) */
+    kit();
+    midi3(0xCC, 7, 0);
+    midi3(0xC6, 5, 0);
+    midi3(0x9C, 57, 100);
+    midi3(0x96, 72, 100);
+    CHECK(S.jv[0].prog == 7 && S.jv[1].prog == 5 && S.jv[0].ch == 12 && S.jv[1].ch == 6, "JV: two parts' programs");
+    kit();
+    midi3(0xCC, 7, 0);
+    midi3(0x9C, 57, 100);
+    snd_run(&S, buf, RATE / 2);
+    f = acf_freq(buf, RATE / 5, RATE / 5 + 4800);
+    CHECK(fabs(f / 220.0 - 1.0) < 0.01, "JV Moody Tron A3: %.2f Hz", f);
+    /* the bend range by RPN 0 (12), bent to the top: an octave up */
+    kit();
+    midi3(0xCC, 7, 0);
+    midi3(0xBC, 101, 0), midi3(0xBC, 100, 0), midi3(0xBC, 6, 12), midi3(0xBC, 101, 127), midi3(0xBC, 100, 127);
+    midi3(0xEC, 127, 127);
+    midi3(0x9C, 57, 100);
+    snd_run(&S, buf, RATE / 2);
+    f = acf_freq(buf, RATE / 5, RATE / 5 + 4800);
+    CHECK(fabs(f / 440.0 - 1.0) < 0.01, "JV bent an octave up from A3: %.2f Hz", f);
+    /* sixteen voices between the parts; the hold pedal keeps notes let go until it is */
+    kit();
+    midi3(0xCC, 16, 0);                          /* (Strings: they hold) */
+    for (int n = 0; n < 20; n++)
+        midi3(n & 1 ? 0x96 : 0x9C, 40 + 2 * n, 100);
+    snd_run(&S, buf, RATE / 4);
+    CHECK(jv_sounding(&S) == SND_JV_NV && isfinite(buf[0]), "JV voices: %d", jv_sounding(&S));
+    kit();
+    midi3(0xCC, 16, 0);
+    midi3(0xBC, SND_J_HOLD, 127);
+    midi3(0x9C, 60, 100);
+    midi3(0x8C, 60, 0);
+    snd_run(&S, buf, RATE);
+    CHECK(jv_sounding(&S) == 1 && S.jv[0].held && S.jv[0].ast == 1, "JV hold: the note still held");
+    midi3(0xBC, SND_J_HOLD, 0);
+    for (int k = 0; k < 4; k++)
+        snd_run(&S, buf, RATE / 2);
+    CHECK(jv_sounding(&S) == 0, "JV hold let go: the note released");
+    /* the same every time; and what sixteen voices cost (the organ, strings and e-piano at once) */
+    {
+        static float x1[RATE], x2[RATE];
+        for (int k = 0; k < 2; k++) {
+            kit();
+            midi3(0xCC, 13, 0);                  /* (OrchestraHit: its noise too) */
+            midi3(0xC6, 5, 0);
+            midi3(0xB6, SND_J_WHEEL, 100);
+            midi3(0x9C, 60, 127), midi3(0x96, 63, 90);
+            snd_run(&S, k ? x2 : x1, RATE / 2);
+        }
+        CHECK(memcmp(x1, x2, sizeof x1) == 0, "JV: two renders differ");
+    }
+    {
+        const clock_t c0 = clock();
+        kit();
+        midi3(0xCC, 5, 0);
+        midi3(0xC6, 16, 0);
+        for (int n = 0; n < 6; n++)
+            midi3(0x9C, 48 + 4 * n, 100);
+        for (int n = 0; n < 6; n++)
+            midi3(0x96, 50 + 4 * n, 100);
+        midi3(0xC6, 0, 0);
+        for (int n = 0; n < 4; n++)
+            midi3(0x96, 60 + 3 * n, 100);
+        for (int k = 0; k < 20; k++)
+            snd_run(&S, buf, RATE / 2);
+        printf("  jv: %d programs sound and end, two parts, in tune, bend range, sixteen voices, the hold pedal, the\n"
+               "      pages' names, the same every time; sixteen voices for 10 s: %.0f ms of CPU here (with the sanitizers)\n",
+               snd_jv_count(), 1000.0 * (double)(clock() - c0) / CLOCKS_PER_SEC);
+    }
+}
+
 static void fm_programs_wav(const char *dir)    /* each program: a chord, then three notes up, two seconds each */
 {
     static float out[2 * RATE * 2 * SNDFM_NVOICE];
@@ -960,12 +1116,39 @@ static void fm_programs_wav(const char *dir)    /* each program: a chord, then t
     wav(path, out, RATE * 2 * SNDFM_NVOICE);
 }
 
+static void jv_programs_wav(const char *dir)    /* each JV program: a chord held a second, then three notes up */
+{
+    static float out[2 * RATE * 3 * 30];
+    static const int chord[4] = {48, 60, 63, 67}, line[3] = {72, 75, 79};
+    const int n = snd_jv_count() < 30 ? snd_jv_count() : 30;
+    char path[512];
+    memset(out, 0, sizeof out);
+    for (int p = 0; p < n; p++) {
+        float *o = out + 2 * RATE * 3 * p;
+        kit();
+        midi3(0xCC, p, 0);
+        for (int k = 0; k < 4; k++)
+            midi3(0x9C, chord[k], 100);
+        snd_run(&S, o, RATE);
+        for (int k = 0; k < 4; k++)
+            midi3(0x8C, chord[k], 0);
+        for (int k = 0; k < 3; k++) {
+            midi3(0x9C, line[k], 90 + 10 * k);
+            snd_run(&S, o + 2 * (RATE + k * RATE / 4), RATE / 4);
+            midi3(0x8C, line[k], 0);
+        }
+        snd_run(&S, o + 2 * (RATE * 7 / 4), RATE * 5 / 4);
+    }
+    snprintf(path, sizeof path, "%s/gen1-jv-programs.wav", dir);
+    wav(path, out, RATE * 3 * n);
+}
+
 int main(int argc, char **argv)
 {
     const char *dir = argc > 2 && !strcmp(argv[1], "wav") ? argv[2] : 0;
     load_assets();
     if (dir)
-        voices_wav(dir), fm_programs_wav(dir);
+        voices_wav(dir), fm_programs_wav(dir), jv_programs_wav(dir);
     printf("snd: the drum voices\n");
     test_voices();
     test_tune();
@@ -984,6 +1167,8 @@ int main(int argc, char **argv)
     test_lead();
     printf("snd: the FM\n");
     test_fm();
+    printf("snd: the JV\n");
+    test_jv();
     printf("snd: the engine into the kit\n");
     play_style(GS_808, "808", dir, -1, -1, 0);
     play_style(GS_BOOMBAP, "boombap", dir, -1, -1, 0);
@@ -1004,6 +1189,12 @@ int main(int argc, char **argv)
     play_style(GS_DETROIT, "detroit-fm", dir, -1, -1, 3);     /* (Detrt Bell) */
     play_style(GS_NJS, "njs-fm", dir, -1, -1, 4);             /* (NJS EP) */
     play_style(GS_ELECTRO, "electro-fm", dir, -1, -1, 4);     /* (ElectroStb) */
+    printf("snd: the engine into the JV (chords and Marble on its two parts; the style's programs)\n");
+    play_style(GS_DILLA, "dilla-jv", dir, -1, -1, 5);         /* (Jazz Rhodes, Grungy Wurly) */
+    play_style(GS_GFUNK, "gfunk-jv", dir, -1, -1, 5);         /* (Jazz Rhodes, Space Tron) */
+    play_style(GS_BOMB, "bomb-jv", dir, -1, -1, 5);           /* (OrchestraHit, MKS-80 Brass) */
+    play_style(GS_NPG, "npg-jv", dir, -1, -1, 5);             /* (B3 Sermon, Jazz Rhodes) */
+    play_style(GS_DETROIT, "detroit-jv", dir, -1, -1, 5);     /* (Space Tron, House Chord) */
     printf("snd: the engine into the sampler (the ST-224's part, chops)\n");
     play_style(GS_BOOMBAP, "boombap-dusty", dir, 0, 3, 0);     /* (Dusty, SOUL POCKET) */
     play_style(GS_DILLA, "dilla-vintage", dir, 2, 0, 0);       /* (Vintage, DOJO DUST) */

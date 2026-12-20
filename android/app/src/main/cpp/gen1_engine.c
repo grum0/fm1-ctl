@@ -1201,6 +1201,10 @@ int eng_style_prog(int style, int part, int kit)
         col = part == GP_CHORD ? 0 : part == GP_LEAD ? 1 : part == GP_ARP || part == GP_RAND ? 2 : -1;
         return col < 0 ? -1 : (int)SOUND_FMPROG[style][col] - 1;
     }
+    if (kit == SND_JV) {                         /* (0.14.0: the JV-1010 part the hints name; its programs 0-15 are */
+        col = part == GP_CHORD ? 0 : part == GP_RAND ? 1 : part == GP_ARP ? 2 : part == GP_LEAD ? 3 : -1;   /* the parts') */
+        return col < 0 ? -1 : (int)JV_HINT[style][col] - 1;
+    }
     return -1;
 }
 

@@ -376,6 +376,11 @@ class Store(ctx: Context) {
         applyRig()
     }
 
+    /** 0.14.0: the built-in instruments in use (their channels play on the phone). One not in use gets nothing: its
+     *  channel may be a unit's (the built-in JV shares the JV-1010's), so its page's values wait until it is. */
+    private var soundUsed = emptySet<Int>()
+    private fun sends(inst: Int) = INSTRUMENTS[inst].out == F.SND_MIDI || inst in soundUsed
+
     /** Each channel's kit (a built-in instrument in use takes its channel: what goes on it plays on the phone instead
      *  of going to MIDI out), and the audio out open while one is in use. Opened, the kit starts from its defaults:
      *  the style's sound and the instrument pages' values go to it, as when a MIDI output opens. */
@@ -384,8 +389,17 @@ class Store(ctx: Context) {
         val kit = IntArray(16)
         used.forEach { kit[chan[it] - 1] = INSTRUMENTS[it].out }
         for (ch in 0 until 16) Native.nSndChan(ch, kit[ch])
+        val fresh = used.filter { it !in soundUsed }
+        soundUsed = used.toSet()
         val on = used.isNotEmpty()
-        if (on == audioOn) return
+        if (on == audioOn) {                                // 0.14.0: one taken into use while the audio is open:
+            if (fresh.any { INSTRUMENTS[it].dev == F.DV_TANZBAR }) {   // its page's values (and the Tanzbär's sound)
+                sendTanzAll()
+                applyTanzSound()
+            }
+            fresh.forEach { sendProfile(it) }
+            return
+        }
         audioErr = Native.nAudio(on)
         audioOn = on
         audioPolled = 0L
@@ -506,7 +520,9 @@ class Store(ctx: Context) {
         keySent[n] = NOT_HELD
     }
 
-    fun sendCc(inst: Int, cc: Int, v: Int) = Native.nSend(0xB0 or (chan[inst] - 1), cc, v.coerceIn(0, 127))
+    fun sendCc(inst: Int, cc: Int, v: Int) {
+        if (sends(inst)) Native.nSend(0xB0 or (chan[inst] - 1), cc, v.coerceIn(0, 127))
+    }
 
     fun setTanz(cc: Int, v: Int) {
         val i = tanzSlot(cc)
@@ -571,13 +587,14 @@ class Store(ctx: Context) {
 
     fun setPc(inst: Int, v: Int) {
         ccVals["${INSTRUMENTS[inst].key}:pc"] = v
-        Native.nSend(0xC0 or (chan[inst] - 1), v.coerceIn(0, 127), 0)
+        if (sends(inst)) Native.nSend(0xC0 or (chan[inst] - 1), v.coerceIn(0, 127), 0)
         touch()
     }
 
     /** 0.13.0: a built-in instrument whose program follows the style (the FM: the Volca FM program the style guide
-     *  names for the part it plays), unless switched off on its page. */
-    fun followsStyleKind(inst: Int) = INSTRUMENTS[inst].out == F.SND_FM
+     *  names for the part it plays; 0.14.0 the JV: the JV-1010 part the suggestions name), unless switched off on its
+     *  page. */
+    fun followsStyleKind(inst: Int) = INSTRUMENTS[inst].out == F.SND_FM || INSTRUMENTS[inst].out == F.SND_JV
     fun progFollows(inst: Int) = followsStyleKind(inst) && ccVals["${INSTRUMENTS[inst].key}:follow"] != 0
 
     fun setProgFollows(inst: Int, on: Boolean) {
@@ -597,6 +614,7 @@ class Store(ctx: Context) {
             val prog = Native.nStyleProg(vals[F.STYLE], p, INSTRUMENTS[inst].out)
             if (prog < 0 || prog == pcValue(inst)) continue
             ccVals["${INSTRUMENTS[inst].key}:pc"] = prog
+            if (!sends(inst)) continue
             if (at > 0L) Native.nSendAt(0xC0 or (chan[inst] - 1), prog, 0, at - 10_000_000L)
             else Native.nSend(0xC0 or (chan[inst] - 1), prog, 0)
             touch()
@@ -624,15 +642,19 @@ class Store(ctx: Context) {
 
     /** Everything set on the instruments' pages again (on Start, when the output opens, after a panic): the program
      *  first, then the controllers moved, then the tempo. The Tanzbär's go with its own sound. Screen side only. */
-    fun sendProfiles() {
-        INSTRUMENTS.forEachIndexed { i, ins ->
-            if (ins.dev == F.DV_TANZBAR && ins.out == F.SND_MIDI) return@forEachIndexed   // (the built-in drums: its volume)
-            val pre = ins.key + ":"
-            ccVals["${pre}pc"]?.let { Native.nSend(0xC0 or (chan[i] - 1), it.coerceIn(0, 127), 0) }
-            ccVals.filterKeys { it.startsWith(pre) }.forEach { (k, v) -> k.removePrefix(pre).toIntOrNull()?.let { sendCc(i, it, v) } }
-            if (tempoFollows(i)) sendTempo(i)
-            if (ins.out == F.SND_LEAD) sendBendRange(i)
-        }
+    fun sendProfiles() = INSTRUMENTS.indices.forEach { sendProfile(it) }
+
+    private fun sendProfile(i: Int) {
+        val ins = INSTRUMENTS[i]
+        if (ins.dev == F.DV_TANZBAR && ins.out == F.SND_MIDI) return   // (the built-in drums: its volume)
+        if (!sends(i)) return                               // (0.14.0: a built-in one not in use)
+        val pre = ins.key + ":"
+        // (0.14.0: a built-in one's program always, as it starts from its first)
+        (ccVals["${pre}pc"] ?: if (ins.out != F.SND_MIDI) profCc(i, F.PK_PC)?.def?.takeIf { it >= 0 } else null)
+            ?.let { Native.nSend(0xC0 or (chan[i] - 1), it.coerceIn(0, 127), 0) }
+        ccVals.filterKeys { it.startsWith(pre) }.forEach { (k, v) -> k.removePrefix(pre).toIntOrNull()?.let { sendCc(i, it, v) } }
+        if (tempoFollows(i)) sendTempo(i)
+        if (ins.out == F.SND_LEAD) sendBendRange(i)
     }
 
     /** 0.12.0: the built-in lead's bend range, the app's lead bend range (RPN 0), so its bends land where the core

@@ -298,6 +298,29 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.14.0** (2026-12-20, standalone round 5, part 2; with MPC plugin 0.7.12): **a built-in JV**, two instruments
+for its two parts, *GEN-1 JV (built in)* on channel 13 and *GEN-1 JV, 2nd part (built in)* on 7 (the JV-1010's
+channels: no spare one was left, and a part plays the built-in JV or the unit, not both), in the JV-1010's place
+(`DV_JV1010`: notes 24-108, eight voices, the core's filter moves on CC 74). One multitimbral kit: a part per channel,
+sixteen voices between them. **25 programs** (program change 0-24, on its page by name): 0-15 are the sounds of the
+"GEN-1 Keys" performance's parts 1-16 (Jazz Rhodes, Vinyl Rhodes, Grungy Wurly, Clav1, WahWah Clav1, B3 Sermon,
+House Organ, Moody Tron, Space Tron, a piano where part 10 is off, Tron Choir, Old Lead, MKS-80 Brass,
+OrchestraHit, Harp, House Chord), so the JV suggestions (`jv1010/hints.tsv`) name them as they name the JV's parts;
+then Strings, Slow Pad, Synth Brass, Brass Section, Vibes, Choir Pad, Poly Synth, Jazz Organ and Dark Pad. Three
+kinds of voice: subtractive (up to four oscillators, a noise burst and a falling pitch for the orchestra hit, a
+resonant low- or band-pass with its envelope, or two vowel formants for the choirs), a drawbar organ (nine sines,
+percussion on a key alone, key click, a rotary that speeds up with the mod wheel) and FM (the e-pianos, clav, vibes,
+piano and harp: DX7 voices of their own in `snd_fm.h`, from `make_volcafm.py`), with drive, vibrato and tremolo.
+Its page (`own/gen1jv.csv`, both instruments): the program; cutoff, resonance, attack and release as offsets from
+64; the mod wheel (vibrato, an organ's rotary fast from 64); pan, expression, volume; the hold pedal and RPN 0's bend
+range work too. **Program follows the style** as on the FM: each part takes the JV part the suggestions name for
+the GEN-1 part it plays (chords, Marble, arp, lead). Also: a built-in instrument not in use no longer sends its
+page's values to its channel (its channel can be a unit's), and one taken into use while the phone's audio is
+already open gets them then (before 0.14.0 only when the audio opened). `snd_test`: all 25 programs sound and end,
+two parts with their own programs, in tune, the bend range, sixteen voices, the hold pedal, the pages' program names
+the same as the engine's, the same every time; the engine playing Dilla, G-funk, Bomb Squad, Prince NPG and
+Detroit chords and Marble on it. `wav` writes `gen1-jv-programs.wav`.
+
 **0.13.0** (2026-12-20, standalone round 5, part 1, moved forward by Grumo; with MPC plugin 0.7.11): **a built-in
 FM**, *GEN-1 FM (built in)*, channel 6 (the last spare one), in the Volca FM's place (`DV_VOLCAFM`: notes 24-96,
 the chords cut to three notes, the core's flourishes on the mod wheel). A six-operator FM synth playing DX7 voices,

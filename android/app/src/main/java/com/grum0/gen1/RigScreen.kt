@@ -90,7 +90,9 @@ fun RigScreen(s: Store) {
                     "on its controllers. GEN-1 lead: a monologue-style lead on the monologue's controllers, bending as far " +
                     "as the lead pitch bend range here. GEN-1 FM: a six-operator FM synth in the Volca FM's place, playing the " +
                     "GEN-1 Styles bank (the 32 programs of your Volca), its program following the style unless switched off " +
-                    "on its page. Choose them on Parts (the kits also under Drums → Chops).",
+                    "on its page. GEN-1 JV: two parts on the JV-1010's channels, 25 programs (the GEN-1 Keys parts' sounds " +
+                    "first, then strings, pads, brass, vibes, choir, organ), following the JV suggestions. " +
+                    "Choose them on Parts (the kits also under Drums → Chops).",
                 style = MaterialTheme.typography.bodySmall,
             )
             val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { u ->

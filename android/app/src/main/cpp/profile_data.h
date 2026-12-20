@@ -211,6 +211,24 @@ static const prof_cc_t PROF_CC[] = {
     {"LFO pitch depth", "LFO", "", PK_CC, 47, 0, 127, 0},
     {"Mod wheel", "LFO", "", PK_CC, 1, 0, 127, 0},
     {"Volume", "Mix", "", PK_CC, 7, 0, 127, 100},
+    {"Program", "Program", "Jazz Rhodes|Vinyl Rhodes|Grungy Wurly|Clav1|WahWah Clav1|B3 Sermon|House Organ|Moody Tron|Space Tron|Piano|Tron Choir|Old Lead|MKS-80 Brass|OrchestraHit|Harp|House Chord|Strings|Slow Pad|Synth Brass|Brass Section|Vibes|Choir Pad|Poly Synth|Jazz Organ|Dark Pad", PK_PC, 0, 0, 24, 0},
+    {"Cutoff", "Sound", "", PK_CC, 74, 0, 127, 64},
+    {"Resonance", "Sound", "", PK_CC, 71, 0, 127, 64},
+    {"Attack", "Sound", "", PK_CC, 73, 0, 127, 64},
+    {"Release", "Sound", "", PK_CC, 72, 0, 127, 64},
+    {"Mod wheel", "Sound", "", PK_CC, 1, 0, 127, 0},
+    {"Pan", "Mix", "", PK_CC, 10, 0, 127, 64},
+    {"Expression", "Mix", "", PK_CC, 11, 0, 127, 127},
+    {"Volume", "Mix", "", PK_CC, 7, 0, 127, 100},
+    {"Program", "Program", "Jazz Rhodes|Vinyl Rhodes|Grungy Wurly|Clav1|WahWah Clav1|B3 Sermon|House Organ|Moody Tron|Space Tron|Piano|Tron Choir|Old Lead|MKS-80 Brass|OrchestraHit|Harp|House Chord|Strings|Slow Pad|Synth Brass|Brass Section|Vibes|Choir Pad|Poly Synth|Jazz Organ|Dark Pad", PK_PC, 0, 0, 24, 0},
+    {"Cutoff", "Sound", "", PK_CC, 74, 0, 127, 64},
+    {"Resonance", "Sound", "", PK_CC, 71, 0, 127, 64},
+    {"Attack", "Sound", "", PK_CC, 73, 0, 127, 64},
+    {"Release", "Sound", "", PK_CC, 72, 0, 127, 64},
+    {"Mod wheel", "Sound", "", PK_CC, 1, 0, 127, 0},
+    {"Pan", "Mix", "", PK_CC, 10, 0, 127, 64},
+    {"Expression", "Mix", "", PK_CC, 11, 0, 127, 127},
+    {"Volume", "Mix", "", PK_CC, 7, 0, 127, 100},
 };
 static const prof_drum_t PROF_DRUM[] = {
     {"Kick", 36},
@@ -304,8 +322,10 @@ static const prof_t PROF[] = {
     {"gen1kick", "GEN-1 kick (built in)", "own/gen1kick.csv", 15, PV_MONO, 1, -1, 164, 8, 74, 0},
     {"gen1lead", "GEN-1 lead (built in)", "own/gen1lead.csv", 5, PV_MONO, 1, 43, 172, 24, 74, 0},
     {"gen1fm", "GEN-1 FM (built in)", "own/gen1fm.csv", 6, PV_POLY, 1, -1, 196, 11, 74, 0},
+    {"gen1jv", "GEN-1 JV (built in)", "own/gen1jv.csv", 13, PV_POLY, 16, 74, 207, 9, 74, 0},
+    {"gen1jvb", "GEN-1 JV, 2nd part (built in)", "own/gen1jv.csv", 7, PV_POLY, 16, 74, 216, 9, 74, 0},
 };
-#define PROF_N 15
+#define PROF_N 17
 
 /* The instrument list: key, name, short name (the plugin page), device, default channel, profile (-1 none),
  * output (SND_MIDI, or a built-in kit). */
@@ -326,8 +346,10 @@ static const inst_t INST_DATA[] = {
     {"gen1kick", "GEN-1 kick (built in)", "GEN-1 kick", DV_MBASE, 15, 12, SND_KICK},
     {"gen1lead", "GEN-1 lead (built in)", "GEN-1 lead", DV_MONOLOGUE, 5, 13, SND_LEAD},
     {"gen1fm", "GEN-1 FM (built in)", "GEN-1 FM", DV_VOLCAFM, 6, 14, SND_FM},
+    {"gen1jv", "GEN-1 JV (built in)", "GEN-1 JV", DV_JV1010, 13, 15, SND_JV},
+    {"gen1jvb", "GEN-1 JV, 2nd part (built in)", "GEN-1 JV pt2", DV_JV1010, 7, 16, SND_JV},
 };
-#define INST_N 16
+#define INST_N 18
 /* Each part's instrument in a new setup, in the engine's part order (an index into INST_DATA). */
 static const uint8_t INST_PART_DEFAULT[] = {0, 5, 7, 2, 4, 1, 6};
 

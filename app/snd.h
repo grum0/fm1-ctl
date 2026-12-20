@@ -33,6 +33,15 @@
  * algorithm; the mod wheel the pitch modulation, as on the pajen firmware). The operators, envelopes, LFO and pitch
  * envelope follow Music Synthesizer for Android's model of the DX7 (as Dexed does).
  *
+ * Kit 7, the JV (app 0.14.0): a multitimbral keyboard standing in for the Roland JV-1010, a part per channel (two
+ * instruments play it, as the JV's two parts in GEN-1), sixteen voices between them. Program change picks one of its
+ * own 25 programs: 0-15 the sounds of the "GEN-1 Keys" performance's parts 1-16 (part 10, off there, a piano here), so
+ * the style suggestions (jv1010/hints.tsv) name them as they name the JV's parts, then strings, pads, brass, vibes,
+ * choir, a jazz organ. Each a kind of voice: subtractive (up to four oscillators, a noise burst and a falling pitch,
+ * a resonant filter with its envelope, or two vowel formants), a drawbar organ (nine sines, percussion, key click, a
+ * rotary), or FM (its e-pianos, clav, vibes, piano and harp: DX7 voices in snd_fm.h), with drive, vibrato and
+ * tremolo. On the JV-1010's controllers (snd.h SND_J_*), the bend range by RPN 0.
+ *
  * Portable C, float. No allocation, no locks, no I/O: snd_render and snd_run are for the audio thread. Messages
  * reach it through a queue, stamped with the time they should sound (the caller's clock, ns): snd_push from one
  * writer at a time (the caller serialises its writers, e.g. under the engine's mutex), snd_render from the audio
@@ -42,8 +51,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { SND_MIDI, SND_DRUMS, SND_SAMPLER, SND_BASS, SND_KICK, SND_LEAD, SND_FM, SND_NKIT };   /* an instrument's output: MIDI
-                                                                                   * out, or a built-in kit */
+enum { SND_MIDI, SND_DRUMS, SND_SAMPLER, SND_BASS, SND_KICK, SND_LEAD, SND_FM, SND_JV, SND_NKIT };   /* an instrument's output:
+                                                                                           * MIDI out, or a built-in kit */
 /* the bass's controllers (0.11.0; 74 is also its filter for the core's macro) */
 enum { SND_B_ENV = 12, SND_B_ACCENT = 16, SND_B_DRIVE = 17, SND_B_WAVE = 70, SND_B_RES = 71, SND_B_CUTOFF = 74,
        SND_B_DECAY = 75 };
@@ -56,6 +65,11 @@ enum { SND_L_GLIDE = 5, SND_L_ATTACK = 16, SND_L_DECAY = 17, SND_L_LFORATE = 24,
 enum { SND_F_WHEEL = 1, SND_F_TRANSPOSE = 40, SND_F_MATTACK = 42, SND_F_MDECAY = 43, SND_F_CATTACK = 44, SND_F_CDECAY = 45,
        SND_F_LFORATE = 46, SND_F_LFOPITCH = 47, SND_F_ALGO = 48 };
 #define SND_FM_NV 6                              /* the FM's voices (the Volca has 3: the rest ring on as they fall) */
+/* the JV's (0.14.0): the JV-1010's (the mod wheel vibrato, or an organ's rotary fast from 64; cutoff, resonance, attack
+ * and release as offsets from 64) */
+enum { SND_J_WHEEL = 1, SND_J_PAN = 10, SND_J_EXPR = 11, SND_J_HOLD = 64, SND_J_RES = 71, SND_J_REL = 72, SND_J_ATT = 73,
+       SND_J_CUTOFF = 74 };
+#define SND_JV_NV 16                             /* the JV's voices, for all its parts */
 
 /* the drums' voices, and the Tanzbär Lite's note for each (36 kick ... 47 cymbal; 42 plays nothing). 0.9.2: a
  * high tom and a high conga of the kit's own (a fourth and a fifth above the Tanzbär's one tom and one conga, on the
@@ -125,6 +139,20 @@ typedef struct {                                 /* the FM kit */
     float dcx, dcy;                              /* the DC blocker after it (feedback leaves some) */
     uint8_t prog, lrand, lsh;
 } snd_fm_t;
+typedef struct {                                 /* a JV voice (0.14.0) */
+    snd_fmv_t fm;                                /* an FM program's operators */
+    uint32_t oph[9];                             /* the organ's drawbars (sines) */
+    float ph[4], lr[4];                          /* the oscillators' phases and pitch ratios */
+    float f0, amp, akd, akr, ar, fe, fkd, far, nz, nzd, pd, pdd, perc, percd, ck, vph, vdel, vel, cut0;
+    float last, click, cdec;
+    snd_svf_t f, fa, fb;                         /* the filter; the two formants */
+    uint32_t age;
+    uint8_t ch, note, prog, down, held, on, ast, fst, cnt;
+} snd_jvv_t;
+typedef struct {                                 /* a JV part, what a channel plays */
+    float bend, rot, rotf;                       /* the bend (semitones); the rotary's phase and speed (Hz) */
+    uint8_t prog, rpn[2], brange;
+} snd_jvp_t;
 typedef struct {                                 /* the kick's voice (0.11.0) */
     float ph, f, sweep, sdec, amp, dec, nz, ndec, pulse, pdec, drive, gain, last, click, cdec;
     snd_svf_t lp, bp;
@@ -171,6 +199,11 @@ typedef struct {
     float sint[1025];                            /* a sine cycle (0.13.0, the FM's operators) */
     uint8_t fcc[128];                            /* the FM's controllers (255: not sent, the program's own) */
     snd_fm_t fm;
+    uint8_t jcc[16][128];                        /* the JV's, a part per channel (0.14.0) */
+    snd_jvp_t jvp[16];
+    snd_jvv_t jv[SND_JV_NV];
+    uint32_t jvage;
+    float jdc[4];                                /* its DC blocker (in and out, left and right) */
 } snd_t;
 
 void snd_init(snd_t *s, int rate);               /* not while the audio thread runs */
@@ -186,6 +219,8 @@ void snd_midi(snd_t *s, const uint8_t *m, int len);   /* a message, at once (the
 void snd_run(snd_t *s, float *lr, int n);        /* n frames, no queue (adds nothing to lr: overwrites) */
 int snd_sounding(const snd_t *s);                /* voices sounding (tests, a meter) */
 void snd_dx7_unpack(snd_dx7_t *p, const uint8_t *packed);   /* (0.13.0) a DX7 voice of 128 bytes (a bank's) */
+int snd_jv_count(void);                          /* (0.14.0) the JV's programs, and one's name ("" out of range) */
+const char *snd_jv_name(int prog);
 
 /* The sampler's sounds. Off the audio thread: a WAV file's bytes (PCM 8 / 16 / 24 / 32-bit or float, any channels,
  * mixed to mono) -> its frames and rate (0, or -1 when it isn't one), then decoded into the caller's buffer. */

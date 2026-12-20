@@ -1513,8 +1513,10 @@ static void fm_run(snd_t *s, float *lr, int n)  /* adds n frames */
         for (int j = 0; j < SND_FM_NV; j++)
             if (f->v[j].on)
                 x += fm_voice(s, &f->v[j], pm, am);
-        f->dcy = x - f->dcx + 0.9987f * f->dcy;  /* (a high-pass near 10 Hz) */
+        f->dcy = x - f->dcx + 0.9987f * f->dcy;  /* (a high-pass near 10 Hz; kept off denormal numbers) */
         f->dcx = x;
+        if (fabsf(f->dcy) < 1e-20f)
+            f->dcy = 0.0f;
         x = f->dcy * vol;
         lr[2 * i] += x;
         lr[2 * i + 1] += x;
@@ -1551,6 +1553,454 @@ static void fm_midi(snd_t *s, const uint8_t *m, int len)
             s->fcc[c] = m[2] & 127;
             if (c == SND_F_LFORATE)
                 fm_lfo_rate(s, fmcc(s, c, s->fm.p.lspeed), s->fm.p.ldelay);
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------------------- the JV (0.14.0) --- */
+
+enum { JK_VA, JK_ORGAN, JK_FM };                 /* a program's kind of voice */
+enum { JF_LP, JF_BP, JF_AH, JF_OO };             /* its filter: low-pass, band-pass, or the vowels' formants */
+enum { JW_SAW, JW_SQUARE, JW_SINE, JW_TRI };
+typedef struct { uint8_t w; int8_t semi, cents; uint8_t lvl; } jv_osc_t;
+typedef struct {
+    const char *name;
+    uint8_t kind, fm, nosc;                      /* JK_*; JK_FM: its voice in SNDFM_JV; JK_VA: oscillators */
+    jv_osc_t o[4];
+    uint8_t bars[9], perc, rotary;               /* JK_ORGAN: drawbars 16' .. 1' (0-8), percussion (2nd, 3rd), */
+    uint8_t ft;                                  /* rotary */
+    uint16_t cut;                                /* Hz */
+    uint8_t res, kf, fvel;                       /* 0-100: resonance, key follow, velocity on the cutoff */
+    int8_t fenv;                                 /* the filter envelope's depth, tenths of an octave */
+    uint16_t fa, fd;                             /* its attack and decay (ms), sustain (%) */
+    uint8_t fs;
+    uint16_t a, d;                               /* the amp's (ms, %; not JK_FM's: its operators') */
+    uint8_t sus;
+    uint16_t r;
+    uint8_t avel, noise;                         /* velocity on the level (%); a noise burst's level */
+    uint16_t ndec;                               /* (ms) */
+    int8_t pdrop;                                /* the pitch starts this many semitones off, falling in */
+    uint16_t pdec;                               /* (ms) */
+    uint8_t vib, vibhz, vibdel, trem, drive, gain;   /* cents, tenths of Hz, tens of ms; tremolo %, drive, level */
+} jv_prog_t;
+
+static const jv_prog_t JV_PROG[] = {
+    /* 0-15: the GEN-1 Keys performance's parts 1-16 (10 is off there: a piano here) */
+    {.name = "Jazz Rhodes", .kind = JK_FM, .fm = 0, .ft = JF_LP, .cut = 12000, .trem = 15, .vibhz = 45, .gain = 70},
+    {.name = "Vinyl Rhodes", .kind = JK_FM, .fm = 1, .ft = JF_LP, .cut = 3200, .res = 10, .vib = 6, .vibhz = 6, .trem = 10,
+     .gain = 75},
+    {.name = "Grungy Wurly", .kind = JK_FM, .fm = 2, .ft = JF_LP, .cut = 4500, .res = 5, .drive = 45, .trem = 20, .vibhz = 55,
+     .gain = 150},
+    {.name = "Clav1", .kind = JK_FM, .fm = 5, .ft = JF_LP, .cut = 9000, .gain = 110},
+    {.name = "WahWah Clav1", .kind = JK_FM, .fm = 5, .ft = JF_BP, .cut = 450, .res = 70, .fenv = 28, .fa = 3, .fd = 160,
+     .fs = 15, .fvel = 50, .gain = 120},
+    {.name = "B3 Sermon", .kind = JK_ORGAN, .bars = {8, 8, 8, 8, 0, 0, 0, 0, 0}, .rotary = 1, .ft = JF_LP, .cut = 9000,
+     .a = 3, .sus = 100, .r = 30, .drive = 35, .gain = 60},
+    {.name = "House Organ", .kind = JK_ORGAN, .bars = {0, 0, 8, 6, 7, 0, 0, 0, 0}, .ft = JF_LP, .cut = 9000, .a = 2,
+     .d = 380, .sus = 22, .r = 90, .drive = 10, .gain = 150},
+    {.name = "Moody Tron", .nosc = 2, .o = {{JW_SAW, 0, -6, 70}, {JW_SAW, 0, 5, 70}}, .ft = JF_LP, .cut = 2400, .res = 15,
+     .kf = 40, .a = 90, .d = 2000, .sus = 85, .r = 350, .vib = 6, .vibhz = 7, .gain = 75},
+    {.name = "Space Tron", .nosc = 3, .o = {{JW_SAW, 0, -9, 65}, {JW_SAW, 0, 9, 65}, {JW_SAW, 12, 0, 30}}, .ft = JF_LP,
+     .cut = 3200, .res = 10, .kf = 40, .a = 250, .d = 3000, .sus = 90, .r = 900, .vib = 8, .vibhz = 5, .gain = 70},
+    {.name = "Piano", .kind = JK_FM, .fm = 4, .ft = JF_LP, .cut = 14000, .gain = 85},
+    {.name = "Tron Choir", .nosc = 3, .o = {{JW_SAW, 0, -7, 60}, {JW_SAW, 0, 7, 60}, {JW_SQUARE, -12, 0, 25}}, .ft = JF_AH,
+     .a = 150, .d = 2000, .sus = 90, .r = 500, .vib = 10, .vibhz = 45, .vibdel = 30, .gain = 40},
+    {.name = "Old Lead", .nosc = 2, .o = {{JW_SAW, 0, 0, 80}, {JW_SQUARE, 12, 4, 40}}, .ft = JF_LP, .cut = 2800, .res = 35,
+     .fenv = 12, .fa = 1, .fd = 400, .fs = 60, .kf = 50, .a = 5, .d = 300, .sus = 90, .r = 120, .vib = 18, .vibhz = 55,
+     .vibdel = 40, .drive = 20, .gain = 70},
+    {.name = "MKS-80 Brass", .nosc = 2, .o = {{JW_SAW, 0, -8, 70}, {JW_SAW, 0, 8, 70}}, .ft = JF_LP, .cut = 900, .res = 20,
+     .fenv = 30, .fa = 60, .fd = 500, .fs = 45, .kf = 50, .fvel = 40, .a = 25, .d = 400, .sus = 80, .r = 200, .gain = 78},
+    {.name = "OrchestraHit", .nosc = 4, .o = {{JW_SAW, 0, 0, 70}, {JW_SAW, 12, 0, 55}, {JW_SAW, 19, 0, 35}, {JW_SAW, -12, 0, 60}},
+     .noise = 60, .ndec = 60, .pdrop = 1, .pdec = 80, .ft = JF_LP, .cut = 3500, .res = 20, .fenv = 15, .fa = 1, .fd = 200,
+     .fs = 20, .a = 2, .d = 350, .sus = 0, .r = 150, .gain = 110},
+    {.name = "Harp", .kind = JK_FM, .fm = 6, .ft = JF_LP, .cut = 12000, .gain = 90},
+    {.name = "House Chord", .nosc = 3, .o = {{JW_SAW, 0, -10, 70}, {JW_SAW, 0, 10, 70}, {JW_SQUARE, 12, 0, 25}}, .ft = JF_LP,
+     .cut = 1500, .res = 25, .fenv = 25, .fa = 1, .fd = 220, .fs = 15, .kf = 40, .a = 2, .d = 450, .sus = 35, .r = 150,
+     .gain = 80},
+    /* 16-24: more of the sounds the styles ask for */
+    {.name = "Strings", .nosc = 3, .o = {{JW_SAW, 0, -7, 60}, {JW_SAW, 0, 7, 60}, {JW_SAW, 12, 3, 30}}, .ft = JF_LP, .cut = 4500,
+     .res = 10, .kf = 50, .a = 180, .d = 1000, .sus = 90, .r = 600, .vib = 10, .vibhz = 50, .vibdel = 30, .gain = 75},
+    {.name = "Slow Pad", .nosc = 3, .o = {{JW_SAW, 0, -12, 60}, {JW_SAW, 0, 12, 60}, {JW_SQUARE, -12, 0, 35}}, .ft = JF_LP,
+     .cut = 1100, .res = 25, .fenv = 12, .fa = 1500, .fd = 3000, .fs = 60, .kf = 30, .a = 700, .d = 2000, .sus = 90, .r = 1600,
+     .vib = 4, .vibhz = 3, .gain = 70},
+    {.name = "Synth Brass", .nosc = 3, .o = {{JW_SAW, 0, -6, 70}, {JW_SAW, 0, 6, 70}, {JW_SQUARE, 0, 0, 30}}, .ft = JF_LP,
+     .cut = 1300, .res = 30, .fenv = 30, .fa = 10, .fd = 300, .fs = 40, .fvel = 50, .kf = 50, .a = 8, .d = 350, .sus = 75,
+     .r = 180, .gain = 72},
+    {.name = "Brass Section", .nosc = 3, .o = {{JW_SAW, 0, -10, 60}, {JW_SAW, 0, 3, 60}, {JW_SAW, 0, 11, 60}}, .ft = JF_LP,
+     .cut = 1000, .res = 15, .fenv = 28, .fa = 80, .fd = 600, .fs = 50, .kf = 50, .a = 40, .d = 500, .sus = 85, .r = 250,
+     .vib = 12, .vibhz = 55, .vibdel = 40, .gain = 72},
+    {.name = "Vibes", .kind = JK_FM, .fm = 3, .ft = JF_LP, .cut = 14000, .trem = 25, .vibhz = 55, .gain = 90},
+    {.name = "Choir Pad", .nosc = 2, .o = {{JW_SAW, 0, -9, 60}, {JW_SAW, 0, 9, 60}}, .ft = JF_OO, .a = 400, .d = 2000,
+     .sus = 90, .r = 1000, .vib = 8, .vibhz = 48, .vibdel = 20, .gain = 30},
+    {.name = "Poly Synth", .nosc = 3, .o = {{JW_SAW, 0, -7, 65}, {JW_SAW, 0, 7, 65}, {JW_SQUARE, -12, 0, 30}}, .ft = JF_LP,
+     .cut = 2600, .res = 30, .fenv = 15, .fa = 1, .fd = 450, .fs = 55, .kf = 60, .fvel = 40, .a = 5, .d = 600, .sus = 70,
+     .r = 300, .gain = 72},
+    {.name = "Jazz Organ", .kind = JK_ORGAN, .bars = {8, 8, 8, 0, 0, 0, 0, 0, 0}, .perc = 3, .rotary = 1, .ft = JF_LP,
+     .cut = 9000, .a = 3, .sus = 100, .r = 30, .drive = 15, .gain = 70},
+    {.name = "Dark Pad", .nosc = 2, .o = {{JW_SAW, 0, -10, 65}, {JW_SAW, 0, 10, 65}}, .ft = JF_LP, .cut = 600, .res = 20,
+     .fenv = 8, .fa = 1000, .fd = 2000, .fs = 50, .kf = 30, .a = 900, .d = 3000, .sus = 95, .r = 2000, .vib = 3, .vibhz = 2,
+     .gain = 85},
+};
+#define JV_NPROG (int)(sizeof JV_PROG / sizeof JV_PROG[0])
+#define JV_GAIN 0.22f
+static const float JV_FOOT[9] = {0.5f, 1.5f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 8.0f};   /* the drawbars' pitches */
+static const float JV_BAR[9] = {0.0f, 0.0884f, 0.125f, 0.1768f, 0.25f, 0.3536f, 0.5f, 0.7071f, 1.0f};   /* (3 dB a step) */
+
+int snd_jv_count(void) { return JV_NPROG; }
+const char *snd_jv_name(int prog) { return prog >= 0 && prog < JV_NPROG ? JV_PROG[prog].name : ""; }
+
+static void svf_coef(const snd_t *s, snd_svf_t *f, float fc, float q)   /* (as svf_set, keeping its state) */
+{
+    const float top = 0.42f * (float)s->rate;
+    float g;
+    fc = fc > top ? top : fc < 20.0f ? 20.0f : fc;
+    g = tanf(3.14159265f * fc * s->inv);
+    f->k = 1.0f / q;
+    f->a1 = 1.0f / (1.0f + g * (g + f->k));
+    f->a2 = g * f->a1;
+    f->a3 = g * f->a2;
+}
+
+static float jcc(const snd_t *s, int ch, int cc) { return ((float)s->jcc[ch][cc] - 64.0f) * (1.0f / 64.0f); }   /* ±1 */
+
+static float ms_rate(const snd_t *s, float ms)  /* a linear rise over ms */
+{
+    return ms < 0.5f ? 1.0f : 1000.0f / (ms * (float)s->rate);
+}
+
+static float ms_fall(const snd_t *s, float ms)  /* the factor that goes 99% of the way in ms */
+{
+    return ms < 0.5f ? 0.0f : expf(-4.6f / (ms * 0.001f * (float)s->rate));
+}
+
+static void jv_defaults(snd_t *s)
+{
+    for (int c = 0; c < 16; c++) {
+        memset(s->jcc[c], 64, 128);
+        s->jcc[c][7] = 100;
+        s->jcc[c][SND_J_EXPR] = 127;
+        s->jcc[c][SND_J_WHEEL] = s->jcc[c][SND_J_HOLD] = 0;
+        s->jvp[c].bend = 0.0f;
+        s->jvp[c].brange = 2;
+        s->jvp[c].rpn[0] = s->jvp[c].rpn[1] = 127;
+        s->jvp[c].rotf = 0.8f;
+    }
+}
+
+static void jv_release(snd_t *s, snd_jvv_t *v)
+{
+    const jv_prog_t *p = &JV_PROG[v->prog];
+    const float rel = (float)p->r * exp2f(2.0f * jcc(s, v->ch, SND_J_REL));
+    v->down = v->held = 0;
+    v->ast = 3;
+    v->akr = rel < 1.0f ? 0.99f : fdec(s, rel);
+    v->fst = 3;
+    if (p->kind == JK_FM)
+        fm_release(s, &v->fm);
+}
+
+static void jv_on(snd_t *s, int ch, int note, int vel)
+{
+    const int prog = s->jvp[ch].prog;
+    const jv_prog_t *p = &JV_PROG[prog];
+    snd_jvv_t *v = NULL;
+    int others = 0;
+    for (int i = 0; i < SND_JV_NV; i++)          /* (an organ's percussion only on a key alone, as a B3's) */
+        others += s->jv[i].on && s->jv[i].ch == ch && s->jv[i].down;
+    for (int i = 0; i < SND_JV_NV && !v; i++)    /* the same note again, a free voice, the quietest let go, the oldest */
+        if (s->jv[i].on && s->jv[i].ch == ch && s->jv[i].note == note)
+            v = &s->jv[i];
+    for (int i = 0; i < SND_JV_NV && !v; i++)
+        if (!s->jv[i].on)
+            v = &s->jv[i];
+    if (!v) {
+        float q = 1e9f;
+        for (int i = 0; i < SND_JV_NV; i++)
+            if (!s->jv[i].down && s->jv[i].amp < q)
+                q = s->jv[i].amp, v = &s->jv[i];
+    }
+    if (!v) {
+        v = &s->jv[0];
+        for (int i = 1; i < SND_JV_NV; i++)
+            if (s->jv[i].age < v->age)
+                v = &s->jv[i];
+    }
+    if (v->on && v->last != 0.0f)                /* (a voice taken while it sounds: its step fades out) */
+        v->click += v->last;
+    v->cdec = fdec(s, 4.0f);
+    v->ch = (uint8_t)ch;
+    v->note = (uint8_t)note;
+    v->prog = (uint8_t)prog;
+    v->vel = (float)vel * (1.0f / 127.0f);
+    v->f0 = 440.0f * exp2f(((float)note - 69.0f) / 12.0f);
+    for (int k = 0; k < 4; k++) {
+        v->lr[k] = exp2f(((float)p->o[k].semi + 0.01f * (float)p->o[k].cents) / 12.0f);
+        v->ph[k] = (float)k * 0.29f;             /* (not all in step: a softer start) */
+    }
+    for (int k = 0; k < 9; k++)
+        v->oph[k] = 0;
+    {
+        const float att = (float)p->a * exp2f(2.0f * jcc(s, ch, SND_J_ATT));
+        v->ast = 0;
+        v->amp = 0.0f;
+        v->ar = ms_rate(s, att);
+        v->akd = ms_fall(s, (float)p->d);
+        v->fst = 0;
+        v->fe = 0.0f;
+        v->far = ms_rate(s, (float)p->fa);
+        v->fkd = ms_fall(s, (float)p->fd);
+    }
+    v->nz = 0.01f * (float)p->noise;
+    v->nzd = fdec(s, p->ndec > 0 ? (float)p->ndec : 1.0f);
+    v->pd = (float)p->pdrop;
+    v->pdd = fdec(s, p->pdec > 0 ? (float)p->pdec : 1.0f);
+    v->perc = p->perc && !others ? 0.7f : 0.0f;
+    v->percd = fdec(s, 450.0f);
+    v->ck = p->kind == JK_ORGAN ? 0.12f : 0.0f;
+    v->vph = 0.0f;
+    v->vdel = 0.0f;
+    v->cut0 = (float)p->cut * exp2f(0.01f * (float)p->kf * ((float)note - 60.0f) / 12.0f +
+                                    0.02f * (float)p->fvel * (v->vel - 0.75f));
+    if (!v->on)
+        v->f.ic1 = v->f.ic2 = 0.0f;
+    if (p->ft == JF_AH || p->ft == JF_OO) {
+        svf_set(s, &v->fa, p->ft == JF_AH ? 730.0f : 300.0f, 6.0f);
+        svf_set(s, &v->fb, p->ft == JF_AH ? 1090.0f : 870.0f, 7.0f);
+    }
+    v->cnt = 0;
+    if (p->kind == JK_FM) {                      /* (its own envelopes; the operators from the program) */
+        static const uint8_t ad[4] = {64, 64, 64, 64};
+        snd_dx7_t d;
+        snd_dx7_unpack(&d, SNDFM_JV[p->fm % SNDFM_NJV]);
+        v->fm.on = 0;
+        fm_start(s, &v->fm, &d, note, vel, 0, ad, d.alg);
+        v->amp = 1.0f;
+        v->ast = 2;
+    }
+    v->age = ++s->jvage;
+    v->down = 1;
+    v->held = 0;
+    v->on = 1;
+}
+
+/* One frame of a voice, mono; rot its part's rotary (the sine of its phase) */
+static float jv_voice(snd_t *s, snd_jvv_t *v, float rot)
+{
+    const jv_prog_t *p = &JV_PROG[v->prog];
+    const int ch = v->ch;
+    const float wheel = (float)s->jcc[ch][SND_J_WHEEL] * (1.0f / 127.0f);
+    float vib = 0.0f, trem = 1.0f, fac, f, x = 0.0f;
+    /* the vibrato (and the wheel's, but on an organ: its rotary) after its delay; the tremolo */
+    v->vph += (p->vibhz > 0 ? 0.1f * (float)p->vibhz : 5.5f) * s->inv;
+    if (v->vph >= 1.0f)
+        v->vph -= 1.0f;
+    if (v->vdel < 1.0f)
+        v->vdel += p->vibdel ? 100.0f / ((float)p->vibdel * (float)s->rate) : 1.0f;
+    {
+        const float sn = fsin(s, (uint32_t)(v->vph * 4294967296.0f));
+        const float depth = (float)p->vib * (v->vdel > 1.0f ? 1.0f : v->vdel) + (p->kind == JK_ORGAN ? 0.0f : 30.0f * wheel);
+        vib = 0.01f * depth * sn;
+        if (p->trem)
+            trem = 1.0f - 0.01f * (float)p->trem * (0.5f + 0.5f * sn);
+    }
+    if (p->rotary)
+        vib += 0.04f * rot;                      /* (the horn's Doppler) */
+    v->pd *= v->pdd;
+    fac = fexp2((s->jvp[ch].bend + v->pd + vib) * (1.0f / 12.0f));
+    if (p->kind == JK_FM)
+        x = fm_voice(s, &v->fm, (s->jvp[ch].bend + vib) * (1.0f / 12.0f), 0.0f) * (0.8f / FM_GAIN);
+    else if (p->kind == JK_ORGAN) {
+        f = v->f0 * fac;
+        for (int k = 0; k < 9; k++) {
+            const float fk = f * JV_FOOT[k];
+            if (p->bars[k] && fk < 0.45f * (float)s->rate)
+                x += fsin(s, v->oph[k]) * JV_BAR[p->bars[k] > 8 ? 8 : p->bars[k]];
+            v->oph[k] += (uint32_t)(int64_t)(fk * s->inv * 4294967296.0f);
+        }
+        x *= 0.25f;
+        if (v->perc > 1e-4f) {                   /* (the 2nd or 3rd harmonic's percussion) */
+            const int pk = p->perc == 2 ? 3 : 4;
+            x += v->perc * 0.5f * fsin(s, v->oph[pk]);
+            v->perc *= v->percd;
+        }
+        if (v->ck > 1e-4f) {                     /* (the key click) */
+            x += v->ck * white(s);
+            v->ck *= 0.97f;
+        }
+    } else {
+        f = v->f0 * fac * s->inv;
+        for (int k = 0; k < p->nosc; k++) {
+            const float dt = f * v->lr[k];
+            float y;
+            v->ph[k] += dt;
+            if (v->ph[k] >= 1.0f)
+                v->ph[k] -= 1.0f;
+            switch (p->o[k].w) {
+            case JW_SQUARE: y = sq_bl(v->ph[k], dt); break;
+            case JW_SINE: y = fsin(s, (uint32_t)(v->ph[k] * 4294967296.0f)); break;
+            case JW_TRI: y = 4.0f * fabsf(v->ph[k] - 0.5f) - 1.0f; break;
+            default: y = 2.0f * v->ph[k] - 1.0f - blep(v->ph[k], dt); break;
+            }
+            x += y * 0.01f * (float)p->o[k].lvl;
+        }
+        if (v->nz > 1e-4f) {
+            x += v->nz * white(s);
+            v->nz *= v->nzd;
+        }
+    }
+    /* the filter's envelope, then the filter (its coefficients every 8 frames) */
+    if (v->fst == 0) {
+        v->fe += v->far;
+        if (v->fe >= 1.0f)
+            v->fe = 1.0f, v->fst = 1;
+    } else if (v->fst == 1)
+        v->fe = 0.01f * (float)p->fs + (v->fe - 0.01f * (float)p->fs) * v->fkd;
+    else if (v->fst == 3)
+        v->fe *= v->akr;
+    if (p->ft == JF_AH || p->ft == JF_OO) {
+        float b1 = svf_run(&v->fa, x, NULL, NULL), b2 = svf_run(&v->fb, x, NULL, NULL);
+        x = 1.6f * b1 + 1.1f * b2 + 0.08f * x;
+    } else {
+        float lp, hp, bp;
+        if (!(v->cnt++ & 7)) {
+            const float fc = v->cut0 * exp2f(0.1f * (float)p->fenv * v->fe + 2.0f * jcc(s, ch, SND_J_CUTOFF));
+            svf_coef(s, &v->f, fc, 0.6f * exp2f(0.04f * (float)p->res + 2.0f * jcc(s, ch, SND_J_RES)));
+        }
+        bp = svf_run(&v->f, x, &lp, &hp);
+        x = p->ft == JF_BP ? bp * 1.5f : lp;
+    }
+    if (p->drive) {
+        const float dr = 1.0f + 0.06f * (float)p->drive;
+        x = soft(x * dr) / soft(dr);
+    }
+    /* the amp's envelope (an FM program's is its operators') */
+    if (p->kind != JK_FM) {
+        if (v->ast == 0) {
+            v->amp += v->ar;
+            if (v->amp >= 1.0f)
+                v->amp = 1.0f, v->ast = 1;
+        } else if (v->ast == 1)
+            v->amp = 0.01f * (float)p->sus + (v->amp - 0.01f * (float)p->sus) * v->akd;
+        else if (v->ast == 3)
+            v->amp *= v->akr;
+    }
+    x *= v->amp * trem * (1.0f - 0.01f * (float)(p->avel ? p->avel : 50) * (1.0f - v->vel)) * 0.01f * (float)p->gain;
+    x = x * JV_GAIN + v->click;
+    v->click *= v->cdec;
+    v->last = x;
+    if (p->kind == JK_FM ? !v->fm.on && fabsf(v->click) < 1e-5f
+                         : v->ast == 3 && v->amp < 1e-4f && fabsf(v->click) < 1e-5f)
+        v->on = 0, v->last = v->click = 0.0f;
+    return x;
+}
+
+static int jv_sounding(const snd_t *s)
+{
+    int k = 0;
+    for (int i = 0; i < SND_JV_NV; i++)
+        k += s->jv[i].on;
+    return k;
+}
+
+static void jv_run(snd_t *s, float *lr, int n)  /* adds n frames */
+{
+    float rs[16];
+    uint8_t live[16];
+    for (int c = 0; c < 16; c++)
+        live[c] = snd_chan(s, c) == SND_JV;
+    for (int i = 0; i < n; i++) {
+        for (int c = 0; c < 16; c++) {           /* each part's rotary: slow, or fast with the wheel up */
+            snd_jvp_t *pt = &s->jvp[c];
+            if (!live[c])
+                continue;
+            pt->rotf += ((s->jcc[c][SND_J_WHEEL] >= 64 ? 6.7f : 0.8f) - pt->rotf) * (1.2f * s->inv);
+            pt->rot += pt->rotf * s->inv;
+            if (pt->rot >= 1.0f)
+                pt->rot -= 1.0f;
+            rs[c] = fsin(s, (uint32_t)(pt->rot * 4294967296.0f));
+        }
+        float sl = 0.0f, sr = 0.0f;
+        for (int j = 0; j < SND_JV_NV; j++) {
+            snd_jvv_t *v = &s->jv[j];
+            const int c = v->ch;
+            float x, pan, l, r;
+            if (!v->on)
+                continue;
+            x = jv_voice(s, v, live[c] ? rs[c] : 0.0f) * (float)s->jcc[c][7] * (float)s->jcc[c][SND_J_EXPR] *
+                (1.0f / (100.0f * 127.0f));
+            pan = 0.5f + 0.5f * jcc(s, c, SND_J_PAN) + 0.004f * ((float)v->note - 60.0f);   /* (a little spread by note) */
+            pan = pan < 0.0f ? 0.0f : pan > 1.0f ? 1.0f : pan;
+            l = 1.414f * sqrtf(1.0f - pan);
+            r = 1.414f * sqrtf(pan);
+            if (JV_PROG[v->prog].rotary && live[c]) {   /* (the rotor's swirl, left and right) */
+                l *= 1.0f + 0.3f * rs[c];
+                r *= 1.0f - 0.3f * rs[c];
+            }
+            sl += x * l;
+            sr += x * r;
+        }
+        s->jdc[2] = sl - s->jdc[0] + 0.9987f * s->jdc[2];   /* (a high-pass near 10 Hz: the FM's feedback leaves */
+        s->jdc[0] = sl;                                  /*  some DC; kept off denormal numbers, which are slow) */
+        s->jdc[3] = sr - s->jdc[1] + 0.9987f * s->jdc[3];
+        s->jdc[1] = sr;
+        if (fabsf(s->jdc[2]) < 1e-20f)
+            s->jdc[2] = 0.0f;
+        if (fabsf(s->jdc[3]) < 1e-20f)
+            s->jdc[3] = 0.0f;
+        lr[2 * i] += s->jdc[2];
+        lr[2 * i + 1] += s->jdc[3];
+    }
+}
+
+static void jv_midi(snd_t *s, const uint8_t *m, int len)
+{
+    const int k = m[0] & 0xF0, ch = m[0] & 15;
+    snd_jvp_t *pt = &s->jvp[ch];
+    if (k == 0xC0 && len >= 2) {
+        if ((m[1] & 127) < JV_NPROG)
+            pt->prog = m[1] & 127;
+        return;
+    }
+    if (len < 3)
+        return;
+    if (k == 0x90 && m[2])
+        jv_on(s, ch, m[1] & 127, m[2]);
+    else if (k == 0x80 || k == 0x90) {
+        for (int i = 0; i < SND_JV_NV; i++) {
+            snd_jvv_t *v = &s->jv[i];
+            if (v->on && v->down && v->ch == ch && v->note == (m[1] & 127)) {
+                if (s->jcc[ch][SND_J_HOLD] >= 64)
+                    v->held = 1, v->down = 0;    /* (held by the pedal) */
+                else
+                    jv_release(s, v);
+            }
+        }
+    } else if (k == 0xE0)
+        pt->bend = ((float)((m[1] & 127) | (m[2] & 127) << 7) / 8192.0f - 1.0f) * (float)pt->brange;
+    else if (k == 0xB0) {
+        const int c = m[1] & 127;
+        if (c == 120 || c == 123) {
+            for (int i = 0; i < SND_JV_NV; i++)
+                if (s->jv[i].on && s->jv[i].ch == ch) {
+                    jv_release(s, &s->jv[i]);
+                    if (c == 120)
+                        s->jv[i].akr = fdec(s, 10.0f);
+                }
+        } else if (c == 101 || c == 100)
+            pt->rpn[c == 100] = m[2] & 127;
+        else if (c == 6 && !pt->rpn[0] && !pt->rpn[1])   /* RPN 0: the bend range */
+            pt->brange = (uint8_t)(m[2] > 24 ? 24 : m[2]);
+        else if (c == 121) {
+            s->jcc[ch][SND_J_WHEEL] = 0;
+            s->jcc[ch][SND_J_EXPR] = 127;
+            s->jcc[ch][SND_J_HOLD] = 0;
+            pt->bend = 0.0f;
+        } else if (c != 38) {
+            s->jcc[ch][c] = m[2] & 127;
+            if (c == SND_J_HOLD && m[2] < 64)    /* (the pedal let go: the notes it held) */
+                for (int i = 0; i < SND_JV_NV; i++)
+                    if (s->jv[i].on && s->jv[i].held && s->jv[i].ch == ch)
+                        jv_release(s, &s->jv[i]);
         }
     }
 }
@@ -1653,6 +2103,7 @@ void snd_init(snd_t *s, int rate)
     for (int i = 0; i <= 1024; i++)
         s->sint[i] = sinf((float)i * (6.28318531f / 1024.0f));
     fm_defaults(s);
+    jv_defaults(s);
 }
 
 void snd_set_chan(snd_t *s, int ch, int kit)
@@ -1696,6 +2147,7 @@ void snd_midi(snd_t *s, const uint8_t *m, int len)
     case SND_KICK: kick_midi(s, m, len); break;
     case SND_LEAD: lead_midi(s, m, len); break;
     case SND_FM: fm_midi(s, m, len); break;
+    case SND_JV: jv_midi(s, m, len); break;
     default: break;
     }
 }
@@ -1744,6 +2196,8 @@ void snd_run(snd_t *s, float *lr, int n)
     }
     if (fm_sounding(s))                          /* (0.13.0) the FM */
         fm_run(s, lr, n);
+    if (jv_sounding(s))                          /* (0.14.0) the JV */
+        jv_run(s, lr, n);
     for (int i = 0; i < n && s->kick.on; i++) {
         const float x = kick_voice(s);
         lr[2 * i] += x;
@@ -1809,5 +2263,5 @@ int snd_sounding(const snd_t *s)
         k += s->v[d].on;
     for (int p = 0; p < SND_NPAD; p++)
         k += s->pv[p].on;
-    return k + bass_sounding(s) + s->kick.on + lead_sounding(s) + fm_sounding(s);
+    return k + bass_sounding(s) + s->kick.on + lead_sounding(s) + fm_sounding(s) + jv_sounding(s);
 }
