@@ -365,7 +365,7 @@ static void play_style(int style, const char *name, const char *dir)
 
 static void voices_wav(const char *dir)          /* each voice alone, 0.6 s apart, at its default sound */
 {
-    static float out[2 * RATE * 7];
+    static float out[2 * RATE * 6 / 10 * SND_NDRUM];
     char path[512];
     kit();
     for (int d = 0; d < SND_NDRUM; d++) {
