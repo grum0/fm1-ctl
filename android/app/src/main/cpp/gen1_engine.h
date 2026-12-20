@@ -163,11 +163,18 @@ void eng_set_many(const int *ids, const int *vals, int n, int64_t now);
 int eng_default(int id);                         /* a setting's default (what eng_defaults would give it) */
 const char *eng_field_name(int id);              /* a setting's stable name ("STYLE", "PART0+13"), or "" */
 int eng_field_find(const char *name);            /* its id, or -1 (a name from a newer build) */
-typedef struct { uint32_t tick; uint8_t m[3], n; } eng_xev_t;
+typedef struct { uint32_t tick; int32_t ns; uint8_t m[3], n; } eng_xev_t;   /* (ns: the time from the tick, 0.16.0) */
 enum { ENG_X_PLAYING = -1, ENG_X_EVENTS = -2, ENG_X_SPACE = -3 };
 unsigned eng_export_state_size(void);
 int eng_export(int bars, int from_top, void *state, eng_xev_t *ev, int ev_cap, uint8_t *out, int out_cap,
                const char *const names[16]);
+/* 0.16.0, the WAV export: the same bars' events only (as eng_export renders them, the same rules), each on its tick
+ * and the ns from it; *ticks the bars' length, *tick_ns a tick's length. Returns how many, or ENG_X_PLAYING /
+ * ENG_X_EVENTS. In the order the engine sent them, which is not always the order of their times. */
+int eng_export_events(int bars, int from_top, void *state, eng_xev_t *ev, int ev_cap, uint32_t *ticks,
+                      int64_t *tick_ns);
+/* 0.16.0: the tempo the song plays at (BPM x 10): the app's, or the MPC's clock while it follows it */
+int eng_tempo10(int64_t now);
 
 /* The Tanzbär's sound per style and key (0.5.0, moved from the app's Kotlin): what to send, for the screen side to
  * send it (never from the clock). Cowbell pitch: */

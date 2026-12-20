@@ -122,6 +122,8 @@ fun RigScreen(s: Store) {
             )
         }
 
+        Section("Built-in sounds: the mix") { MixSection(s) }   // 0.16.0
+
         Section("Instruments: the channel each one listens on") {
             Text(
                 "Everything goes down one cable, so give each instrument its own channel here and on the instrument. " +
@@ -166,7 +168,11 @@ fun RigScreen(s: Store) {
 
         Section("Preset slots") { PresetSlots(s) }
 
-        Section("Export MIDI") { ExportMidi(s) }
+        Section("Export MIDI") {
+            ExportMidi(s)
+            ExportWav(s)                                    // 0.16.0
+            if (s.exportNote.isNotEmpty()) Text(s.exportNote, style = MaterialTheme.typography.bodySmall)
+        }
 
         Section("Settings") {
             SwitchRow("Keep the screen on", s.keepAwake) {
@@ -290,6 +296,8 @@ fun RigScreen(s: Store) {
                     "Virtuosity Drums, each CC0; the sources are listed in the app's repository (android/tools/kits).\n" +
                     "• Music Synthesizer for Android (Google Inc., Apache-2.0): the DX7 model the built-in FM follows " +
                     "(algorithms, envelopes, scaling and LFO tables), written anew; licence text in assets/licenses.\n" +
+                    "• Freeverb by Jezar at Dreampoint (public domain): the design the built-in sounds' room follows, " +
+                    "written anew.\n" +
                     "• MIDI Guide (midi.guide, Pencil Research and contributors, CC BY-SA 4.0): the controller maps " +
                     "of the Tanzbär Lite, MBase 11, Hades, Monologue, JV-1010 and Volca FM in the instrument profiles.\n" +
                     "• Fonts (SIL Open Font License 1.1): Barlow Condensed (The Barlow Project Authors) and Share Tech " +
@@ -339,7 +347,6 @@ private fun ExportMidi(s: Store) {
             save.launch(s.exportFileName())
         }
     }
-    if (s.exportNote.isNotEmpty()) Text(s.exportNote, style = MaterialTheme.typography.bodySmall)
 }
 
 /** 0.6.1: named setups. Save the setup as a slot (all, rig or song), load one (at the next bar line while playing),

@@ -47,6 +47,13 @@
  * envelope and by the mod wheel (CC 1, the core's accents and moves, as Grumo's Hades has it patched to the filter),
  * drive; no velocity (the Hades has none), glide on legato, last-note priority, a 3-semitone bend.
  *
+ * The mix (app 0.16.0): each kit has a level and two sends, to a reverb (after Freeverb's design: eight combs and
+ * four all-passes a side) and a ping-pong delay timed to the song's tempo. The drums, the sampler and the kick make the
+ * drum bus, through a compressor; the bass and the Hades-style bass make the bass bus, through its own compressor and
+ * ducked at every kick (the drums' bass drum, the sampler's kick pads, the kick's notes: the hit itself, on its frame,
+ * not a detector's guess); the rest go straight to the master, then the soft clip. All of it set by snd_mix_set from
+ * any thread (no queue: these are the player's settings, not the song's), its buffers inside snd_t.
+ *
  * Portable C, float. No allocation, no locks, no I/O: snd_render and snd_run are for the audio thread. Messages
  * reach it through a queue, stamped with the time they should sound (the caller's clock, ns): snd_push from one
  * writer at a time (the caller serialises its writers, e.g. under the engine's mutex), snd_render from the audio
@@ -105,6 +112,31 @@ typedef struct {
     float lpa, lpz, tdec, tenv;                  /* (0.15.1) its tone (a one-pole low-pass) and tail, by level */
     uint8_t slot, on, rel;
 } snd_pv_t;
+
+/* The mix's settings (0.16.0), each 0..127. Levels and returns: 100 is 0 dB, 0.4 dB a step, 0 off. */
+enum {
+    SND_MIX_LEVEL = 0,                           /* + kit (SND_DRUMS..): its level */
+    SND_MIX_REV = 16,                            /* + kit: its send to the reverb (after its level) */
+    SND_MIX_DLY = 32,                            /* + kit: its send to the delay */
+    SND_MIX_DCOMP = 48,                          /* the drum bus's compressor: how much (0 off) */
+    SND_MIX_BCOMP,                               /* the bass bus's */
+    SND_MIX_DUCK,                                /* the bass ducked at each kick: how deep (0 off, 127 18 dB) */
+    SND_MIX_RSIZE,                               /* the reverb's size */
+    SND_MIX_RLEVEL,                              /* its return */
+    SND_MIX_DTIME,                               /* the delay's time: SND_DT_* */
+    SND_MIX_DFB,                                 /* its feedback */
+    SND_MIX_DLEVEL,                              /* its return */
+    SND_MIX_MASTER,                              /* the master level */
+    SND_MIX_N
+};
+enum { SND_DT_16, SND_DT_8T, SND_DT_8, SND_DT_8D, SND_DT_4T, SND_DT_4, SND_DT_4D, SND_DT_2, SND_DT_N };   /* 1/16 ..
+                                                                                                  * 1/2 note */
+#define SND_RV_NC 8                              /* the reverb: combs and all-passes a side */
+#define SND_RV_NA 4
+#define SND_RV_CMAX 3600                         /* their longest at 96 kHz */
+#define SND_RV_AMAX 1300
+#define SND_DL_MAX 131072u                       /* the delay's line, frames (a power of two: 2.7 s at 48 kHz) */
+#define SND_CHUNK 256                            /* the mix works in blocks of this many frames at most */
 
 #define SND_QN 1024u                             /* the queue, messages (a power of two) */
 #define SND_PN 256                               /* messages taken from it, waiting for their frame */
@@ -223,6 +255,32 @@ typedef struct {
     float jdc[4];                                /* its DC blocker (in and out, left and right) */
     uint8_t hcc[128];                            /* the Hades-style bass's controllers (0.15.0) */
     snd_hades_t hades;
+    /* the mix (0.16.0): the settings (atomic bytes and a count of changes), then the audio side's copies */
+    uint8_t mix[SND_MIX_N];
+    uint32_t mixgen, mixseen;
+    int32_t tempo10;                             /* (atomic) the delay's tempo, BPM x 10, 0 not sent */
+    float mlvl[16], mrev[16], mdly[16], master, rret, dret, dfb;
+    float comp[2][4];                            /* the drum and bass buses' compressors: threshold dB, slope (1 - 1 /
+                                                  * ratio), make-up dB, on */
+    float catt[2], crel[2], cenv[2], cgain[2];   /* their detectors' attack and release, the detectors, the gains */
+    float duck, dk, dkt, dkrel, dkatt;           /* the duck: its depth (0..1 of the level), now, the hit's, steps */
+    uint32_t dkhold;                             /* frames it holds its depth */
+    float rvfb, rvd1, rvd2, rvhp, rvhpa;         /* the reverb: feedback, damping, its input's high-pass */
+    int rvlen[2][SND_RV_NC + SND_RV_NA], rvi[2][SND_RV_NC + SND_RV_NA];
+    float rvst[2][SND_RV_NC];                    /* the combs' damping filters */
+    uint32_t rvquiet, dlquiet;                   /* frames the reverb and the delay have been silent (idle past a
+                                                  * limit: not run) */
+    float dlen, dlglide, dllp[2], dlhp[2], dllpa, dlhpa;   /* the delay: its time (frames, gliding to the tempo's),
+                                                            * the filters in its feedback */
+    uint32_t dlpos;
+    uint8_t dldiv;
+    /* (last, and not copied by snd_copy) the effects' memory */
+    struct {
+        float rvc[2][SND_RV_NC][SND_RV_CMAX];
+        float rva[2][SND_RV_NA][SND_RV_AMAX];
+        float dl[2][SND_DL_MAX];
+        float bus[3][2 * SND_CHUNK], kb[2 * SND_CHUNK], sr[SND_CHUNK], sd[SND_CHUNK];
+    } fx;
 } snd_t;
 
 void snd_init(snd_t *s, int rate);               /* not while the audio thread runs */
@@ -236,7 +294,27 @@ int snd_push(snd_t *s, int64_t when, int now, const uint8_t *m, int len);   /* 1
 int64_t snd_render(snd_t *s, float *lr, int n, int64_t t0);
 void snd_midi(snd_t *s, const uint8_t *m, int len);   /* a message, at once (the plug-in, tests) */
 void snd_run(snd_t *s, float *lr, int n);        /* n frames, no queue (adds nothing to lr: overwrites) */
-int snd_sounding(const snd_t *s);                /* voices sounding (tests, a meter) */
+int snd_sounding(const snd_t *s);                /* voices sounding, + 1 for effects still ringing (tests, a meter) */
+/* The mix (0.16.0): a setting (SND_MIX_*, 0..127) from any thread, and what it is; a setting's default (the app's
+ * starting mix, set by snd_init); every level at 0 dB, no sends, no compression or ducking (tests); the delay's tempo
+ * (BPM x 10) from any thread. */
+void snd_mix_set(snd_t *s, int param, int value);
+int snd_mix_get(const snd_t *s, int param);
+int snd_mix_default(int param);
+void snd_mix_neutral(snd_t *s);
+void snd_set_tempo(snd_t *s, int bpm10);
+/* (0.16.0, the WAV export) the settings and sounds of src into dst, silent: no voices, no queue, the effects empty.
+ * Every slot's sound is shared, not copied: keep it until dst is done with. dst's rate is src's. */
+void snd_copy(snd_t *dst, const snd_t *src);    /* (dst's effects' memory isn't touched: zero it, off the audio
+                                                  * thread, before its first block) */
+/* (0.16.0, the WAV export) off the audio thread, on a copy: the next n frames into lr, with a list's messages (in
+ * frame order, frames counted from the render's start) each played on its frame; *at the next message in the list,
+ * *pos the frames rendered so far. Then a 24-bit stereo WAV file's 44-byte header (for frames at rate) and n frames
+ * of lr as its samples (6 n bytes). */
+typedef struct { uint32_t frame, seq; uint8_t len, m[3]; } snd_xev_t;
+void snd_run_list(snd_t *s, float *lr, int n, const snd_xev_t *ev, int nev, int *at, uint32_t *pos);
+void snd_wav24_header(uint8_t h[44], uint32_t frames, int rate);
+void snd_wav24(uint8_t *out, const float *lr, int n);
 void snd_dx7_unpack(snd_dx7_t *p, const uint8_t *packed);   /* (0.13.0) a DX7 voice of 128 bytes (a bank's) */
 int snd_jv_count(void);                          /* (0.14.0) the JV's programs, and one's name ("" out of range) */
 const char *snd_jv_name(int prog);

@@ -19,6 +19,10 @@ static const float PLACE[SND_NDRUM] = {0.50f, 0.50f, 0.45f, 0.50f, 0.50f, 0.50f,
 /* the 808's six square waves for the hats, cymbal (Hz) */
 static const float METAL[6] = {205.3f, 304.4f, 369.6f, 522.7f, 540.0f, 800.0f};
 
+static void duck_hit(snd_t *s, int vel);         /* (0.16.0) a kick: the bass bus ducks */
+static void mix_rate(snd_t *s);
+static void mix_update(snd_t *s);
+
 /* ------------------------------------------------------------------------------------------ small parts --- */
 
 static float soft(float x)                       /* a soft clip (tanh-like, 1:1 near 0, ±1 beyond ±3) */
@@ -148,6 +152,8 @@ static void hit(snd_t *s, int d, int vel)
     v->gain = LEVEL[d] * g * (0.3f + 0.7f * g);
     v->t = 0;
     v->on = 1;
+    if (d == SD_BD)
+        duck_hit(s, vel);
     v->amp = 1.0f;
     v->amp2 = 0.0f;
     v->dec2 = 0.0f;
@@ -683,6 +689,8 @@ static void pad_hit(snd_t *s, int pad, int vel)
     v->click = v->on ? v->last : 0.0f;
     v->cdec = fdec(s, 6.0f);
     v->smp = d;
+    if (pad == 0 || pad == 15)                   /* (the kit's two kicks) */
+        duck_hit(s, vel);
     v->slot = (uint8_t)slot;
     v->fp = 0.0f;
     v->step = step;
@@ -2209,6 +2217,7 @@ static void kick_on(snd_t *s, int note, int vel)
 {
     snd_kick_t *k = &s->kick;
     const float a = 2.0f * ck(s, 106), d = ck(s, 102);
+    duck_hit(s, vel);
     k->click = k->on ? k->last : 0.0f;
     k->cdec = fdec(s, 6.0f);
     k->f = 440.0f * exp2f(((float)note - 69.0f) / 12.0f + ((float)s->kcc[101] - 64.0f) / (64.0f * 12.0f));
@@ -2270,6 +2279,8 @@ void snd_set_rate(snd_t *s, int rate)
 {
     s->rate = rate < 8000 ? 8000 : rate;
     s->inv = 1.0f / (float)s->rate;
+    memset(&s->fx, 0, sizeof s->fx);             /* (0.16.0, the effects: lengths and times at the new rate) */
+    mix_rate(s);
 }
 
 void snd_init(snd_t *s, int rate)
@@ -2289,6 +2300,9 @@ void snd_init(snd_t *s, int rate)
     fm_defaults(s);
     jv_defaults(s);
     hades_defaults(s);
+    for (int p = 0; p < SND_MIX_N; p++)          /* (0.16.0) the starting mix */
+        snd_mix_set(s, p, snd_mix_default(p));
+    mix_update(s);
 }
 
 void snd_set_chan(snd_t *s, int ch, int kit)
@@ -2338,68 +2352,593 @@ void snd_midi(snd_t *s, const uint8_t *m, int len)
     }
 }
 
-void snd_run(snd_t *s, float *lr, int n)
+/* ----------------------------------------------------------------------------------------- the mix (0.16.0) --- */
+
+/* each kit's bus: 0 the drums', 1 the bass's, 2 straight to the master */
+static const uint8_t KIT_BUS[SND_NKIT] = {2, 0, 0, 1, 0, 2, 2, 2, 1};
+/* the reverb, after Freeverb (Jezar at Dreampoint, public domain): its combs' and all-passes' lengths at 44.1 kHz,
+ * the right side's 23 frames longer; its input gain (Freeverb's, for a mono send) and our return's */
+static const int RV_COMB[SND_RV_NC] = {1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617};
+static const int RV_AP[SND_RV_NA] = {556, 441, 341, 225};
+#define RV_SPREAD 23
+#define RV_IN 0.03f
+#define RV_RET 2.0f                              /* (a send at 0 dB: the room about as loud as the dry sound) */
+#define RV_IDLE 8192u                            /* frames of silence in and out: the reverb's memory is spent */
+#define QUIET_IN 1e-6f                           /* (-120 dB) */
+#define QUIET_OUT 1e-5f                          /* (-100 dB) */
+/* the delay's times, in beats */
+static const float DL_BEATS[SND_DT_N] = {0.25f, 1.0f / 3.0f, 0.5f, 0.75f, 2.0f / 3.0f, 1.0f, 1.5f, 2.0f};
+
+static float mix_gain(int v) { return v <= 0 ? 0.0f : powf(10.0f, (float)(v - 100) * 0.02f); }   /* 0.4 dB a step */
+
+int snd_mix_default(int p)
 {
-    const float dvol = (float)s->cc[7] * (1.0f / 100.0f), svol = (float)s->scc[7] * (1.0f / 100.0f);
-    memset(lr, 0, (size_t)n * 2u * sizeof *lr);
-    for (int d = 0; d < SND_NDRUM; d++) {
-        snd_voice_t *v = &s->v[d];
-        const float l = v->pl * dvol, r = v->pr * dvol;
-        for (int i = 0; i < n && v->on; i++) {
-            const float x = voice(s, d);
-            lr[2 * i] += x * l;
-            lr[2 * i + 1] += x * r;
+    /* the starting mix, from measuring the styles' demos: every kit at 0 dB but the Hades-style bass (4 dB hotter
+     * than the 303-style one); a little room on the drums and the sampler (about 14 dB under a snare), more on the
+     * keys (10 to 12 dB under); echoes on the lead and the FM (the first 14 dB under); the drum bus held together,
+     * the bass a little and ducked 6 dB at each kick; the master at 0 dB (the whole band's peaks go 5 dB into the
+     * soft clip, as before the mix: its saturation is part of the sound Grumo has heard; the master takes it out) */
+    static const uint8_t REV[SND_NKIT] = {0, 60, 62, 0, 0, 57, 66, 68, 0};
+    static const uint8_t DLY[SND_NKIT] = {0, 0, 0, 0, 0, 65, 65, 0, 0};
+    if (p >= SND_MIX_LEVEL && p < SND_MIX_LEVEL + 16)
+        return p == SND_MIX_LEVEL + SND_HADES ? 90 : 100;
+    if (p >= SND_MIX_REV && p < SND_MIX_REV + 16)
+        return p - SND_MIX_REV < SND_NKIT ? REV[p - SND_MIX_REV] : 0;
+    if (p >= SND_MIX_DLY && p < SND_MIX_DLY + 16)
+        return p - SND_MIX_DLY < SND_NKIT ? DLY[p - SND_MIX_DLY] : 0;
+    switch (p) {
+    case SND_MIX_DCOMP: return 45;
+    case SND_MIX_BCOMP: return 35;
+    case SND_MIX_DUCK: return 45;
+    case SND_MIX_RSIZE: return 64;
+    case SND_MIX_RLEVEL: return 100;
+    case SND_MIX_DTIME: return SND_DT_8D;
+    case SND_MIX_DFB: return 45;
+    case SND_MIX_DLEVEL: return 100;
+    case SND_MIX_MASTER: return 100;
+    default: return 0;
+    }
+}
+
+void snd_mix_set(snd_t *s, int p, int v)
+{
+    if (p < 0 || p >= SND_MIX_N)
+        return;
+    __atomic_store_n(&s->mix[p], (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v), __ATOMIC_RELAXED);
+    __atomic_add_fetch(&s->mixgen, 1u, __ATOMIC_RELEASE);
+}
+
+int snd_mix_get(const snd_t *s, int p) { return p >= 0 && p < SND_MIX_N ? __atomic_load_n(&s->mix[p], __ATOMIC_RELAXED) : 0; }
+
+void snd_mix_neutral(snd_t *s)
+{
+    for (int p = 0; p < SND_MIX_N; p++)
+        snd_mix_set(s, p, p < SND_MIX_REV || p == SND_MIX_MASTER ? 100 : p == SND_MIX_RSIZE || p == SND_MIX_DTIME ||
+                    p == SND_MIX_RLEVEL || p == SND_MIX_DLEVEL ? snd_mix_default(p) : 0);
+}
+
+void snd_set_tempo(snd_t *s, int bpm10) { __atomic_store_n(&s->tempo10, (int32_t)(bpm10 < 0 ? 0 : bpm10), __ATOMIC_RELAXED); }
+
+static void mix_update(snd_t *s)                 /* (the audio side) the settings, when they have changed */
+{
+    const uint32_t g = __atomic_load_n(&s->mixgen, __ATOMIC_ACQUIRE);
+    uint8_t m[SND_MIX_N];
+    if (g == s->mixseen)
+        return;
+    s->mixseen = g;
+    for (int i = 0; i < SND_MIX_N; i++)
+        m[i] = __atomic_load_n(&s->mix[i], __ATOMIC_RELAXED);
+    for (int k = 0; k < 16; k++) {
+        s->mlvl[k] = mix_gain(m[SND_MIX_LEVEL + k]);
+        s->mrev[k] = mix_gain(m[SND_MIX_REV + k]);
+        s->mdly[k] = mix_gain(m[SND_MIX_DLY + k]);
+    }
+    s->master = mix_gain(m[SND_MIX_MASTER]);
+    s->rret = mix_gain(m[SND_MIX_RLEVEL]) * RV_RET;
+    s->dret = mix_gain(m[SND_MIX_DLEVEL]);
+    s->dfb = 0.85f * (float)m[SND_MIX_DFB] / 127.0f;
+    for (int b = 0; b < 2; b++) {                /* more: a lower threshold, a higher ratio (to 4:1), more make-up */
+        const float a = (float)m[b ? SND_MIX_BCOMP : SND_MIX_DCOMP] / 127.0f;
+        float *c = s->comp[b];
+        c[0] = (b ? -10.0f : -8.0f) - 16.0f * a;
+        c[1] = 1.0f - 1.0f / (1.0f + 3.0f * a);
+        c[2] = (b ? 4.5f : 7.5f) * a;           /* (about what it takes off the styles' demos, on average) */
+        c[3] = a > 0.0f ? 1.0f : 0.0f;
+    }
+    s->duck = 1.0f - powf(10.0f, -0.9f * (float)m[SND_MIX_DUCK] / 127.0f);   /* (to 18 dB) */
+    {
+        const float sz = (float)m[SND_MIX_RSIZE] / 127.0f;
+        s->rvfb = 0.7f + 0.28f * sz;             /* (Freeverb's room size) */
+        s->rvd1 = 0.2f + 0.2f * sz;              /* (its damping: a bigger room, darker) */
+        s->rvd2 = 1.0f - s->rvd1;
+    }
+    s->dldiv = m[SND_MIX_DTIME] < SND_DT_N ? m[SND_MIX_DTIME] : SND_DT_8D;
+}
+
+static float one_pole(const snd_t *s, float hz) { return 1.0f - expf(-TWO_PI * hz * s->inv); }
+static float per_frame(const snd_t *s, float ms) { return 1.0f - expf(-1000.0f / (ms * (float)s->rate)); }
+
+static void mix_quiet(snd_t *s)                  /* the mix's state at rest: effects idle and empty of sound */
+{
+    s->cenv[0] = s->cenv[1] = 0.0f;
+    s->cgain[0] = s->cgain[1] = 1.0f;
+    s->dk = s->dkt = 0.0f;
+    s->dkhold = 0;
+    s->rvhp = 0.0f;
+    memset(s->rvst, 0, sizeof s->rvst);
+    memset(s->rvi, 0, sizeof s->rvi);
+    s->rvquiet = RV_IDLE;
+    s->dlquiet = 0x40000000u;
+    s->dlen = 0.0f;
+    s->dlpos = 0;
+    s->dllp[0] = s->dllp[1] = s->dlhp[0] = s->dlhp[1] = 0.0f;
+}
+
+static void mix_rate(snd_t *s)                   /* (snd_set_rate) what depends on the rate */
+{
+    const float r = (float)s->rate / 44100.0f;
+    for (int c = 0; c < 2; c++) {
+        for (int k = 0; k < SND_RV_NC; k++) {
+            const int l = (int)((float)(RV_COMB[k] + c * RV_SPREAD) * r + 0.5f);
+            s->rvlen[c][k] = l < 1 ? 1 : l > SND_RV_CMAX ? SND_RV_CMAX : l;
+        }
+        for (int k = 0; k < SND_RV_NA; k++) {
+            const int l = (int)((float)(RV_AP[k] + c * RV_SPREAD) * r + 0.5f);
+            s->rvlen[c][SND_RV_NC + k] = l < 1 ? 1 : l > SND_RV_AMAX ? SND_RV_AMAX : l;
         }
     }
-    for (int p = 0; p < SND_NPAD; p++) {         /* the sampler's pads (a sound replaced in its slot: stopped) */
-        snd_pv_t *v = &s->pv[p];
-        float l, r;
-        if (v->on && snd_slot_get(s, v->slot) != v->smp)
-            v->on = 0;
-        l = v->pl * svol;
-        r = v->pr * svol;
-        for (int i = 0; i < n && v->on; i++) {
-            const float x = pad_voice(v);
-            lr[2 * i] += x * l;
-            lr[2 * i + 1] += x * r;
+    s->catt[0] = per_frame(s, 3.0f);             /* the drum bus: most of a hit's front through, its body held */
+    s->crel[0] = per_frame(s, 120.0f);
+    s->catt[1] = per_frame(s, 8.0f);             /* the bass bus */
+    s->crel[1] = per_frame(s, 160.0f);
+    s->dkatt = per_frame(s, 2.0f);
+    s->rvhpa = one_pole(s, 150.0f);
+    s->dlglide = per_frame(s, 150.0f);
+    s->dllpa = one_pole(s, 4500.0f);
+    s->dlhpa = one_pole(s, 160.0f);
+    mix_quiet(s);
+}
+
+static float beat_frames(const snd_t *s)         /* a beat at the delay's tempo */
+{
+    int t = __atomic_load_n(&s->tempo10, __ATOMIC_RELAXED);
+    if (t <= 0)
+        t = s->tempo > 0.0f ? (int)(s->tempo * 10.0f) : 1200;
+    return 600.0f / (float)t * (float)s->rate;
+}
+
+static void duck_hit(snd_t *s, int vel)          /* a kick, now: the bass bus dips and comes back in half a beat */
+{
+    const float d = s->duck * (vel >= 100 ? 1.0f : (float)vel / 100.0f);
+    float rel;
+    if (d <= 0.0f)
+        return;
+    if (!s->dkhold || d > s->dkt)
+        s->dkt = d;
+    s->dkhold = (uint32_t)(0.02f * (float)s->rate);   /* (20 ms at its depth) */
+    rel = 0.5f * beat_frames(s);
+    if (rel < 0.06f * (float)s->rate)
+        rel = 0.06f * (float)s->rate;
+    if (rel > 0.4f * (float)s->rate)
+        rel = 0.4f * (float)s->rate;
+    s->dkrel = s->dkt / rel;
+}
+
+static void bus_comp(snd_t *s, int b, float *x, int n)   /* a stereo bus, in place: feed-forward, a 6 dB knee */
+{
+    const float *c = s->comp[b];
+    float env = s->cenv[b], g = s->cgain[b];
+    if (c[3] == 0.0f) {
+        s->cenv[b] = 0.0f;
+        s->cgain[b] = 1.0f;
+        return;
+    }
+    for (int i = 0; i < n; i += 16) {
+        const int m = n - i < 16 ? n - i : 16;
+        float over, gr, st;
+        for (int j = i; j < i + m; j++) {
+            const float a = fmaxf(fabsf(x[2 * j]), fabsf(x[2 * j + 1]));
+            env += (a > env ? s->catt[b] : s->crel[b]) * (a - env);
+        }
+        if (env < 1e-20f)
+            env = 0.0f;
+        over = 20.0f * log10f(env + 1e-9f) - c[0];
+        gr = over <= -3.0f ? 0.0f : over >= 3.0f ? over * c[1] : c[1] * (over + 3.0f) * (over + 3.0f) / 12.0f;
+        st = (powf(10.0f, (c[2] - gr) * 0.05f) - g) / (float)m;   /* (to the gain over these frames) */
+        for (int j = i; j < i + m; j++) {
+            g += st;
+            x[2 * j] *= g;
+            x[2 * j + 1] *= g;
         }
     }
-    if (bass_sounding(s)) {                      /* (0.11.0) the bass and the kick, in the middle */
+    s->cenv[b] = env;
+    s->cgain[b] = g;
+}
+
+static void bus_duck(snd_t *s, float *x, int n)  /* the bass bus (NULL: silent, the state goes on) */
+{
+    for (int i = 0; i < n && (s->dkhold || s->dk > 0.0f); i++) {
+        if (s->dkhold) {
+            s->dk += (s->dkt - s->dk) * s->dkatt;
+            s->dkhold--;
+        } else if ((s->dk -= s->dkrel) < 0.0f)
+            s->dk = 0.0f;
+        if (x) {
+            x[2 * i] *= 1.0f - s->dk;
+            x[2 * i + 1] *= 1.0f - s->dk;
+        }
+    }
+}
+
+static void reverb(snd_t *s, int fed, float *out, int n)   /* the send (fx.sr, if fed) in, added to out */
+{
+    float *sr = s->fx.sr, *o2[2] = {s->fx.kb, s->fx.kb + SND_CHUNK};
+    float pin = 0.0f, pout = 0.0f;
+    if (fed)
+        for (int i = 0; i < n; i++)
+            pin = fmaxf(pin, fabsf(sr[i]));
+    if (pin < QUIET_IN && s->rvquiet >= RV_IDLE)
+        return;
+    for (int i = 0; i < n; i++) {                /* (a high-pass first: the lows stay dry) */
+        const float x = fed ? sr[i] : 0.0f;
+        s->rvhp += s->rvhpa * (x - s->rvhp);
+        sr[i] = (x - s->rvhp) * RV_IN;
+    }
+    if (fabsf(s->rvhp) < 1e-20f)
+        s->rvhp = 0.0f;
+    for (int c = 0; c < 2; c++) {
+        float *o = o2[c];
+        memset(o, 0, (size_t)n * sizeof *o);
+        for (int k = 0; k < SND_RV_NC; k++) {    /* the combs, side by side */
+            float *buf = s->fx.rvc[c][k], st = s->rvst[c][k];
+            int p = s->rvi[c][k];
+            const int len = s->rvlen[c][k];
+            for (int i = 0; i < n; i++) {
+                const float y = buf[p];
+                st = y * s->rvd2 + st * s->rvd1;
+                if (fabsf(st) < 1e-20f)
+                    st = 0.0f;
+                buf[p] = sr[i] + st * s->rvfb;
+                if (++p >= len)
+                    p = 0;
+                o[i] += y;
+            }
+            s->rvst[c][k] = st;
+            s->rvi[c][k] = p;
+        }
+        for (int k = 0; k < SND_RV_NA; k++) {    /* then the all-passes, one after another */
+            float *buf = s->fx.rva[c][k];
+            int p = s->rvi[c][SND_RV_NC + k];
+            const int len = s->rvlen[c][SND_RV_NC + k];
+            for (int i = 0; i < n; i++) {
+                const float b = buf[p];
+                float w = o[i] + b * 0.5f;
+                if (fabsf(w) < 1e-20f)
+                    w = 0.0f;
+                buf[p] = w;
+                o[i] = b - o[i];
+                if (++p >= len)
+                    p = 0;
+            }
+            s->rvi[c][SND_RV_NC + k] = p;
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        out[2 * i] += o2[0][i] * s->rret;
+        out[2 * i + 1] += o2[1][i] * s->rret;
+        pout = fmaxf(pout, fmaxf(fabsf(o2[0][i]), fabsf(o2[1][i])));
+    }
+    if (pin < QUIET_IN && pout < QUIET_OUT)
+        s->rvquiet = s->rvquiet < RV_IDLE ? s->rvquiet + (uint32_t)n : RV_IDLE;
+    else
+        s->rvquiet = 0;
+}
+
+static void delay(snd_t *s, int fed, float *out, int n)    /* the send (fx.sd, if fed) in, added to out: ping-pong,
+                                                            * left first, each echo darker */
+{
+    const uint32_t mask = SND_DL_MAX - 1u;
+    float *sd = s->fx.sd, *dl0 = s->fx.dl[0], *dl1 = s->fx.dl[1], pin = 0.0f, pout = 0.0f, target;
+    if (fed)
+        for (int i = 0; i < n; i++)
+            pin = fmaxf(pin, fabsf(sd[i]));
+    if (pin < QUIET_IN && s->dlquiet > (uint32_t)s->dlen + SND_CHUNK)
+        return;
+    target = DL_BEATS[s->dldiv] * beat_frames(s);
+    if (target > (float)(SND_DL_MAX - 4u))
+        target = (float)(SND_DL_MAX - 4u);
+    if (target < 2.0f)
+        target = 2.0f;
+    if (s->dlquiet > (uint32_t)s->dlen + SND_CHUNK)   /* (from idle: straight to the time, no glide) */
+        s->dlen = target;
+    for (int i = 0; i < n; i++) {
+        uint32_t d, a;
+        float fr, yl, yr, wl, wr;
+        s->dlen += (target - s->dlen) * s->dlglide;
+        d = (uint32_t)s->dlen;
+        fr = s->dlen - (float)d;
+        a = (s->dlpos - d) & mask;
+        yl = dl0[a] + (dl0[(a - 1u) & mask] - dl0[a]) * fr;
+        yr = dl1[a] + (dl1[(a - 1u) & mask] - dl1[a]) * fr;
+        wl = (fed ? sd[i] : 0.0f) + yr * s->dfb;
+        wr = yl * s->dfb;
+        s->dllp[0] += s->dllpa * (wl - s->dllp[0]);
+        s->dllp[1] += s->dllpa * (wr - s->dllp[1]);
+        s->dlhp[0] += s->dlhpa * (s->dllp[0] - s->dlhp[0]);
+        s->dlhp[1] += s->dlhpa * (s->dllp[1] - s->dlhp[1]);
+        wl = s->dllp[0] - s->dlhp[0];
+        wr = s->dllp[1] - s->dlhp[1];
+        dl0[s->dlpos & mask] = fabsf(wl) < 1e-20f ? 0.0f : wl;
+        dl1[s->dlpos & mask] = fabsf(wr) < 1e-20f ? 0.0f : wr;
+        s->dlpos++;
+        out[2 * i] += yl * s->dret;
+        out[2 * i + 1] += yr * s->dret;
+        pout = fmaxf(pout, fmaxf(fabsf(yl), fabsf(yr)));
+    }
+    for (int c = 0; c < 2; c++) {
+        if (fabsf(s->dllp[c]) < 1e-20f)
+            s->dllp[c] = 0.0f;
+        if (fabsf(s->dlhp[c]) < 1e-20f)
+            s->dlhp[c] = 0.0f;
+    }
+    if (pin < QUIET_IN && pout < QUIET_OUT)
+        s->dlquiet = s->dlquiet < 0x40000000u ? s->dlquiet + (uint32_t)n : 0x40000000u;
+    else
+        s->dlquiet = 0;
+}
+
+static int drums_sounding(const snd_t *s)
+{
+    for (int d = 0; d < SND_NDRUM; d++)
+        if (s->v[d].on)
+            return 1;
+    return 0;
+}
+
+static int pads_sounding(const snd_t *s)
+{
+    for (int p = 0; p < SND_NPAD; p++)
+        if (s->pv[p].on)
+            return 1;
+    return 0;
+}
+
+static int kit_sounding(const snd_t *s, int k)
+{
+    switch (k) {
+    case SND_DRUMS: return drums_sounding(s);
+    case SND_SAMPLER: return pads_sounding(s);
+    case SND_BASS: return bass_sounding(s);
+    case SND_KICK: return s->kick.on;
+    case SND_LEAD: return lead_sounding(s);
+    case SND_FM: return fm_sounding(s);
+    case SND_JV: return jv_sounding(s);
+    case SND_HADES: return hades_sounding(s);
+    default: return 0;
+    }
+}
+
+static void kit_run(snd_t *s, int k, float *lr, int n)   /* a kit's n frames, added to lr */
+{
+    switch (k) {
+    case SND_DRUMS: {
+        const float dvol = (float)s->cc[7] * (1.0f / 100.0f);
+        for (int d = 0; d < SND_NDRUM; d++) {
+            snd_voice_t *v = &s->v[d];
+            const float l = v->pl * dvol, r = v->pr * dvol;
+            for (int i = 0; i < n && v->on; i++) {
+                const float x = voice(s, d);
+                lr[2 * i] += x * l;
+                lr[2 * i + 1] += x * r;
+            }
+        }
+        break;
+    }
+    case SND_SAMPLER: {
+        const float svol = (float)s->scc[7] * (1.0f / 100.0f);
+        for (int p = 0; p < SND_NPAD; p++) {     /* (a sound replaced in its slot: stopped) */
+            snd_pv_t *v = &s->pv[p];
+            float l, r;
+            if (v->on && snd_slot_get(s, v->slot) != v->smp)
+                v->on = 0;
+            l = v->pl * svol;
+            r = v->pr * svol;
+            for (int i = 0; i < n && v->on; i++) {
+                const float x = pad_voice(v);
+                lr[2 * i] += x * l;
+                lr[2 * i + 1] += x * r;
+            }
+        }
+        break;
+    }
+    case SND_BASS: {                             /* (0.11.0) the bass and the kick, in the middle */
         const float bv = (float)s->bcc[7] * (1.0f / 100.0f);
         for (int i = 0; i < n; i++) {
             const float x = bass_voice(s) * bv;
             lr[2 * i] += x;
             lr[2 * i + 1] += x;
         }
+        break;
     }
-    if (lead_sounding(s)) {                      /* (0.12.0) the lead */
+    case SND_KICK:
+        for (int i = 0; i < n && s->kick.on; i++) {
+            const float x = kick_voice(s);
+            lr[2 * i] += x;
+            lr[2 * i + 1] += x;
+        }
+        break;
+    case SND_LEAD: {                             /* (0.12.0) */
         const float lv = (float)s->lcc[7] * (1.0f / 100.0f);
         for (int i = 0; i < n; i++) {
             const float x = lead_voice(s) * lv;
             lr[2 * i] += x;
             lr[2 * i + 1] += x;
         }
+        break;
     }
-    if (fm_sounding(s))                          /* (0.13.0) the FM */
-        fm_run(s, lr, n);
-    if (jv_sounding(s))                          /* (0.14.0) the JV */
-        jv_run(s, lr, n);
-    if (hades_sounding(s)) {                     /* (0.15.0) the Hades-style bass, in the middle */
+    case SND_FM: fm_run(s, lr, n); break;       /* (0.13.0) */
+    case SND_JV: jv_run(s, lr, n); break;       /* (0.14.0) */
+    case SND_HADES: {                            /* (0.15.0) in the middle */
         const float hv = (float)s->hcc[7] * (1.0f / 100.0f);
         for (int i = 0; i < n; i++) {
             const float x = hades_voice(s) * hv;
             lr[2 * i] += x;
             lr[2 * i + 1] += x;
         }
+        break;
     }
-    for (int i = 0; i < n && s->kick.on; i++) {
-        const float x = kick_voice(s);
-        lr[2 * i] += x;
-        lr[2 * i + 1] += x;
+    default: break;
     }
+}
+
+static void mix_block(snd_t *s, float *lr, int n)   /* n <= SND_CHUNK frames: the kits through the mix */
+{
+    float *kb = s->fx.kb, *sr = s->fx.sr, *sd = s->fx.sd;
+    int used[3] = {0, 0, 0}, rv = 0, dl = 0;
+    const size_t two = (size_t)n * 2u * sizeof *lr;
+    for (int k = SND_DRUMS; k < SND_NKIT; k++) {
+        const int b = KIT_BUS[k];
+        const float g = s->mlvl[k];
+        float *o = s->fx.bus[b];
+        if (!kit_sounding(s, k))
+            continue;
+        if (!used[b]) {
+            memset(o, 0, two);
+            used[b] = 1;
+        }
+        memset(kb, 0, two);
+        kit_run(s, k, kb, n);
+        if (g == 0.0f)
+            continue;
+        for (int i = 0; i < 2 * n; i++)
+            o[i] += kb[i] * g;
+        if (s->mrev[k] > 0.0f) {                 /* (the sends: after the level, the two sides as one) */
+            const float r = 0.5f * g * s->mrev[k];
+            if (!rv)
+                memset(sr, 0, (size_t)n * sizeof *sr);
+            rv = 1;
+            for (int i = 0; i < n; i++)
+                sr[i] += (kb[2 * i] + kb[2 * i + 1]) * r;
+        }
+        if (s->mdly[k] > 0.0f) {
+            const float r = 0.5f * g * s->mdly[k];
+            if (!dl)
+                memset(sd, 0, (size_t)n * sizeof *sd);
+            dl = 1;
+            for (int i = 0; i < n; i++)
+                sd[i] += (kb[2 * i] + kb[2 * i + 1]) * r;
+        }
+    }
+    if (used[0])                                 /* the drum bus, compressed; the bass bus, compressed and ducked */
+        bus_comp(s, 0, s->fx.bus[0], n);
+    else {
+        s->cenv[0] = 0.0f;
+        s->cgain[0] = s->comp[0][3] != 0.0f ? powf(10.0f, s->comp[0][2] * 0.05f) : 1.0f;
+    }
+    if (used[1]) {
+        bus_comp(s, 1, s->fx.bus[1], n);
+        bus_duck(s, s->fx.bus[1], n);
+    } else {
+        s->cenv[1] = 0.0f;
+        s->cgain[1] = s->comp[1][3] != 0.0f ? powf(10.0f, s->comp[1][2] * 0.05f) : 1.0f;
+        bus_duck(s, 0, n);
+    }
+    memset(lr, 0, two);
+    for (int b = 0; b < 3; b++)
+        if (used[b])
+            for (int i = 0; i < 2 * n; i++)
+                lr[i] += s->fx.bus[b][i];
+    reverb(s, rv, lr, n);
+    delay(s, dl, lr, n);
     for (int i = 0; i < 2 * n; i++)
-        lr[i] = soft(lr[i] * 0.8f);
+        lr[i] = soft(lr[i] * 0.8f * s->master);
+}
+
+void snd_run(snd_t *s, float *lr, int n)
+{
+    mix_update(s);
+    while (n > 0) {
+        const int m = n < SND_CHUNK ? n : SND_CHUNK;
+        mix_block(s, lr, m);
+        lr += 2 * m;
+        n -= m;
+    }
     __atomic_add_fetch(&s->epoch, 1u, __ATOMIC_RELEASE);
+}
+
+void snd_copy(snd_t *dst, const snd_t *src)
+{
+    memcpy(dst, src, offsetof(snd_t, fx));
+    dst->qw = dst->qr = dst->dropped = 0;
+    dst->npend = 0;
+    for (int d = 0; d < SND_NDRUM; d++)
+        dst->v[d].on = dst->v[d].rem = 0;
+    for (int p = 0; p < SND_NPAD; p++)
+        dst->pv[p].on = 0;
+    dst->bass.gate = dst->bass.nheld = 0;
+    dst->bass.ae = dst->bass.att = dst->bass.last = dst->bass.click = 0.0f;
+    dst->kick.on = 0;
+    dst->kick.last = dst->kick.click = 0.0f;
+    dst->lead.gate = dst->lead.stage = dst->lead.nheld = 0;
+    dst->lead.amp = dst->lead.last = dst->lead.click = 0.0f;
+    for (int i = 0; i < SND_FM_NV; i++)
+        dst->fm.v[i].on = 0;
+    dst->fm.dcx = dst->fm.dcy = 0.0f;
+    for (int i = 0; i < SND_JV_NV; i++)
+        dst->jv[i].on = 0;
+    memset(dst->jdc, 0, sizeof dst->jdc);
+    dst->hades.gate = dst->hades.nheld = 0;
+    dst->hades.amp = dst->hades.last = dst->hades.click = 0.0f;
+    dst->mixseen = dst->mixgen - 1u;             /* (its settings worked out again on its first block) */
+    mix_quiet(dst);
+}
+
+void snd_run_list(snd_t *s, float *lr, int n, const snd_xev_t *ev, int nev, int *at, uint32_t *pos)
+{
+    int done = 0;
+    while (done < n) {
+        uint32_t next = *pos + (uint32_t)(n - done);
+        while (*at < nev && ev[*at].frame <= *pos) {
+            snd_midi(s, ev[*at].m, ev[*at].len);
+            (*at)++;
+        }
+        if (*at < nev && ev[*at].frame < next)
+            next = ev[*at].frame;
+        snd_run(s, lr + 2 * done, (int)(next - *pos));
+        done += (int)(next - *pos);
+        *pos = next;
+    }
+}
+
+static void le(uint8_t *p, uint32_t v, int n)
+{
+    for (int i = 0; i < n; i++)
+        p[i] = (uint8_t)(v >> (8 * i));
+}
+
+void snd_wav24_header(uint8_t h[44], uint32_t frames, int rate)
+{
+    const uint32_t data = frames * 6u;
+    memcpy(h, "RIFF", 4);
+    le(h + 4, 36u + data, 4);
+    memcpy(h + 8, "WAVEfmt ", 8);
+    le(h + 16, 16, 4);
+    le(h + 20, 1, 2);                            /* PCM */
+    le(h + 22, 2, 2);                            /* stereo */
+    le(h + 24, (uint32_t)rate, 4);
+    le(h + 28, (uint32_t)rate * 6u, 4);
+    le(h + 32, 6, 2);
+    le(h + 34, 24, 2);
+    memcpy(h + 36, "data", 4);
+    le(h + 40, data, 4);
+}
+
+void snd_wav24(uint8_t *out, const float *lr, int n)
+{
+    for (int i = 0; i < 2 * n; i++) {
+        const float x = lr[i] > 1.0f ? 1.0f : lr[i] < -1.0f ? -1.0f : lr[i];
+        le(out + 3 * i, (uint32_t)(int32_t)lrintf(x * 8388607.0f), 3);
+    }
 }
 
 int64_t snd_render(snd_t *s, float *lr, int n, int64_t t0)
@@ -2457,5 +2996,6 @@ int snd_sounding(const snd_t *s)
         k += s->v[d].on;
     for (int p = 0; p < SND_NPAD; p++)
         k += s->pv[p].on;
-    return k + bass_sounding(s) + s->kick.on + lead_sounding(s) + fm_sounding(s) + jv_sounding(s) + hades_sounding(s);
+    return k + bass_sounding(s) + s->kick.on + lead_sounding(s) + fm_sounding(s) + jv_sounding(s) + hades_sounding(s) +
+           (s->rvquiet < RV_IDLE || s->dlquiet <= (uint32_t)s->dlen + SND_CHUNK);
 }

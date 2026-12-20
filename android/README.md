@@ -298,6 +298,39 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.16.0** (2026-12-20, standalone round 6, a scheduled run): **the built-in sounds' mix**, Rig → *Built-in sounds:
+the mix*, and **the built-in sounds as a WAV**, Rig → *Export MIDI* → *Export .wav…*.
+
+- *The mix*: each built-in instrument in use has a level and two sends (after its level), to **the room** (a stereo
+  reverb after Freeverb's design: eight combs and four all-passes a side, a high-pass before it so the lows stay dry;
+  size and return) and **the echo** (a ping-pong delay on the song's tempo, the app's or the MPC's clock: 1/16 to
+  1/2, dotted and triplets; left first, then right, each repeat darker; feedback and return). The drums, the kits and
+  the kick make **the drum bus**, through a compressor (3 ms attack: a hit's front through, its body held; one
+  *amount* knob sets the threshold, ratio up to 4:1 and make-up together); the bass and the Hades-style bass make
+  **the bass bus**, through its own and **ducked at every kick**, on the kick's own frame, not by a detector: the
+  built-in drums' bass drum, the kits' two kick pads, the kick's notes; the depth follows the kick's velocity (18 dB
+  at most), back in half a beat. Then the master and the soft clip, as before. Levels and returns are 0.4 dB a step,
+  100 = 0 dB (where they were before the mixer). Saved with the app; *Back to the starting mix* restores the defaults.
+- *The starting mix*, from measuring the styles' demos (no listening notes on levels yet): every kit at 0 dB but the
+  Hades-style bass, 4 dB down (it measured 4 dB hotter than the 303-style bass in the same styles); a little room on
+  the drums and the kits, more on the keys; echoes on the lead and the FM; the drum bus a little held, the bass a
+  little, ducked 6 dB; the master at 0 dB. The band demos come out at the same loudness as before (EBU R128 within
+  half a dB). The whole band's peaks still go about 5 dB into the soft clip, as they did: the master takes it out.
+- *The WAV*: the bars the .mid would hold (4, 8 or 16, from bar 1 or where the song is), played offline through a
+  silent copy of the built-in sounds as they are (their settings, programs, kits and the mix: the audio thread copies
+  them between two blocks), as a 24-bit stereo WAV at the output's rate, then the tail until it has ended (4 s at
+  most, faded). Only the built-in instruments are in it. It renders on a thread of its own after the Save as closes
+  (a few seconds) and writes straight into the file, so nothing playing moves and nothing big is held in memory.
+- All in `app/snd.c`, preallocated in `snd_t` (no allocation, locks or I/O on the audio thread; the settings are
+  atomic bytes the audio side takes up at its next block). The core gains `eng_export_events` (the MIDI export's
+  events alone, now with each one's ns from its tick, so the WAV keeps the timing finer than a tick) and
+  `eng_tempo10` (the delay's tempo). `snd_test`: levels and the master in dB, both compressors narrowing a 12 dB
+  difference, the duck (18 dB at each kind of kick, less at a soft one, none at a snare, back in half a beat), the
+  reverb (a room after a clap, longer when bigger, then resting), the delay (echoes left, right, left, quieter, on
+  the beat at several tempos and times, at 44.1 and 96 kHz), the same every time, the cost, and the WAV export (the
+  engine's events through a copy of the sounds: every event played, the same twice, the loudness as played, the WAV
+  bytes). The styles' demos now play through the starting mix.
+
 **0.15.1** (2026-12-20, from Grumo's listening: the Break Pit's hats "rigid in velocity, very mechanical", Dusty
 Room's much better): the built-in kits' pads vary with their level and from hit to hit. A recorded hit played at
 every level only got louder or quieter; now a softer hit is also darker (a one-pole low-pass from about 1.5 kHz at
@@ -729,6 +762,8 @@ effects. The rest of the generators (`app/gen.c`) and of the app is GPL-3.0-or-l
 - **Music Synthesizer for Android** (Google Inc., Apache-2.0): the built-in FM (from 0.13.0) follows its model of
   the DX7 (the algorithms' routing, the envelopes, the output level, velocity, key scaling, pitch envelope and LFO
   tables), written anew in `app/snd.c`; the licence text ships in the APK under `assets/licenses/`.
+- **Freeverb** by Jezar at Dreampoint (public domain): the built-in sounds' reverb (from 0.16.0) follows its design
+  (the comb and all-pass lengths, the damping, the room size), written anew in `app/snd.c`.
 - **MIDI Guide** (https://midi.guide, Pencil Research and contributors, CC BY-SA 4.0): the controller maps of the
   Tanzbär Lite, MBase 11, Hades, Monologue, JV-1010 and Volca FM, copied unchanged in
   `tools/profiles/midiguide/` (with the licence) and turned into the instrument profiles from 0.5.7.

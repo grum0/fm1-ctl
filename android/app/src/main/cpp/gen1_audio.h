@@ -3,6 +3,7 @@
  * app/snd.c. The output sink (gen1_jni.c) puts a channel's messages in the kits' queue instead of MIDI out while a
  * kit plays that channel. */
 #pragma once
+#include <pthread.h>
 #include <stdint.h>
 #include "snd.h"
 
@@ -19,6 +20,12 @@ void gen1_audio_poll(void);                      /* the clock thread, outside th
 int gen1_snd_load(int slot, const uint8_t *wav, size_t len, const char *name);
 void gen1_snd_clear(int slot);
 void gen1_snd_info(int slot, int32_t out[3]);   /* a slot's frames, rate, tempo x 10 (0s if empty) */
+
+/* 0.16.0, the WAV export, off the audio thread: replaced sounds kept (not freed) while held; and dst made a silent
+ * copy of the sounds (their settings, programs, the mix: snd_copy), by the audio thread between two blocks, or here
+ * under `engine` (the lock the queue's writer holds) when no stream runs. 0, or -1 (a stream that doesn't run). */
+void gen1_audio_hold(int on);
+int gen1_audio_copy(snd_t *dst, pthread_mutex_t *engine);
 
 /* for the screen: [0] open, [1] sample rate, [2] frames per burst, [3] buffer frames, [4] the delay added (ms),
  * [5] underruns, [6] messages dropped, [7] the last error (0 none) */

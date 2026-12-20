@@ -18,6 +18,9 @@
  * as the instrument pages list them, the same every time, its cost); the engine playing chords and Marble on it.
  * 0.15.0, the Hades-style bass (in tune, the sub an octave down, the mod wheel opening the filter, glide and last
  * note, no velocity, the bend, the same every time); the engine playing bass styles on it; the expansion kits.
+ * 0.16.0, the mix (levels and the master in dB, the buses' compressors, the duck at each kind of kick, the reverb's
+ * room and rest, the delay's echoes on the beat, at other rates, the same every time, its cost) and the WAV export
+ * (the engine's events through a silent copy of the sounds, the WAV bytes); the styles play through the starting mix.
  *   run.sh builds it with every warning on and the sanitizers. */
 #define GEN_STANDALONE
 #include <stdio.h>
@@ -75,6 +78,7 @@ static void load_assets(void)
 static void kit(void)
 {
     snd_init(&S, RATE);
+    snd_mix_neutral(&S);                         /* (0.16.0: the kits as they are; the mix's own checks set it) */
     snd_set_chan(&S, 9, SND_DRUMS);
     snd_set_chan(&S, 10, SND_SAMPLER);
     snd_set_chan(&S, 13, SND_BASS);
@@ -372,6 +376,9 @@ static void wav(const char *path, const float *x, int frames)
 
 /* skit: -1 the built-in drums; else the sampler with that kit, the ST-224's part (ghost snares and levels by
  * pressure) and the chop part on break sbreak, all on the sampler's channel */
+static void (*play_mix)(void);                  /* (0.16.0) the mix the styles play through, after kit(): NULL as is */
+static double play_rms, play_peak;               /* (the last style's) */
+
 static void play_style(int style, const char *name, const char *dir, int skit, int sbreak, int band)
 {
     static float out[2 * RATE * 20];
@@ -381,6 +388,8 @@ static void play_style(int style, const char *name, const char *dir, int skit, i
     double sum = 0.0;
     float peak = 0.0f;
     kit();
+    if (play_mix)
+        play_mix();
     vnow = 1000 * MS;
     notes = 0;
     eng_init(sink, 0);
@@ -450,6 +459,8 @@ static void play_style(int style, const char *name, const char *dir, int skit, i
     }
     {
         const double rms = sqrt(sum / (2.0 * frames));
+        play_rms = rms;
+        play_peak = peak;
         CHECK(notes > 16 && rms > 0.03 && peak <= 1.0f && isfinite(rms), "%s: %d notes, rms %.3f, peak %.2f", name, notes, rms, peak);
         printf("  %-10s %3d BPM, %3d notes, rms %.3f (%.1f dBFS), peak %.2f\n", name, bpm, notes, rms, 20.0 * log10(rms + 1e-9), peak);
     }
@@ -1252,6 +1263,333 @@ static void jv_programs_wav(const char *dir)    /* each JV program: a chord held
     wav(path, out, RATE * 3 * n);
 }
 
+/* ------------------------------------------------------------------------------------ the mix (0.16.0) --- */
+
+static double rms_at(const float *x, int a, int b, int side)   /* frames a..b: one side (0, 1) or both (-1) */
+{
+    double s = 0.0;
+    int k = 0;
+    for (int i = a; i < b; i++)
+        for (int c = 0; c < 2; c++)
+            if (side < 0 || side == c) {
+                s += (double)x[2 * i + c] * x[2 * i + c];
+                k++;
+            }
+    return k ? sqrt(s / k) : 0.0;
+}
+
+static int peak_at(const float *x, int a, int b, int side)    /* the frame of the loudest sample in a..b */
+{
+    int at = a;
+    for (int i = a; i < b; i++)
+        if (fabsf(x[2 * i + side]) > fabsf(x[2 * at + side]))
+            at = i;
+    return at;
+}
+
+static double db(double a, double b) { return 20.0 * log10((a + 1e-12) / (b + 1e-12)); }
+
+static void quiet_mix(void)                      /* neutral, the master 20 dB down: the soft clip nearly linear */
+{
+    kit();
+    snd_mix_set(&S, SND_MIX_MASTER, 50);
+}
+
+static void test_mix(void)
+{
+    static float x1[2 * RATE * 3], x2[2 * RATE * 3];
+    double a, b;
+    int ok = 1;
+    /* the starting mix is the defaults', each in range */
+    snd_init(&S, RATE);
+    for (int p = 0; p < SND_MIX_N; p++) {
+        const int v = snd_mix_default(p);
+        if (snd_mix_get(&S, p) != v || v < 0 || v > 127)
+            ok = 0;
+    }
+    CHECK(ok && snd_mix_default(SND_MIX_DTIME) < SND_DT_N, "the starting mix isn't the defaults'");
+    /* a kit's level: 25 steps down is 10 dB down; 0 silences it while its voices play on */
+    quiet_mix();
+    midi3(0x99, 38, 120);
+    snd_run(&S, x1, RATE / 2);
+    quiet_mix();
+    snd_mix_set(&S, SND_MIX_LEVEL + SND_DRUMS, 75);
+    midi3(0x99, 38, 120);
+    snd_run(&S, x2, RATE / 2);
+    a = db(rms_at(x2, 0, RATE / 2, -1), rms_at(x1, 0, RATE / 2, -1));
+    CHECK(fabs(a + 10.0) < 0.3, "a level 25 steps down: %.2f dB", a);
+    quiet_mix();
+    snd_mix_set(&S, SND_MIX_LEVEL + SND_DRUMS, 0);
+    midi3(0x99, 36, 120);
+    snd_run(&S, x2, RATE / 20);
+    CHECK(peak_of(x2, RATE / 20) == 0.0f && snd_sounding(&S) > 0, "level 0: not silent, or the voice stopped");
+    /* the master: 25 steps down, 10 dB down */
+    quiet_mix();
+    snd_mix_set(&S, SND_MIX_MASTER, 25);
+    midi3(0x99, 38, 120);
+    snd_run(&S, x2, RATE / 2);
+    a = db(rms_at(x2, 0, RATE / 2, -1), rms_at(x1, 0, RATE / 2, -1));
+    CHECK(fabs(a + 10.0) < 0.3, "the master 25 steps down: %.2f dB", a);
+
+    /* each bus's compressor narrows the range: a kit at its volume and 12 dB under it, nearer with it on */
+    for (int bus = 0; bus < 2; bus++) {
+        double d[2];
+        for (int on = 0; on < 2; on++) {
+            double r[2];
+            for (int lo = 0; lo < 2; lo++) {
+                quiet_mix();
+                snd_mix_set(&S, bus ? SND_MIX_BCOMP : SND_MIX_DCOMP, on ? 127 : 0);
+                if (bus) {                       /* (the Hades-style bass, held) */
+                    midi3(0xB8, 7, lo ? 25 : 100);
+                    midi3(0x98, 36, 100);
+                } else {                         /* (the bass drum's body) */
+                    midi3(0xB9, 7, lo ? 25 : 100);
+                    midi3(0x99, 36, 127);
+                }
+                snd_run(&S, x1, RATE / 2);
+                r[lo] = bus ? rms_at(x1, RATE / 10, RATE / 2, -1) : rms_at(x1, RATE / 100, RATE * 15 / 100, -1);
+            }
+            d[on] = db(r[0], r[1]);
+        }
+        CHECK(d[0] > 11.0 && d[1] < d[0] - 4.0, "%s bus: %.1f dB apart, %.1f with the compressor", bus ? "bass" : "drum", d[0], d[1]);
+        printf("  the %s bus's compressor at full: 12 dB apart -> %.1f dB\n", bus ? "bass" : "drum", d[1]);
+    }
+
+    /* the duck: a held bass (the Hades-style), a kick (its own level 0: only the duck is heard) */
+    {
+        static const struct { int st, note, vel; const char *what; double lo, hi; } K[] = {
+            {0x9E, 36, 127, "the kick's note", -19.0, -16.0}, {0x99, 36, 127, "the drums' bass drum", -19.0, -16.0},
+            {0x9A, 36, 127, "the sampler's kick", -19.0, -16.0}, {0x9A, 51, 127, "the sampler's kick 2", -19.0, -16.0},
+            {0x9E, 36, 50, "a soft kick", -7.0, -3.5}, {0x99, 37, 127, "a snare", -1.0, 1.0}};
+        for (unsigned k = 0; k < sizeof K / sizeof K[0]; k++) {
+            double r0, r1, r2;
+            quiet_mix();
+            snd_mix_set(&S, SND_MIX_DUCK, 127);
+            for (int c = SND_DRUMS; c < SND_NKIT; c++)
+                if (c != SND_HADES)
+                    snd_mix_set(&S, SND_MIX_LEVEL + c, 0);
+            snd_set_tempo(&S, 1200);
+            midi3(0x98, 48, 100);
+            snd_run(&S, x1, RATE * 4 / 10);
+            midi3(K[k].st, K[k].note, K[k].vel);
+            snd_run(&S, x1 + 2 * (RATE * 4 / 10), RATE * 6 / 10);
+            r0 = rms_at(x1, RATE * 3 / 10, RATE * 4 / 10, -1);
+            r1 = rms_at(x1, RATE * 4 / 10 + RATE / 200, RATE * 4 / 10 + RATE / 50, -1);   /* (5-20 ms after) */
+            r2 = rms_at(x1, RATE * 4 / 10 + RATE * 3 / 10, RATE * 4 / 10 + RATE * 4 / 10, -1);   /* (300-400 ms) */
+            CHECK(db(r1, r0) > K[k].lo && db(r1, r0) < K[k].hi && fabs(db(r2, r0)) < 1.0,
+                  "duck, %s: %.1f dB, then %.1f dB", K[k].what, db(r1, r0), db(r2, r0));
+        }
+        printf("  the duck: 18 dB at a kick (the kick's, the drums', the sampler's two), less soft, none at a snare, back in half a beat\n");
+    }
+
+    /* the reverb: a clap's room goes on after the clap, dies away, then the reverb rests (silent, not run) */
+    {
+        double tail[2];
+        for (int big = 0; big < 2; big++) {
+            quiet_mix();
+            snd_mix_set(&S, SND_MIX_REV + SND_DRUMS, 100);
+            snd_mix_set(&S, SND_MIX_RSIZE, big ? 127 : 0);
+            midi3(0x99, 41, 127);
+            snd_run(&S, x1, RATE * 2);
+            a = rms_at(x1, 0, RATE / 10, -1);
+            tail[big] = db(rms_at(x1, RATE * 7 / 10, RATE * 8 / 10, -1), a);
+            CHECK(db(rms_at(x1, RATE * 3 / 10, RATE * 4 / 10, -1), a) > -45.0, "reverb size %d: no room after the clap", big);
+            CHECK(rms_at(x1, RATE * 18 / 10, RATE * 2, -1) < rms_at(x1, RATE * 3 / 10, RATE * 4 / 10, -1) / 4.0,
+                  "reverb size %d: doesn't die away", big);
+            for (int k = 0; k < 40 && snd_sounding(&S); k++)
+                snd_run(&S, x1, RATE / 2);
+            snd_run(&S, x1, RATE / 10);
+            CHECK(snd_sounding(&S) == 0 && peak_of(x1, RATE / 10) == 0.0f, "reverb size %d: doesn't rest", big);
+        }
+        CHECK(tail[1] > tail[0] + 6.0, "a bigger room isn't longer: %.1f vs %.1f dB at 0.7 s", tail[1], tail[0]);
+        printf("  the reverb: the room after a clap, at 0.7 s %.0f dB (smallest) to %.0f dB (largest), then rests\n", tail[0], tail[1]);
+    }
+
+    /* the delay: a clave's echoes, left at the time, right at twice it, left again, each quieter; on the tempo */
+    {
+        static const struct { int t10, div; double beats; } T[] = {{1200, SND_DT_8D, 0.75}, {900, SND_DT_8D, 0.75},
+                                                                {1200, SND_DT_4, 1.0}, {1000, SND_DT_8T, 1.0 / 3.0}};
+        for (unsigned k = 0; k < sizeof T / sizeof T[0]; k++) {
+            const int d = (int)(T[k].beats * 60.0 / (T[k].t10 / 10.0) * RATE + 0.5);
+            int p0, p1, p2, p3;
+            quiet_mix();
+            snd_mix_set(&S, SND_MIX_DLY + SND_DRUMS, 100);
+            snd_mix_set(&S, SND_MIX_DTIME, T[k].div);
+            snd_mix_set(&S, SND_MIX_DFB, 64);
+            snd_set_tempo(&S, T[k].t10);
+            midi3(0x99, 46, 127);
+            snd_run(&S, x1, d * 3 + RATE / 20 < RATE * 3 ? d * 3 + RATE / 20 : RATE * 3);
+            p0 = peak_at(x1, 0, RATE / 50, 0);
+            p1 = peak_at(x1, d - RATE / 50, d + RATE / 50, 0);
+            p2 = peak_at(x1, 2 * d - RATE / 50, 2 * d + RATE / 50, 1);
+            p3 = peak_at(x1, 3 * d - RATE / 50, 3 * d + RATE / 50, 0);
+            CHECK(abs(p1 - p0 - d) <= RATE / 1000 && abs(p2 - p0 - 2 * d) <= RATE / 1000 && abs(p3 - p0 - 3 * d) <= RATE / 1000,
+                  "delay %d.%d BPM: echoes at %d %d %d, not %d apart", T[k].t10 / 10, T[k].t10 % 10, p1 - p0, p2 - p0, p3 - p0, d);
+            CHECK(fabsf(x1[2 * p2 + 1]) > 3.0f * rms_at(x1, 2 * d - RATE / 50, 2 * d + RATE / 50, 0) &&
+                      fabsf(x1[2 * p1]) > 3.0f * rms_at(x1, d - RATE / 50, d + RATE / 50, 1) &&
+                      fabsf(x1[2 * p3]) < 0.35f * fabsf(x1[2 * p1]),
+                  "delay: the echoes don't go left, right, left, quieter");
+        }
+        for (int k = 0; k < 40 && snd_sounding(&S); k++)
+            snd_run(&S, x1, RATE / 2);
+        CHECK(snd_sounding(&S) == 0, "the delay doesn't rest");
+        printf("  the delay: echoes left, right, left, quieter, on the beat at 90-120 BPM (1/4, dotted 1/8, 1/8 triplet)\n");
+    }
+
+    /* the whole mix (its defaults): the same every time, finite, in range; then at 44.1 and 96 kHz */
+    for (int k = 0; k < 2; k++) {
+        kit();
+        for (int p = 0; p < SND_MIX_N; p++)
+            snd_mix_set(&S, p, snd_mix_default(p));
+        snd_set_tempo(&S, 950);
+        midi3(0x98, 36, 100), midi3(0x99, 36, 127), midi3(0x99, 38, 110), midi3(0x95, 60, 100), midi3(0x9C, 64, 90);
+        midi3(0x94, 72, 100), midi3(0x9A, 36, 120);
+        snd_run(&S, k ? x2 : x1, RATE * 3);
+    }
+    ok = 1;
+    for (int i = 0; i < 2 * RATE * 3; i++)
+        if (!isfinite(x1[i]) || fabsf(x1[i]) > 1.0f)
+            ok = 0;
+    CHECK(ok && memcmp(x1, x2, sizeof x1) == 0, "the mix: not finite, out of range, or two renders differ");
+    for (int r = 0; r < 2; r++) {
+        const int rate = r ? 96000 : 44100, d = (int)(0.75 * 60.0 / 120.0 * rate + 0.5);
+        int p0, p1;
+        kit();
+        snd_set_rate(&S, rate);
+        snd_mix_set(&S, SND_MIX_MASTER, 50);
+        snd_mix_set(&S, SND_MIX_DLY + SND_DRUMS, 100);
+        snd_mix_set(&S, SND_MIX_REV + SND_DRUMS, 100);
+        snd_mix_set(&S, SND_MIX_RSIZE, 127);
+        snd_set_tempo(&S, 1200);
+        midi3(0x99, 46, 127);
+        snd_run(&S, x1, RATE * 3 / 2 < rate ? RATE * 3 / 2 : rate);
+        p0 = peak_at(x1, 0, rate / 50, 0);
+        p1 = peak_at(x1, d - rate / 50, d + rate / 50, 0);
+        CHECK(abs(p1 - p0 - d) <= rate / 1000, "at %d Hz: the echo at %d, not %d", rate, p1 - p0, d);
+    }
+    kit();
+    printf("  the whole mix: the same every time, finite, in range; the echo on time at 44.1 and 96 kHz\n");
+
+    /* its cost: the band's kits (drums, bass, lead, FM chords, JV chords) through the whole mix for 10 s, and the same
+     * kits with no mix */
+    for (int m = 0; m < 2; m++) {
+        const clock_t c0 = clock();
+        kit();
+        if (m)
+            for (int p = 0; p < SND_MIX_N; p++)
+                snd_mix_set(&S, p, snd_mix_default(p));
+        for (int k = 0; k < 20; k++) {
+            midi3(0x99, 36, 127), midi3(0x99, 38, 110), midi3(0x99, 43, 90), midi3(0x9D, 36, 100);
+            midi3(0x94, 72, 100), midi3(0x95, 60, 100), midi3(0x95, 64, 100), midi3(0x9C, 67, 90), midi3(0x9C, 71, 90);
+            snd_run(&S, x1, RATE / 2);
+            midi3(0x9D, 36, 0), midi3(0x94, 72, 0), midi3(0x95, 60, 0), midi3(0x95, 64, 0), midi3(0x9C, 67, 0), midi3(0x9C, 71, 0);
+        }
+        b = 1000.0 * (double)(clock() - c0) / CLOCKS_PER_SEC;
+        if (!m)
+            a = b;
+        else
+            printf("  its cost: the band for 10 s, %.0f ms of CPU here with the mix, %.0f ms without (with the sanitizers)\n", b, a);
+    }
+}
+
+/* the WAV export (0.16.0): a style's bars from the engine's export, through a silent copy of the sounds, into WAV bytes */
+static void test_export(void)
+{
+    static eng_xev_t ev[16384];
+    static snd_xev_t xe[16384];
+    static float lr[2 * 4096];
+    static uint8_t w[6 * 4096];
+    static snd_t D, D2;
+    const unsigned ss = eng_export_state_size();
+    void *st = malloc(ss);
+    uint32_t ticks = 0, pos;
+    int64_t per = 0;
+    int n, at, bad = 0, ok;
+    double sum = 0.0, sum2 = 0.0;
+    float pk = 0.0f;
+    uint8_t h[44];
+    /* the bytes: the header, and samples at full scale, half, silence */
+    {
+        static const float v[6] = {1.0f, -1.0f, 0.5f, -0.5f, 0.0f, 2.0f};
+        static const uint8_t want[18] = {0xFF, 0xFF, 0x7F, 0x01, 0x00, 0x80, 0x00, 0x00, 0x40, 0x00, 0x00, 0xC0,
+                                         0, 0, 0, 0xFF, 0xFF, 0x7F};
+        snd_wav24_header(h, 1000, 48000);
+        snd_wav24(w, v, 3);
+        CHECK(!memcmp(h, "RIFF", 4) && h[4] == (36 + 6000) % 256 && !memcmp(h + 8, "WAVEfmt ", 8) && h[22] == 2 &&
+                  h[24] == 0x80 && h[25] == 0xBB && h[34] == 24 && !memcmp(h + 36, "data", 4) && h[40] == 6000 % 256 &&
+                  h[41] == 6000 / 256,
+              "the WAV header");
+        CHECK(!memcmp(w, want, 18), "24-bit samples: %02x %02x %02x / %02x %02x %02x", w[0], w[1], w[2], w[3], w[4], w[5]);
+    }
+    play_mix = 0;
+    play_style(GS_GFUNK, "gfunk-band", 0, -1, -1, 2);   /* (the engine set up and stopped, the kits as it left them) */
+    eng_pump(vnow);
+    n = eng_export_events(4, 1, st, ev, 16384, &ticks, &per);
+    CHECK(n > 100 && ticks == 4u * GEN_BAR && per > 0, "the export's events: %d, %u ticks", n, ticks);
+    for (int ch = 0; ch < 16; ch++) {            /* (the MIDI file counts ticks from each one before on its channel) */
+        uint32_t last = 0;
+        for (int i = 0; i < n; i++)
+            if ((ev[i].m[0] & 15) == ch) {
+                if (ev[i].tick < last)
+                    bad++;
+                last = ev[i].tick;
+            }
+    }
+    CHECK(bad == 0, "the export: %d events before the one ahead of them on their channel", bad);
+    for (int i = 0; i < n; i++) {
+        const int64_t t = (int64_t)ev[i].tick * per + ev[i].ns;
+        xe[i].frame = (uint32_t)(t * RATE / 1000000000LL);
+        xe[i].seq = (uint32_t)i;
+        xe[i].len = ev[i].n;
+        memcpy(xe[i].m, ev[i].m, 3);
+    }
+    for (int i = 1; i < n; i++)                  /* (in time order; the engine's own order where they tie) */
+        for (int j = i; j > 0 && xe[j].frame < xe[j - 1].frame; j--) {
+            const snd_xev_t t = xe[j];
+            xe[j] = xe[j - 1];
+            xe[j - 1] = t;
+        }
+    snd_copy(&D, &S);
+    memset(&D.fx, 0, sizeof D.fx);
+    snd_copy(&D2, &S);
+    memset(&D2.fx, 0, sizeof D2.fx);
+    CHECK(snd_sounding(&D) == 0, "the copy isn't silent");
+    {
+        const uint32_t end = (uint32_t)((int64_t)ticks * per * RATE / 1000000000LL);
+        int at2 = 0;
+        uint32_t pos2 = 0;
+        at = 0, pos = 0, ok = 1;
+        while (pos < end || (snd_sounding(&D) && pos < end + RATE * 4u)) {
+            static float lr2[2 * 4096];
+            snd_run_list(&D, lr, 4096, xe, n, &at, &pos);
+            snd_run_list(&D2, lr2, 4096, xe, n, &at2, &pos2);
+            if (memcmp(lr, lr2, sizeof lr))
+                ok = 0;
+            snd_wav24(w, lr, 4096);
+            for (int i = 0; i < 2 * 4096; i++) {
+                if (pos - 4096u + (uint32_t)(i / 2) < end)
+                    sum += (double)lr[i] * lr[i], sum2 += 1.0;
+                pk = fabsf(lr[i]) > pk ? fabsf(lr[i]) : pk;
+            }
+        }
+        CHECK(at == n && ok, "the export: %d of %d events played, or two renders differ", at, n);
+        CHECK(snd_sounding(&D) == 0 && pos < end + RATE * 4u, "the export: still sounding %.1f s after the bars", (pos - end) / (double)RATE);
+        {
+            const double rms = sqrt(sum / sum2);
+            CHECK(pk <= 1.0f && fabs(db(rms, play_rms)) < 1.5, "the export's rms %.1f dB, played %.1f dB", 20 * log10(rms), 20 * log10(play_rms));
+            printf("  the WAV export: 4 bars of gfunk-band, %d events, rms %.1f dB (played: %.1f dB), %.2f s of tail, the same twice\n",
+                   n, 20 * log10(rms), 20 * log10(play_rms), (pos - end) / (double)RATE);
+        }
+    }
+    free(st);
+}
+
+static void mix_defaults(void)                   /* (0.16.0) the app's starting mix */
+{
+    for (int p = 0; p < SND_MIX_N; p++)
+        snd_mix_set(&S, p, snd_mix_default(p));
+}
+
 int main(int argc, char **argv)
 {
     const char *dir = argc > 2 && !strcmp(argv[1], "wav") ? argv[2] : 0;
@@ -1284,7 +1622,10 @@ int main(int argc, char **argv)
     test_jv();
     printf("snd: the Hades-style bass\n");
     test_hades();
-    printf("snd: the engine into the kit\n");
+    printf("snd: the mix\n");
+    test_mix();
+    printf("snd: the engine into the kit (0.16.0: through the starting mix)\n");
+    play_mix = mix_defaults;
     play_style(GS_808, "808", dir, -1, -1, 0);
     play_style(GS_BOOMBAP, "boombap", dir, -1, -1, 0);
     play_style(GS_ELECTRO, "electro", dir, -1, -1, 0);
@@ -1322,6 +1663,8 @@ int main(int argc, char **argv)
     play_style(GS_BOOMBAP, "boombap-dustyroom", dir, 6, 3, 0); /* (0.15.0: the expansion's Dusty Room, Velvet Cut, */
     play_style(GS_DILLA, "dilla-velvet", dir, 7, -1, 0);       /*  Break Pit) */
     play_style(GS_PFUNK, "pfunk-breakpit", dir, 8, 1, 0);
+    printf("snd: the WAV export\n");
+    test_export();
     if (fails) {
         printf("snd_test: %d failed\n", fails);
         return 1;

@@ -72,6 +72,9 @@ object Native {
     external fun nSndInfo(slot: Int, out: IntArray)
     external fun nSndKits(what: Int): Int
     external fun nSndKitsName(what: Int, i: Int): String
+    external fun nSndMix(param: Int, value: Int)                     // 0.16.0: the built-in sounds' mix (F.SND_MIX_*, 0..127)
+    external fun nSndMixDefault(param: Int): Int
+    external fun nWavExport(bars: Int, fromTop: Boolean, fd: Int): Int   // 0.16.0: a WAV of the built-in sounds (not on the main thread)
     external fun nAudio(on: Boolean): Int
     external fun nAudioInfo(out: IntArray)
 }

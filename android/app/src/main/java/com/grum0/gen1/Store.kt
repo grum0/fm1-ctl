@@ -211,6 +211,28 @@ class Store(ctx: Context) {
     /** The .mid's bytes, or null (stopped only). Screen side; the engine renders a copy and puts everything back. */
     fun exportMidi(): ByteArray? = if (running) null else Native.nExport(exportBars, exportFromTop, exportNames())
 
+    // 0.16.0: the built-in sounds as a WAV (Rig → Export, beside the .mid): the same bars, rendered on a thread of its
+    // own into the file the picker gave (a few seconds); only one at a time
+    var wavBusy by mutableStateOf(false)
+    fun exportWavName(): String = exportFileName().removeSuffix(".mid") + ".wav"
+
+    // ------------------------------------------------------------------ the built-in sounds' mix (0.16.0) --
+    /** Each setting of the mix (snd.h SND_MIX_*, 0..127, by number: new ones are only ever appended), saved, and sent
+     *  to the sounds when the app starts and on every change (the audio side takes it up at its next block). */
+    val mix = mutableStateListOf<Int>().apply { for (p in 0 until F.SND_MIX_N) add(Native.nSndMixDefault(p)) }
+    fun setMix(p: Int, v: Int) {
+        val c = v.coerceIn(0, 127)
+        if (p !in 0 until F.SND_MIX_N || mix[p] == c) return
+        mix[p] = c
+        Native.nSndMix(p, c)
+        touch()
+    }
+    fun resetMix() {
+        for (p in 0 until F.SND_MIX_N) setMix(p, Native.nSndMixDefault(p))
+    }
+    /** The built-in kits in use, in the kits' order (the JV's two parts are one kit). */
+    fun mixKits(): List<Int> = soundUsed.map { INSTRUMENTS[it].out }.distinct().sorted()
+
     /** The drum part's instrument is the ST-224 (0.5.5: its pads, holds and levels; the lane notes are its pads). */
     fun drumsOnSt224() = INSTRUMENTS[target[F.GP_DRUMS]].dev == F.DV_ST224
 
@@ -761,6 +783,7 @@ class Store(ctx: Context) {
             .putBoolean("styleTempo", styleTempo)
             .putBoolean("kickKey", kickKey)
             .putString("tanz", tanz.entries.joinToString(",") { "${it.key}=${it.value}" })
+            .putString("mix", mix.joinToString(","))
             .apply()
     }
 
@@ -823,6 +846,10 @@ class Store(ctx: Context) {
             val n = v.toIntOrNull() ?: continue
             if (instIndex(k.substringBefore(":")) != null) ccVals[k] = n.coerceIn(0, 127)
         }
+        prefs.getString("mix", null)?.let { m ->          // 0.16.0 (a shorter list from an older build: the rest default)
+            ints(m).forEachIndexed { p, v -> if (p < F.SND_MIX_N) mix[p] = v.coerceIn(0, 127) }
+        }
+        mix.forEachIndexed { p, v -> Native.nSndMix(p, v) }
         keyOct = prefs.getInt("keyOct", 0).coerceIn(-2, 2)
         prefs.getString("tanz", null)?.split(",")?.forEach { e ->
             val kv = e.split("=")

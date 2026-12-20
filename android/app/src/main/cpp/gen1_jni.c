@@ -9,6 +9,7 @@
 #include <android/log.h>
 #include <pthread.h>
 #include <sys/resource.h>
+#include <unistd.h>
 #include <time.h>
 #include <string.h>
 #include <stdint.h>
@@ -184,6 +185,7 @@ static void *loop(void *arg)
         pthread_mutex_lock(&mu);
         eng_pump(now_ns());
         rep_run(now_ns());
+        snd_set_tempo(&gen1_snd, eng_tempo10(now_ns()));   /* (0.16.0: the built-in delay's tempo) */
         pthread_mutex_unlock(&mu);
         gen1_audio_poll();               /* (0.9.0: the built-in sounds' stream, outside the lock) */
         nanosleep(&nap, 0);
@@ -831,6 +833,132 @@ JNIEXPORT void JNICALL J(nSndChan)(JNIEnv *env, jobject self, jint ch, jint kit)
 {
     (void)env, (void)self;
     snd_set_chan(&gen1_snd, ch, kit);
+}
+
+/* 0.16.0: the built-in sounds' mix (snd.h SND_MIX_*, 0..127), from the screen; a setting's default */
+JNIEXPORT void JNICALL J(nSndMix)(JNIEnv *env, jobject self, jint param, jint value)
+{
+    (void)env, (void)self;
+    snd_mix_set(&gen1_snd, param, value);
+}
+
+JNIEXPORT jint JNICALL J(nSndMixDefault)(JNIEnv *env, jobject self, jint param)
+{
+    (void)env, (void)self;
+    return snd_mix_default(param);
+}
+
+/* 0.16.0, the WAV export: the bars the MIDI export would make, played through a silent copy of the built-in sounds as
+ * they are now (their settings, programs and mix), offline, written to fd as a 24-bit stereo WAV at the output's
+ * rate, then the sound's tail (until it has ended; 4 s at most, faded at the end). Off the screen's thread: it takes
+ * a few seconds. Returns the frames written, or ENG_X_PLAYING / ENG_X_EVENTS, WAV_NOMEM, WAV_NOCOPY (the sound output
+ * didn't answer), WAV_WRITE (the file couldn't be written). */
+#define WAV_BLOCK 4096
+#define WAV_TAIL_S 4
+enum { WAV_NOMEM = -10, WAV_NOCOPY = -11, WAV_WRITE = -12 };
+
+static int xev_cmp(const void *a, const void *b)
+{
+    const snd_xev_t *x = (const snd_xev_t *)a, *y = (const snd_xev_t *)b;
+    return x->frame != y->frame ? (x->frame < y->frame ? -1 : 1) : x->seq < y->seq ? -1 : x->seq > y->seq;
+}
+
+static int put_all(int fd, const uint8_t *b, size_t n)
+{
+    while (n > 0) {
+        const ssize_t w = write(fd, b, n);
+        if (w <= 0)
+            return -1;
+        b += w;
+        n -= (size_t)w;
+    }
+    return 0;
+}
+
+JNIEXPORT jint JNICALL J(nWavExport)(JNIEnv *env, jobject self, jint bars, jboolean from_top, jint fd)
+{
+    const unsigned ss = eng_export_state_size();
+    void *st = malloc(ss);
+    eng_xev_t *ev = malloc(sizeof *ev * X_EVENTS);
+    snd_xev_t *xe = malloc(sizeof *xe * X_EVENTS);
+    snd_t *d = calloc(1, sizeof *d);             /* (its effects' memory zero, as snd_copy wants) */
+    float *lr = malloc(sizeof *lr * 2 * WAV_BLOCK);
+    uint8_t *b = malloc(6 * WAV_BLOCK), h[44];
+    uint32_t ticks = 0, pos = 0, end, max;
+    int64_t per = 0;
+    int n = WAV_NOMEM, at = 0;
+    (void)env, (void)self;
+    if (st && ev && xe && d && lr && b) {
+        pthread_mutex_lock(&mu);
+        n = eng_export_events(bars, from_top ? 1 : 0, st, ev, X_EVENTS, &ticks, &per);
+        pthread_mutex_unlock(&mu);
+    }
+    if (n >= 0) {
+        gen1_audio_hold(1);                      /* (the sounds the copy shares stay until it is done) */
+        if (gen1_audio_copy(d, &mu))
+            n = WAV_NOCOPY;
+    }
+    if (n >= 0) {
+        const int rate = d->rate;
+        for (int i = 0; i < n; i++) {
+            const int64_t t = (int64_t)ev[i].tick * per + ev[i].ns;
+            xe[i].frame = (uint32_t)((t < 0 ? 0 : t) * rate / 1000000000LL);
+            xe[i].seq = (uint32_t)i;
+            xe[i].len = ev[i].n;
+            memcpy(xe[i].m, ev[i].m, 3);
+        }
+        qsort(xe, (size_t)n, sizeof *xe, xev_cmp);   /* (in time order; the engine's own order where they tie) */
+        end = (uint32_t)((int64_t)ticks * per * rate / 1000000000LL);
+        max = end + (uint32_t)(WAV_TAIL_S * rate);
+        snd_wav24_header(h, max, rate);
+        if (put_all(fd, h, sizeof h))
+            n = WAV_WRITE;
+        while (n >= 0 && (pos < end || (pos < max && snd_sounding(d)))) {
+            const uint32_t from = pos, fade = (uint32_t)(rate / 4);
+            int k = WAV_BLOCK;
+            if (pos >= end && max - pos < (uint32_t)k)
+                k = (int)(max - pos);
+            snd_run_list(d, lr, k, xe, n, &at, &pos);
+            for (int i = 0; i < k; i++) {        /* (a tail still sounding at the limit fades out over its last 1/4 s) */
+                const uint32_t f = from + (uint32_t)i;
+                if (f + fade > max) {
+                    const float g = (float)(max - f) / (float)fade;
+                    lr[2 * i] *= g;
+                    lr[2 * i + 1] *= g;
+                }
+            }
+            snd_wav24(b, lr, k);
+            if (put_all(fd, b, 6u * (size_t)k))
+                n = WAV_WRITE;
+        }
+        if (n >= 0 && pos < max) {               /* (ended sooner: the header says so, or, where the file can't be
+                                                  * rewound, silence to the length it gave) */
+            snd_wav24_header(h, pos, rate);
+            if (lseek(fd, 0, SEEK_SET) == 0) {
+                if (put_all(fd, h, sizeof h))
+                    n = WAV_WRITE;
+            } else {
+                memset(b, 0, 6 * WAV_BLOCK);
+                while (n >= 0 && pos < max) {
+                    const uint32_t k = max - pos < WAV_BLOCK ? max - pos : WAV_BLOCK;
+                    if (put_all(fd, b, 6u * k))
+                        n = WAV_WRITE;
+                    pos += k;
+                }
+            }
+        }
+        gen1_audio_hold(0);
+        if (n >= 0)
+            n = (int)pos;
+    } else if (n == WAV_NOCOPY)
+        gen1_audio_hold(0);
+    free(st);
+    free(ev);
+    free(xe);
+    free(d);
+    free(lr);
+    free(b);
+    return n;
 }
 
 JNIEXPORT jint JNICALL J(nAudio)(JNIEnv *env, jobject self, jboolean on)

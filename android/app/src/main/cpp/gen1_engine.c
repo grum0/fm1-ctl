@@ -745,6 +745,7 @@ static void x_sink(void *ud, int64_t when, const uint8_t *m, int len)
     }
     e = &x->ev[x->n++];
     e->tick = (uint32_t)((when < 0 ? 0 : when + x->per / 2) / x->per);
+    e->ns = (int32_t)((when < 0 ? 0 : when) - (int64_t)e->tick * x->per);
     e->n = (uint8_t)(len > 3 ? 3 : len);
     memcpy(e->m, m, e->n);
 }
@@ -833,20 +834,16 @@ static void x_name(char *o, int cap, int ch)       /* "Drums + Melodic kick (Tan
     o[n] = 0;
 }
 unsigned eng_export_state_size(void) { return (unsigned)sizeof E + gen_state_size(); }
-int eng_export(int bars, int from_top, void *state, eng_xev_t *ev, int ev_cap, uint8_t *out, int out_cap,
-               const char *const names[16])
+int eng_export_events(int bars, int from_top, void *state, eng_xev_t *ev, int ev_cap, uint32_t *ticks,
+                      int64_t *tick_ns)
 {
     xcap_t x;
-    xw_t w;
-    uint32_t from, n, end, used = 0, tempo;
-    int i, ch, at, ntr = 1, st = E.g.style;
-    char nm[96];
+    uint32_t from, n;
     if (E.running || E.start_pending)
         return ENG_X_PLAYING;
     bars = bars < 1 ? 1 : bars > 64 ? 64 : bars;
     memcpy(state, &E, sizeof E);
     gen_state_save((uint8_t *)state + sizeof E);
-    tempo = E.c.tempo;
     x.ev = ev, x.n = 0, x.cap = ev_cap, x.over = 0, x.per = sub_ns();
     E.sink = x_sink;
     E.ud = &x;
@@ -862,12 +859,29 @@ int eng_export(int bars, int from_top, void *state, eng_xev_t *ev, int ev_cap, u
     gen_state_load((const uint8_t *)state + sizeof E);
     if (x.over)
         return ENG_X_EVENTS;
-    end = n;
-    for (i = 0; i < x.n; i++) {
-        if (ev[i].tick > end)
-            ev[i].tick = end;
+    for (int i = 0; i < x.n; i++)
+        if (ev[i].tick >= n) {
+            ev[i].tick = n;
+            ev[i].ns = 0;
+        }
+    *ticks = n;
+    *tick_ns = x.per;
+    return x.n;
+}
+
+int eng_export(int bars, int from_top, void *state, eng_xev_t *ev, int ev_cap, uint8_t *out, int out_cap,
+               const char *const names[16])
+{
+    xw_t w;
+    uint32_t end = 0, used = 0, tempo = E.c.tempo;
+    int64_t per = 0;
+    int i, ch, at, ntr = 1, st = E.g.style;
+    const int nev = eng_export_events(bars, from_top, state, ev, ev_cap, &end, &per);
+    char nm[96];
+    if (nev < 0)
+        return nev;
+    for (i = 0; i < nev; i++)
         used |= 1u << (ev[i].m[0] & 15u);
-    }
     for (ch = 0; ch < 16; ch++)
         ntr += (used >> ch) & 1u;
     w.b = out, w.n = 0, w.cap = out_cap;
@@ -895,7 +909,7 @@ int eng_export(int bars, int from_top, void *state, eng_xev_t *ev, int ev_cap, u
             x_name(nm, (int)sizeof nm, ch);
             xtext(&w, nm);
         }
-        for (i = 0; i < x.n; i++) {
+        for (i = 0; i < nev; i++) {
             int k;
             if ((ev[i].m[0] & 15u) != (unsigned)ch)
                 continue;
@@ -1652,6 +1666,12 @@ void eng_defaults(int64_t now)
     gen_defaults(&E.g), cv_pads();
     bell_profile();                              /* (0.5.0: kept after the defaults too) */
     locks_profile();
+}
+
+int eng_tempo10(int64_t now)
+{
+    const int ext = E.c.clock == CLK_EXT && E.ext_last && now - E.ext_last < EXT_LOST_NS && E.ext_per;
+    return ext ? (int)(25000000000LL / E.ext_per) : E.c.tempo * 10;
 }
 
 void eng_status(int32_t *out, int64_t now)

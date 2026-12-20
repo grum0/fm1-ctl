@@ -40,6 +40,11 @@ static int64_t mono_ns(void)
     return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
 }
 
+/* 0.16.0, the WAV export: a copy of the sounds asked of the audio thread (it owns them while the stream runs) */
+enum { SNAP_IDLE, SNAP_ASKED, SNAP_COPYING, SNAP_DONE };
+static int snap;                                 /* (atomic) */
+static snd_t *snap_dst;
+
 static aaudio_data_callback_result_t on_data(AAudioStream *st, void *ud, void *data, int32_t n)
 {
     const int64_t now = mono_ns(), written = AAudioStream_getFramesWritten(st);
@@ -64,6 +69,13 @@ static aaudio_data_callback_result_t on_data(AAudioStream *st, void *ud, void *d
     if (need > lag)
         lag = need > LAG_MAX_NS ? LAG_MAX_NS : (need + 999999) / 1000000 * 1000000;
     late = snd_render(&gen1_snd, (float *)data, n, t0 - lag);
+    if (__atomic_load_n(&snap, __ATOMIC_ACQUIRE) == SNAP_ASKED) {   /* (0.16.0: the WAV export's copy, between blocks) */
+        int asked = SNAP_ASKED;
+        if (__atomic_compare_exchange_n(&snap, &asked, SNAP_COPYING, 0, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+            snd_copy(snap_dst, &gen1_snd);
+            __atomic_store_n(&snap, SNAP_DONE, __ATOMIC_RELEASE);
+        }
+    }
     if (late > 0 && lag < LAG_MAX_NS) {          /* (one came late all the same: more delay from now on) */
         lag += (late + 999999) / 1000000 * 1000000;
         if (lag > LAG_MAX_NS)
@@ -139,9 +151,13 @@ static int open_stream(void)                     /* (amu held) */
 static pthread_mutex_t lmu = PTHREAD_MUTEX_INITIALIZER;   /* (the loaders; never the audio thread) */
 static struct { snd_sample_t *d; uint32_t epoch; } retired[NRETIRED];
 
+static int holding;                              /* (lmu) 0.16.0: a WAV export reads the sounds: none freed */
+
 static void reap(int no_stream)                  /* (lmu held) */
 {
     const uint32_t now = snd_epoch(&gen1_snd);
+    if (holding)
+        return;
     for (int i = 0; i < NRETIRED; i++)
         if (retired[i].d && (no_stream || now - retired[i].epoch >= 2u)) {
             free(retired[i].d);
@@ -267,6 +283,39 @@ void gen1_audio_poll(void)
         }
     }
     pthread_mutex_unlock(&amu);
+}
+
+void gen1_audio_hold(int on)
+{
+    pthread_mutex_lock(&lmu);
+    holding += on ? 1 : -1;
+    if (holding < 0)
+        holding = 0;
+    pthread_mutex_unlock(&lmu);
+}
+
+int gen1_audio_copy(snd_t *dst, pthread_mutex_t *engine)
+{
+    struct timespec nap = {0, 5000000};
+    int asked = SNAP_ASKED;
+    snap_dst = dst;
+    __atomic_store_n(&snap, SNAP_ASKED, __ATOMIC_RELEASE);
+    for (int i = 0; i < 100 && __atomic_load_n(&snap, __ATOMIC_ACQUIRE) != SNAP_DONE; i++)
+        nanosleep(&nap, 0);                      /* (half a second at most: a running stream answers in a block) */
+    if (!__atomic_compare_exchange_n(&snap, &asked, SNAP_IDLE, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        while (__atomic_load_n(&snap, __ATOMIC_ACQUIRE) != SNAP_DONE)   /* (copying or copied) */
+            nanosleep(&nap, 0);
+        __atomic_store_n(&snap, SNAP_IDLE, __ATOMIC_RELAXED);
+        return 0;
+    }
+    /* no audio thread answered: no stream runs, so the sounds are the queue's writer's (under the engine's lock) */
+    pthread_mutex_lock(engine);
+    pthread_mutex_lock(&amu);
+    if (!stream)
+        snd_copy(dst, &gen1_snd);
+    pthread_mutex_unlock(&amu);
+    pthread_mutex_unlock(engine);
+    return stream ? -1 : 0;
 }
 
 void gen1_audio_info(int32_t out[8])
