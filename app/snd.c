@@ -886,6 +886,245 @@ static void bass_midi(snd_t *s, const uint8_t *m, int len)
     }
 }
 
+/* ------------------------------------------------------------------------------------ the lead (0.12.0) --- */
+
+#define LEAD_GAIN 0.35f
+static float cl(const snd_t *s, int cc) { return (float)s->lcc[cc] * (1.0f / 127.0f); }
+static int third(const snd_t *s, int cc) { return s->lcc[cc] < 43 ? 0 : s->lcc[cc] < 86 ? 1 : 2; }   /* a 3-way switch */
+static float bip(const snd_t *s, int cc) { return ((float)s->lcc[cc] - 64.0f) / 64.0f; }               /* a ± knob */
+
+static void lead_defaults(snd_t *s)              /* a starting sound: two saws a touch apart, the cutoff swept */
+{
+    static const uint8_t D[][2] = {
+        {7, 100}, {SND_L_GLIDE, 20}, {SND_L_ATTACK, 0}, {SND_L_DECAY, 60}, {SND_L_EGINT, 84}, {SND_L_LFORATE, 70},
+        {SND_L_LFOINT, 64}, {SND_L_DRIVE, 20}, {SND_L_V2PITCH, 75}, {SND_L_V1SHAPE, 0}, {SND_L_V2SHAPE, 0},
+        {SND_L_V1LEVEL, 110}, {SND_L_V2LEVEL, 70}, {SND_L_CUTOFF, 70}, {SND_L_RES, 40}, {SND_L_V2OCT, 40},
+        {SND_L_V1WAVE, 100}, {SND_L_V2WAVE, 100}, {SND_L_LFOTGT, 100}, {SND_L_LFOWAVE, 64}, {SND_L_LFOMODE, 64},
+        {SND_L_SYNC, 64}, {SND_L_EGTYPE, 64}, {SND_L_EGTGT, 0}};
+    memset(s->lcc, 0, sizeof s->lcc);
+    for (unsigned i = 0; i < sizeof D / sizeof D[0]; i++)
+        s->lcc[D[i][0]] = D[i][1];
+    s->lead.brange = 2;
+    s->lead.rpn[0] = s->lead.rpn[1] = 127;
+}
+
+static void lead_go(snd_t *s, int note, int retrig)
+{
+    snd_lead_t *l = &s->lead;
+    const float g = 5.0f + 495.0f * cl(s, SND_L_GLIDE) * cl(s, SND_L_GLIDE);   /* (the glide: 5-500 ms) */
+    l->note = (uint8_t)note;
+    l->lt = ((float)note - 69.0f) / 12.0f + 8.78136f;
+    l->glide = 1.0f - expf(-1.0f / (g * 0.001f * (float)s->rate));
+    if (retrig) {
+        const float ams = 0.5f * exp2f(12.0f * cl(s, SND_L_ATTACK));
+        l->click = l->amp > 1e-4f ? l->last : 0.0f;
+        l->cdec = fdec(s, 6.0f);
+        l->lf = l->lt;
+        l->stage = 1;
+        l->egr = 1.0f / (ams * 0.001f * (float)s->rate);
+        l->lph = 0.0f;
+        l->lfo_done = 0;
+    }
+}
+
+static void lead_on(snd_t *s, int note, int vel)
+{
+    snd_lead_t *l = &s->lead;
+    const int legato = l->gate && l->nheld > 0;  /* (a note still held: glide there, the envelope going on) */
+    if (l->nheld < 8)
+        l->held[l->nheld++] = (uint8_t)note;
+    l->vel = (0.6f + 0.4f * (float)vel / 127.0f) * (vel >= 122 ? 1.4f : 1.0f);
+    lead_go(s, note, !legato);
+    l->gate = 1;
+}
+
+static void lead_off(snd_t *s, int note)
+{
+    snd_lead_t *l = &s->lead;
+    int j = 0;
+    for (int i = 0; i < l->nheld; i++)
+        if (l->held[i] != note)
+            l->held[j++] = l->held[i];
+    l->nheld = (uint8_t)j;
+    if (note != l->note || !l->gate)
+        return;
+    if (l->nheld)                                /* last-note priority: back to the one still held, gliding */
+        lead_go(s, l->held[l->nheld - 1], 0);
+    else
+        l->gate = 0;
+}
+
+static float lead_osc(int wave, float ph, float dt, float shape)   /* 0 square, 1 triangle, 2 saw; -1..1 */
+{
+    if (wave == 0) {
+        const float pw = 0.5f - 0.45f * shape;
+        float h = ph + 1.0f - pw;
+        if (h >= 1.0f)
+            h -= 1.0f;
+        return (ph < pw ? 1.0f : -1.0f) + blep(ph, dt) - blep(h, dt);
+    }
+    if (wave == 1) {                             /* a triangle, folded back on itself as the shape rises */
+        float x = (4.0f * fabsf(ph - 0.5f) - 1.0f) * (1.0f + 3.0f * shape);
+        for (int i = 0; i < 4 && (x > 1.0f || x < -1.0f); i++)
+            x = x > 1.0f ? 2.0f - x : -2.0f - x;
+        return x;
+    }
+    {
+        float p2 = ph + 0.5f;                    /* a saw, with a second half a cycle on as the shape rises */
+        if (p2 >= 1.0f)
+            p2 -= 1.0f;
+        return (1.0f - 0.5f * shape) * (2.0f * ph - 1.0f - blep(ph, dt)) + 0.5f * shape * (2.0f * p2 - 1.0f - blep(p2, dt));
+    }
+}
+
+static float lead_voice(snd_t *s)
+{
+    snd_lead_t *l = &s->lead;
+    const int type = third(s, SND_L_EGTYPE), etgt = third(s, SND_L_EGTGT), ltgt = third(s, SND_L_LFOTGT);
+    const float ei = bip(s, SND_L_EGINT), li = bip(s, SND_L_LFOINT);
+    float lfo, p1, p2, dt1, dt2, o1, o2, x, fc, g, k, a1, a2, a3, v1, v2, v3, sh1, sh2;
+    /* the envelope: attack, then hold while the gate is (A/G/D) or fall (A/D, and gate's own) */
+    if (l->stage == 1) {
+        l->eg += l->egr;
+        if (l->eg >= 1.0f) {
+            l->eg = 1.0f;
+            l->stage = type == 1 && l->gate ? 2 : 3;
+            l->egr = fdec(s, 5.0f * exp2f(10.0f * cl(s, SND_L_DECAY)));
+        }
+    } else if (l->stage == 2) {
+        if (!l->gate)
+            l->stage = 3;
+    } else if (l->stage == 3) {
+        l->eg *= l->egr;
+        if (l->eg < 1e-5f)
+            l->eg = 0.0f, l->stage = 0;
+    }
+    if (type == 0)                               /* (gate: the amp follows the key, 2 ms up, 5 ms down) */
+        l->amp += ((l->gate ? 1.0f : 0.0f) - l->amp) * (l->gate ? 0.01f : 0.004f) * 48000.0f * s->inv;
+    else
+        l->amp = l->eg;
+    /* the LFO */
+    {
+        const float hz = 0.05f * exp2f(9.0f * cl(s, SND_L_LFORATE)) * (third(s, SND_L_LFOMODE) == 2 ? 12.0f : 1.0f);
+        const int w = third(s, SND_L_LFOWAVE);
+        if (!l->lfo_done) {
+            l->lph += hz * s->inv;
+            if (l->lph >= 1.0f) {
+                if (third(s, SND_L_LFOMODE) == 0)
+                    l->lph = 0.9999f, l->lfo_done = 1;   /* (one-shot: a cycle from the note, then held) */
+                else
+                    l->lph -= 1.0f;
+            }
+        }
+        lfo = w == 0 ? (l->lph < 0.5f ? 1.0f : -1.0f) : w == 1 ? 4.0f * fabsf(l->lph - 0.5f) - 1.0f : 1.0f - 2.0f * l->lph;
+    }
+    /* the pitches (log2 Hz): the glide, the bend, the envelope and the LFO where they point */
+    l->lf += (l->lt - l->lf) * l->glide;
+    p1 = l->lf + l->bend / 12.0f;
+    if (etgt == 2)
+        p1 += ei * fabsf(ei) * 2.0f * l->eg;
+    if (ltgt == 2)
+        p1 += li * fabsf(li) * lfo;
+    {
+        const float d = bip(s, SND_L_V2PITCH);
+        p2 = p1 + (float)((s->lcc[SND_L_V2OCT] * 4) / 128 - 1) + d * d * d;   /* (16' 8' 4' 2'; ±1 octave, fine near the middle) */
+        if (etgt == 1)
+            p2 += ei * fabsf(ei) * 2.0f * l->eg;
+    }
+    dt1 = exp2f(p1) * s->inv;
+    dt2 = exp2f(p2) * s->inv;
+    if (dt1 > 0.45f)
+        dt1 = 0.45f;
+    if (dt2 > 0.45f)
+        dt2 = 0.45f;
+    sh1 = cl(s, SND_L_V1SHAPE);
+    sh2 = cl(s, SND_L_V2SHAPE);
+    if (ltgt == 1) {
+        sh1 = fminf(1.0f, fmaxf(0.0f, sh1 + 0.5f * li * lfo));
+        sh2 = fminf(1.0f, fmaxf(0.0f, sh2 + 0.5f * li * lfo));
+    }
+    l->ph1 += dt1;
+    if (l->ph1 >= 1.0f) {
+        l->ph1 -= 1.0f;
+        if (third(s, SND_L_SYNC) == 2)
+            l->ph2 = l->ph1 * dt2 / dt1;         /* (sync: VCO 2 starts again with VCO 1) */
+    }
+    l->ph2 += dt2;
+    if (l->ph2 >= 1.0f)
+        l->ph2 -= 1.0f;
+    {
+        const int w1 = third(s, SND_L_V1WAVE), w2 = third(s, SND_L_V2WAVE);   /* (VCO 1: square, tri, saw; VCO 2: noise, tri, saw) */
+        o1 = lead_osc(w1, l->ph1, dt1, sh1);
+        if (w2 == 0) {
+            l->nz += (white(s) - l->nz) * (1.0f - 0.95f * sh2);
+            o2 = l->nz;
+        } else
+            o2 = lead_osc(w2, l->ph2, dt2, sh2);
+        if (third(s, SND_L_SYNC) == 0)
+            o2 *= o1;                            /* (ring) */
+    }
+    x = 0.7f * (cl(s, SND_L_V1LEVEL) * o1 + cl(s, SND_L_V2LEVEL) * o2);
+    /* the filter: 2-pole, the cutoff with half key tracking, the envelope and the LFO */
+    {
+        float oct = 4.32193f + 10.0f * cl(s, SND_L_CUTOFF) + 0.5f * (l->lf - 8.03136f);   /* (20 Hz up; C4 the middle) */
+        if (etgt == 0)
+            oct += ei * 5.0f * l->eg;
+        if (ltgt == 0)
+            oct += li * 3.0f * lfo;
+        fc = exp2f(oct);
+    }
+    if (fc > 0.45f * (float)s->rate)
+        fc = 0.45f * (float)s->rate;
+    g = tanf(3.14159265f * fc * s->inv);
+    k = 2.0f * (1.0f - 0.97f * cl(s, SND_L_RES));
+    a1 = 1.0f / (1.0f + g * (g + k));
+    a2 = g * a1;
+    a3 = g * a2;
+    v3 = x - l->f.ic2;
+    v1 = a1 * l->f.ic1 + a2 * v3;
+    v2 = l->f.ic2 + a2 * l->f.ic1 + a3 * v3;
+    l->f.ic1 = 2.0f * v1 - l->f.ic1;
+    l->f.ic2 = 2.0f * v2 - l->f.ic2;
+    {
+        const float dr = 1.0f + 5.0f * cl(s, SND_L_DRIVE);
+        x = soft(v2 * dr) / soft(dr);
+    }
+    x = x * l->amp * l->vel * LEAD_GAIN + l->click;
+    l->click *= l->cdec;
+    l->last = x;
+    return x;
+}
+
+static int lead_sounding(const snd_t *s) { return s->lead.gate || s->lead.stage || s->lead.amp > 1e-4f; }
+
+static void lead_midi(snd_t *s, const uint8_t *m, int len)
+{
+    snd_lead_t *l = &s->lead;
+    const int k = m[0] & 0xF0;
+    if (len < 3)
+        return;
+    if (k == 0x90 && m[2])
+        lead_on(s, m[1] & 127, m[2]);
+    else if (k == 0x80 || k == 0x90)
+        lead_off(s, m[1] & 127);
+    else if (k == 0xE0)
+        l->bend = (float)((m[1] & 127) | (m[2] & 127) << 7) / 8192.0f - 1.0f, l->bend *= (float)l->brange;
+    else if (k == 0xB0) {
+        const int c = m[1] & 127;
+        if (c == 120 || c == 123) {
+            l->nheld = 0;
+            l->gate = 0;
+            l->stage = 3;
+            l->egr = fdec(s, 10.0f);
+        } else if (c == 101 || c == 100)
+            l->rpn[c == 100] = m[2] & 127;
+        else if (c == 6 && !l->rpn[0] && !l->rpn[1])   /* RPN 0: the bend range, in semitones */
+            l->brange = (uint8_t)(m[2] < 1 ? 1 : m[2] > 24 ? 24 : m[2]);
+        else if (c != 121 && c != 38)
+            s->lcc[c] = m[2] & 127;
+    }
+}
+
 /* ------------------------------------------------------------------------------------ the kick (0.11.0) --- */
 
 static float ck(const snd_t *s, int cc) { return (float)s->kcc[cc] * (1.0f / 127.0f); }
@@ -980,6 +1219,7 @@ void snd_init(snd_t *s, int rate)
     sampler_defaults(s);
     bass_defaults(s);
     kick_defaults(s);
+    lead_defaults(s);
 }
 
 void snd_set_chan(snd_t *s, int ch, int kit)
@@ -1021,6 +1261,7 @@ void snd_midi(snd_t *s, const uint8_t *m, int len)
     case SND_SAMPLER: sampler_midi(s, m, len); break;
     case SND_BASS: bass_midi(s, m, len); break;
     case SND_KICK: kick_midi(s, m, len); break;
+    case SND_LEAD: lead_midi(s, m, len); break;
     default: break;
     }
 }
@@ -1055,6 +1296,14 @@ void snd_run(snd_t *s, float *lr, int n)
         const float bv = (float)s->bcc[7] * (1.0f / 100.0f);
         for (int i = 0; i < n; i++) {
             const float x = bass_voice(s) * bv;
+            lr[2 * i] += x;
+            lr[2 * i + 1] += x;
+        }
+    }
+    if (lead_sounding(s)) {                      /* (0.12.0) the lead */
+        const float lv = (float)s->lcc[7] * (1.0f / 100.0f);
+        for (int i = 0; i < n; i++) {
+            const float x = lead_voice(s) * lv;
             lr[2 * i] += x;
             lr[2 * i + 1] += x;
         }
@@ -1124,5 +1373,5 @@ int snd_sounding(const snd_t *s)
         k += s->v[d].on;
     for (int p = 0; p < SND_NPAD; p++)
         k += s->pv[p].on;
-    return k + bass_sounding(s) + s->kick.on;
+    return k + bass_sounding(s) + s->kick.on + lead_sounding(s);
 }

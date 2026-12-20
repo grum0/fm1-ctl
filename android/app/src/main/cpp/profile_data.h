@@ -176,6 +176,30 @@ static const prof_cc_t PROF_CC[] = {
     {"Noise", "Sound", "", PK_CC, 105, 0, 127, 20},
     {"Attack", "Sound", "", PK_CC, 106, 0, 127, 64},
     {"Volume", "Sound", "", PK_CC, 117, 0, 127, 110},
+    {"VCO 1 wave", "VCO 1", "", PK_CC, 50, 0, 127, 100},
+    {"VCO 1 shape", "VCO 1", "", PK_CC, 36, 0, 127, 0},
+    {"VCO 1 level", "VCO 1", "", PK_CC, 39, 0, 127, 110},
+    {"VCO 2 wave", "VCO 2", "", PK_CC, 51, 0, 127, 100},
+    {"VCO 2 octave", "VCO 2", "", PK_CC, 49, 0, 127, 40},
+    {"VCO 2 pitch", "VCO 2", "", PK_CC, 35, 0, 127, 75},
+    {"VCO 2 shape", "VCO 2", "", PK_CC, 37, 0, 127, 0},
+    {"VCO 2 level", "VCO 2", "", PK_CC, 40, 0, 127, 70},
+    {"Sync/ring", "VCO 2", "", PK_CC, 60, 0, 127, 64},
+    {"Filter cutoff", "Filter", "", PK_CC, 43, 0, 127, 70},
+    {"Resonance", "Filter", "", PK_CC, 44, 0, 127, 40},
+    {"Envelope generator type", "Envelope generator", "", PK_CC, 61, 0, 127, 64},
+    {"Envelope attack", "Envelope generator", "", PK_CC, 16, 0, 127, 0},
+    {"Envelope decay", "Envelope generator", "", PK_CC, 17, 0, 127, 60},
+    {"Envelope intensity", "Envelope generator", "", PK_CC, 25, 0, 127, 84},
+    {"Envelope generator target", "Envelope generator", "", PK_CC, 62, 0, 127, 0},
+    {"LFO wave", "LFO", "", PK_CC, 58, 0, 127, 64},
+    {"LFO mode", "LFO", "", PK_CC, 59, 0, 127, 64},
+    {"LFO rate", "LFO", "", PK_CC, 24, 0, 127, 70},
+    {"LFO depth", "LFO", "", PK_CC, 26, 0, 127, 64},
+    {"LFO target", "LFO", "", PK_CC, 56, 0, 127, 100},
+    {"Drive", "General", "", PK_CC, 28, 0, 127, 20},
+    {"Glide", "General", "", PK_CC, 5, 0, 127, 20},
+    {"Volume", "General", "", PK_CC, 7, 0, 127, 100},
 };
 static const prof_drum_t PROF_DRUM[] = {
     {"Kick", 36},
@@ -267,8 +291,9 @@ static const prof_t PROF[] = {
     {"gen1kits", "GEN-1 kits (built in)", "own/gen1kits.csv", 11, PV_DRUM, 1, -1, 154, 2, 50, 24},
     {"gen1bass", "GEN-1 bass (built in)", "own/gen1bass.csv", 14, PV_MONO, 1, 74, 156, 8, 74, 0},
     {"gen1kick", "GEN-1 kick (built in)", "own/gen1kick.csv", 15, PV_MONO, 1, -1, 164, 8, 74, 0},
+    {"gen1lead", "GEN-1 lead (built in)", "own/gen1lead.csv", 5, PV_MONO, 1, 43, 172, 24, 74, 0},
 };
-#define PROF_N 13
+#define PROF_N 14
 
 /* The instrument list: key, name, short name (the plugin page), device, default channel, profile (-1 none),
  * output (SND_MIDI, or a built-in kit). */
@@ -287,8 +312,9 @@ static const inst_t INST_DATA[] = {
     {"gen1kits", "GEN-1 kits (built in)", "GEN-1 kits", DV_ST224, 11, 10, SND_SAMPLER},
     {"gen1bass", "GEN-1 bass (built in)", "GEN-1 bass", DV_MB33, 14, 11, SND_BASS},
     {"gen1kick", "GEN-1 kick (built in)", "GEN-1 kick", DV_MBASE, 15, 12, SND_KICK},
+    {"gen1lead", "GEN-1 lead (built in)", "GEN-1 lead", DV_MONOLOGUE, 5, 13, SND_LEAD},
 };
-#define INST_N 14
+#define INST_N 15
 /* Each part's instrument in a new setup, in the engine's part order (an index into INST_DATA). */
 static const uint8_t INST_PART_DEFAULT[] = {0, 5, 7, 2, 4, 1, 6};
 

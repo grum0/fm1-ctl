@@ -22,6 +22,11 @@
  * Kit 4, the kick (app 0.11.0): a melodic kick standing in for the Jomox MBase 11, on its controllers (Tune the
  * sweep, Pitch a fine tune, Decay, Harmonics, Pulse, Noise, Attack, Volume), each note its pitch.
  *
+ * Kit 5, the lead (app 0.12.0): a Korg monologue-style mono synth standing in for it, on its controllers (snd.h
+ * SND_L_*): two oscillators with their waves and shapes (the second's pitch, octave, ring or sync), a resonant
+ * 2-pole low-pass, the drive, one envelope (gate, A/G/D or A/D) on the cutoff or the pitch, an LFO (one-shot, slow,
+ * fast) on the cutoff, the shape or the pitch; last-note priority, a glide on legato notes, the bend range by RPN 0.
+ *
  * Portable C, float. No allocation, no locks, no I/O: snd_render and snd_run are for the audio thread. Messages
  * reach it through a queue, stamped with the time they should sound (the caller's clock, ns): snd_push from one
  * writer at a time (the caller serialises its writers, e.g. under the engine's mutex), snd_render from the audio
@@ -31,11 +36,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { SND_MIDI, SND_DRUMS, SND_SAMPLER, SND_BASS, SND_KICK, SND_NKIT };   /* an instrument's output: MIDI out, or a
+enum { SND_MIDI, SND_DRUMS, SND_SAMPLER, SND_BASS, SND_KICK, SND_LEAD, SND_NKIT };   /* an instrument's output: MIDI out, or a
                                                                           * built-in kit */
 /* the bass's controllers (0.11.0; 74 is also its filter for the core's macro) */
 enum { SND_B_ENV = 12, SND_B_ACCENT = 16, SND_B_DRIVE = 17, SND_B_WAVE = 70, SND_B_RES = 71, SND_B_CUTOFF = 74,
        SND_B_DECAY = 75 };
+/* the lead's controllers (0.12.0): the monologue's numbers, and a glide time of its own (CC 5) */
+enum { SND_L_GLIDE = 5, SND_L_ATTACK = 16, SND_L_DECAY = 17, SND_L_LFORATE = 24, SND_L_EGINT = 25, SND_L_LFOINT = 26,
+       SND_L_DRIVE = 28, SND_L_V2PITCH = 35, SND_L_V1SHAPE = 36, SND_L_V2SHAPE = 37, SND_L_V1LEVEL = 39,
+       SND_L_V2LEVEL = 40, SND_L_CUTOFF = 43, SND_L_RES = 44, SND_L_V2OCT = 49, SND_L_V1WAVE = 50, SND_L_V2WAVE = 51,
+       SND_L_LFOTGT = 56, SND_L_LFOWAVE = 58, SND_L_LFOMODE = 59, SND_L_SYNC = 60, SND_L_EGTYPE = 61, SND_L_EGTGT = 62 };
 
 /* the drums' voices, and the Tanzbär Lite's note for each (36 kick ... 47 cymbal; 42 plays nothing). 0.9.2: a
  * high tom and a high conga of the kit's own (a fourth and a fifth above the Tanzbär's one tom and one conga, on the
@@ -73,6 +83,13 @@ typedef struct {                                 /* the bass's voice (0.11.0) */
     float st[4], gain, last, click, cdec;        /* the ladder's states */
     uint8_t note, gate, acc, held[8], nheld;
 } snd_bass_t;
+typedef struct {                                 /* the lead's voice (0.12.0) */
+    float ph1, ph2, lf, lt, glide, bend;         /* phases; log2 frequency now and the target; the glide; bend (semis) */
+    float eg, egr, amp, vel, lph, lhold;         /* the envelope and its stage's rate; the amp; velocity; the LFO */
+    float nz, last, click, cdec;                 /* (VCO 2's noise, filtered) */
+    snd_svf_t f;
+    uint8_t note, gate, stage, held[8], nheld, rpn[2], brange, lfo_done;
+} snd_lead_t;
 typedef struct {                                 /* the kick's voice (0.11.0) */
     float ph, f, sweep, sdec, amp, dec, nz, ndec, pulse, pdec, drive, gain, last, click, cdec;
     snd_svf_t lp, bp;
@@ -114,6 +131,8 @@ typedef struct {
     uint8_t bcc[128], kcc[128];                  /* the bass's and the kick's controllers (0.11.0) */
     snd_bass_t bass;
     snd_kick_t kick;
+    uint8_t lcc[128];                            /* the lead's (0.12.0) */
+    snd_lead_t lead;
 } snd_t;
 
 void snd_init(snd_t *s, int rate);               /* not while the audio thread runs */

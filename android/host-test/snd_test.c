@@ -8,7 +8,9 @@
  * levels by pressure, the gate, a break's slices at the song's tempo, a sound replaced while it plays, the WAV
  * decoder on every format and on junk; the engine playing the ST-224's part with chops into it. 0.11.0, the bass
  * (in tune, the slide glides without starting the envelopes again, the accent louder, the gate, the same every
- * time) and the kick (its pitch follows the note, the fine tune, the decay); the engine playing bass styles.
+ * time) and the kick (its pitch follows the note, the fine tune, the decay); the engine playing bass styles. 0.12.0,
+ * the lead (in tune, VCO 2's octave and pitch, the glide on legato and back to a held note, the envelope types, the
+ * bend range by RPN 0, the same every time); the engine playing styles with the whole built-in band.
  *   run.sh builds it with every warning on and the sanitizers. */
 #define GEN_STANDALONE
 #include <stdio.h>
@@ -69,6 +71,7 @@ static void kit(void)
     snd_set_chan(&S, 10, SND_SAMPLER);
     snd_set_chan(&S, 13, SND_BASS);
     snd_set_chan(&S, 14, SND_KICK);
+    snd_set_chan(&S, 4, SND_LEAD);
     for (int i = 0; i < snd_kits(0); i++)
         snd_slot_set(&S, i, PCM[i] ? &SMP[i] : 0);
 }
@@ -373,12 +376,14 @@ static void play_style(int style, const char *name, const char *dir, int skit, i
     bpm = eng_style_tempo(1);
     eng_set(F_TEMPO, bpm, vnow);
     for (int p = 0; p < GEN_NPARTS; p++)          /* (band: the built-in bass and kick too, on their channels) */
-        eng_set(F_PART(p, PF_ON), p == GP_DRUMS || (band && (p == GP_BASS || p == GP_KICK)), vnow);
+        eng_set(F_PART(p, PF_ON), p == GP_DRUMS || (band && (p == GP_BASS || p == GP_KICK)) || (band > 1 && p == GP_LEAD), vnow);
     if (band) {
         eng_set(F_PART(GP_BASS, PF_CHAN), 13, vnow);
         eng_set(F_PART(GP_BASS, PF_DEV), DV_MB33, vnow);
         eng_set(F_PART(GP_KICK, PF_CHAN), 14, vnow);
         eng_set(F_PART(GP_KICK, PF_DEV), DV_MBASE, vnow);
+        eng_set(F_PART(GP_LEAD, PF_CHAN), 4, vnow);
+        eng_set(F_PART(GP_LEAD, PF_DEV), DV_MONOLOGUE, vnow);
     }
     if (skit < 0) {
         eng_set(F_PART(GP_DRUMS, PF_CHAN), 9, vnow);
@@ -710,6 +715,84 @@ static void test_kick(void)
     printf("  kick: pitch from the note, fine tune, decay\n");
 }
 
+/* ----------------------------------------------------------------------------------------------- the lead --- */
+
+static void lead_plain(void)                     /* VCO 1's saw alone, the filter open, no LFO: to count its pitch */
+{
+    kit();
+    midi3(0xB4, SND_L_V2LEVEL, 0);
+    midi3(0xB4, SND_L_CUTOFF, 127);
+    midi3(0xB4, SND_L_EGINT, 64);
+    midi3(0xB4, SND_L_RES, 0);
+    midi3(0xB4, SND_L_DRIVE, 0);
+}
+
+static void test_lead(void)
+{
+    double f;
+    lead_plain();
+    midi3(0x94, 69, 100);
+    snd_run(&S, buf, RATE / 2);
+    f = freq(buf, RATE / 10, RATE / 2);
+    CHECK(fabs(f / 440.0 - 1.0) < 0.01, "lead A4: %.2f Hz", f);
+    /* VCO 2 alone: 4' (an octave up), pitch in the middle (in tune) */
+    lead_plain();
+    midi3(0xB4, SND_L_V1LEVEL, 0);
+    midi3(0xB4, SND_L_V2LEVEL, 127);
+    midi3(0xB4, SND_L_V2OCT, 80);
+    midi3(0xB4, SND_L_V2PITCH, 64);
+    midi3(0x94, 57, 100);
+    snd_run(&S, buf, RATE / 2);
+    f = freq(buf, RATE / 10, RATE / 2);
+    CHECK(fabs(f / 440.0 - 1.0) < 0.01, "lead VCO 2 at 4': %.2f Hz, want 440", f);
+    /* the glide: a legato note glides there; let go, back to the note still held */
+    lead_plain();
+    midi3(0x94, 60, 100);
+    snd_run(&S, buf, RATE / 10);
+    midi3(0x94, 72, 100);
+    snd_run(&S, buf, RATE / 200);
+    CHECK(S.lead.lf < S.lead.lt - 0.1f && S.lead.stage == 2, "glide: under way, the envelope not started again");
+    snd_run(&S, buf, RATE / 2);
+    CHECK(fabsf(S.lead.lf - S.lead.lt) < 0.01f, "glide: there");
+    midi3(0x84, 72, 0);
+    CHECK(S.lead.note == 60 && S.lead.gate, "let go: back to the note held");
+    /* the envelope types: A/G/D holds while held, A/D falls anyway, gate holds the amp */
+    for (int t = 0; t < 3; t++) {
+        lead_plain();
+        midi3(0xB4, SND_L_EGTYPE, t * 50);
+        midi3(0xB4, SND_L_DECAY, 20);
+        midi3(0x94, 60, 100);
+        snd_run(&S, buf, RATE);
+        CHECK(t == 2 ? S.lead.amp < 0.01f : S.lead.amp > 0.9f, "envelope type %d after a held second: amp %.3f", t, S.lead.amp);
+        midi3(0x84, 60, 0);
+        snd_run(&S, buf, RATE / 2);
+        CHECK(!lead_sounding(&S), "envelope type %d: silent after the release", t);
+    }
+    /* the bend range by RPN 0: 7 semitones, bent to the top */
+    lead_plain();
+    midi3(0xB4, 101, 0);
+    midi3(0xB4, 100, 0);
+    midi3(0xB4, 6, 7);
+    midi3(0xB4, 101, 127);
+    midi3(0xB4, 100, 127);
+    midi3(0xE4, 127, 127);
+    midi3(0x94, 69, 100);
+    snd_run(&S, buf, RATE / 2);
+    f = freq(buf, RATE / 10, RATE / 2);
+    CHECK(fabs(f / (440.0 * pow(2.0, 7.0 / 12.0 * 16383.0 / 16384.0 * 8192.0 / 8192.0)) - 1.0) < 0.012, "bend 7 up: %.1f Hz", f);
+    {
+        static float x1[RATE], x2[RATE];
+        for (int k = 0; k < 2; k++) {
+            kit();
+            midi3(0xB4, SND_L_V2WAVE, 0);        /* (the noise too) */
+            midi3(0x94, 60, 127);
+            snd_run(&S, k ? x2 : x1, RATE / 2);
+        }
+        CHECK(memcmp(x1, x2, sizeof x1) == 0, "lead: two renders differ");
+    }
+    printf("  lead: in tune, VCO 2 octave, glide, last note, envelope types, bend range, the same every time\n");
+}
+
 int main(int argc, char **argv)
 {
     const char *dir = argc > 2 && !strcmp(argv[1], "wav") ? argv[2] : 0;
@@ -730,6 +813,8 @@ int main(int argc, char **argv)
     printf("snd: the bass and the kick\n");
     test_bass();
     test_kick();
+    printf("snd: the lead\n");
+    test_lead();
     printf("snd: the engine into the kit\n");
     play_style(GS_808, "808", dir, -1, -1, 0);
     play_style(GS_BOOMBAP, "boombap", dir, -1, -1, 0);
@@ -742,8 +827,9 @@ int main(int argc, char **argv)
     printf("snd: the engine into the drums, bass and kick\n");
     play_style(GS_ACIDTECH, "acid", dir, -1, -1, 1);
     play_style(GS_ELECTRO, "electro-band", dir, -1, -1, 1);
-    play_style(GS_GFUNK, "gfunk-band", dir, -1, -1, 1);
-    play_style(GS_NEP_SYNTH, "synthfunk-band", dir, -1, -1, 1);
+    play_style(GS_GFUNK, "gfunk-band", dir, -1, -1, 2);
+    play_style(GS_NEP_SYNTH, "synthfunk-band", dir, -1, -1, 2);
+    play_style(GS_MPLS, "mpls-band", dir, -1, -1, 2);
     printf("snd: the engine into the sampler (the ST-224's part, chops)\n");
     play_style(GS_BOOMBAP, "boombap-dusty", dir, 0, 3, 0);     /* (Dusty, SOUL POCKET) */
     play_style(GS_DILLA, "dilla-vintage", dir, 2, 0, 0);       /* (Vintage, DOJO DUST) */

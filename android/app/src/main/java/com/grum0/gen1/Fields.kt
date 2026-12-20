@@ -146,6 +146,7 @@ object F {
     const val SND_SAMPLER = 2
     const val SND_BASS = 3
     const val SND_KICK = 4
+    const val SND_LEAD = 5
     const val SND_USER0 = 96
     const val SND_CC_KIT = 20
     const val SND_CC_BREAK = 21

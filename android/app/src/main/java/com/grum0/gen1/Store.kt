@@ -179,6 +179,7 @@ class Store(ctx: Context) {
         } else if (id == F.STYLE || id == F.ROOT || id == F.MINOR || id == F.LOCKS || id == F.part(F.GP_DRUMS, F.PF_ON) || id == F.COWB_CHAN) applyTanzSound()   // (locks off: the style's sound back)
         if (id == F.TEMPO || id == F.STYLE) sendTempoAll()   // (0.5.7: a unit whose tempo follows the app's)
         if (id == F.CHOPS) applyRig()                       // (0.10.0: the chop part may open the built-in kits)
+        if (id == F.BEND) INSTRUMENTS.indices.filter { INSTRUMENTS[it].out == F.SND_LEAD }.forEach { sendBendRange(it) }
     }
 
     // ------------------------------------------------------------------ the Tanzbär's sound per style and key --
@@ -599,7 +600,19 @@ class Store(ctx: Context) {
             ccVals["${pre}pc"]?.let { Native.nSend(0xC0 or (chan[i] - 1), it.coerceIn(0, 127), 0) }
             ccVals.filterKeys { it.startsWith(pre) }.forEach { (k, v) -> k.removePrefix(pre).toIntOrNull()?.let { sendCc(i, it, v) } }
             if (tempoFollows(i)) sendTempo(i)
+            if (ins.out == F.SND_LEAD) sendBendRange(i)
         }
+    }
+
+    /** 0.12.0: the built-in lead's bend range, the app's lead bend range (RPN 0), so its bends land where the core
+     *  meant them (a monologue's is set on the unit). */
+    private fun sendBendRange(inst: Int) {
+        sendCc(inst, 101, 0)
+        sendCc(inst, 100, 0)
+        sendCc(inst, 6, vals[F.BEND])
+        sendCc(inst, 38, 0)
+        sendCc(inst, 101, 127)
+        sendCc(inst, 100, 127)
     }
 
     fun setCc(inst: Int, cc: Int, v: Int) {

@@ -383,11 +383,12 @@ int main(void)
                     /* (0.7.7: the app's built-in drums at the end; here, for now, the Tanzbaer's MIDI on channel 10) */
                     static const char *shortn[] = { "Tanzbaer", "MBase 11", "MB-33", "Hades", "Monologue", "JV-1010",
                                                     "JV-1010 pt 2", "Volca FM", "Other", "ST-224", "GEN-1 drums", "GEN-1 kits",
-                                                    "GEN-1 bass", "GEN-1 kick" };
-                    static const int chans[] = { 4, 8, 12, 9, 3, 13, 7, 2, 16, 1, 10, 11, 14, 15 }, defs[GEN_NPARTS] = { 0, 5, 7, 2, 4, 1, 6 };
-                    int same = NINST == 14 && INST[10].dev == DV_TANZBAR && INST[11].dev == DV_ST224 &&   /* (0.7.8: the kits; */
-                               INST[12].dev == DV_MB33 && INST[13].dev == DV_MBASE;                     /*  0.7.9 bass, kick) */
-                    for (int i = 0; i < NINST && i < 14; i++) {
+                                                    "GEN-1 bass", "GEN-1 kick", "GEN-1 lead" };
+                    static const int chans[] = { 4, 8, 12, 9, 3, 13, 7, 2, 16, 1, 10, 11, 14, 15, 5 }, defs[GEN_NPARTS] = { 0, 5, 7, 2, 4, 1, 6 };
+                    int same = NINST == 15 && INST[10].dev == DV_TANZBAR && INST[11].dev == DV_ST224 &&   /* (0.7.8: the kits; */
+                               INST[12].dev == DV_MB33 && INST[13].dev == DV_MBASE &&                   /*  0.7.9 bass, kick; */
+                               INST[14].dev == DV_MONOLOGUE;                                            /*  0.7.10 lead) */
+                    for (int i = 0; i < NINST && i < 15; i++) {
                         e->setParameter(e, P_SND_INST, (float)i / (float)(NINST - 1));
                         e->dispatcher(e, effGetParamDisplay, P_SND_INST, 0, buf, 0.0f);
                         same &= !strcmp(buf, shortn[i]) && INST[i].chan == chans[i];

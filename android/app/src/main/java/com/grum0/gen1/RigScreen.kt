@@ -87,7 +87,8 @@ fun RigScreen(s: Store) {
                     "ST-224's layout, six kits and twelve breaks of Cut-A-Dor's library (CC0), and your own breaks " +
                     "for the chop part. GEN-1 bass: a 303-style bass in the MB-33's place (accents and slides as the " +
                     "core sends them; its knobs on the Control page). GEN-1 kick: a melodic kick in the MBase's place, " +
-                    "on its controllers. Choose them on Parts (the kits also under Drums → Chops).",
+                    "on its controllers. GEN-1 lead: a monologue-style lead on the monologue's controllers, bending as far " +
+                    "as the lead pitch bend range here. Choose them on Parts (the kits also under Drums → Chops).",
                 style = MaterialTheme.typography.bodySmall,
             )
             val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { u ->

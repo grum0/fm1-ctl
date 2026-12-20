@@ -7,7 +7,8 @@ Lite controllers and a touch keyboard.
 
 What differs from the firmware: a touch screen instead of four knobs; **a MIDI channel for each instrument**
 (Rig page) instead of one per part; no Bluetooth MIDI; no MIDI thru. From 0.9.0 it has built-in sounds too (the
-drums first, then the kits and breaks, the bass and the kick), so it can play on its own, with no MIDI gear.
+drums first, then the kits and breaks, the bass, the kick and the lead), so it can play on its own, with no MIDI
+gear.
 
 **On this branch `app/gen.c` is ahead of the firmware's** (branch `gen-1`, which is untouched until the FM-1 has
 been tried). Version 0.2.0 adds:
@@ -296,6 +297,18 @@ each part's instrument in a new setup now come from `tools/profiles/instruments.
 the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing the list in `Store.kt`) and the C
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
+
+**0.12.0** (2026-12-20, standalone round 4, a scheduled run; with MPC plugin 0.7.10): **a built-in lead**, *GEN-1
+lead (built in)*, channel 5, in the Korg monologue's place (`DV_MONOLOGUE`: notes 24-96, accent at velocity 122,
+glide on legato, the core's filter moves on CC 43). On the monologue's own controllers (`own/gen1lead.csv`): VCO 1
+square / triangle / saw with its shape (pulse width, fold, a second saw), VCO 2 noise / triangle / saw with its
+octave (16' to 2'), pitch (±1 octave, fine near the middle), shape and level, ring / off / sync; a resonant 2-pole
+low-pass with half key tracking; drive; one envelope (gate, A/G/D or A/D) on the cutoff, VCO 2's pitch or both;
+an LFO (one-shot, slow, fast; square / triangle / saw) on the cutoff, the shape or the pitch; a glide time of its
+own on CC 5; volume CC 7. Last-note priority (let go, back to the note still held, gliding). Its bend range is the
+app's lead pitch bend range, sent to it as RPN 0 when the audio opens and when the setting changes. `snd_test`: in
+tune, VCO 2's octave, the glide and last note, the three envelope types, the bend range, the same every time; the
+engine playing electro, G-funk, synth-funk and Minneapolis with the whole built-in band.
 
 **0.11.0** (2026-12-20, standalone round 3, a scheduled run while Grumo slept; with MPC plugin 0.7.9): **a built-in
 bass and kick**. Two new instruments at the end of the list:
