@@ -102,6 +102,7 @@ typedef struct {
     const snd_sample_t *smp;                     /* what it plays (checked against its slot every block) */
     uint32_t ip, end, fade;                      /* frame, the end (a slice's), frames of fade before it */
     float fp, step, env, att, rdec, gain, pl, pr, last, click, cdec;
+    float lpa, lpz, tdec, tenv;                  /* (0.15.1) its tone (a one-pole low-pass) and tail, by level */
     uint8_t slot, on, rel;
 } snd_pv_t;
 
@@ -200,6 +201,7 @@ typedef struct {
     uint8_t cc[128];                             /* the drums' controllers */
     snd_voice_t v[SND_NDRUM];
     uint32_t noise;
+    uint32_t vary;                               /* (0.15.1) the kit pads' hit-to-hit variation, its own sequence */
     const snd_sample_t *slot[SND_NSLOT];         /* the sampler's sounds (atomic: set by the caller's loader) */
     uint8_t scc[128];                            /* its controllers */
     uint8_t lvl[16];                             /* each kit pad's level, 1..99 (poly pressure on note 60 + pad) */

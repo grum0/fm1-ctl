@@ -298,6 +298,15 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.15.1** (2026-12-20, from Grumo's listening: the Break Pit's hats "rigid in velocity, very mechanical", Dusty
+Room's much better): the built-in kits' pads vary with their level and from hit to hit. A recorded hit played at
+every level only got louder or quieter; now a softer hit is also darker (a one-pole low-pass from about 1.5 kHz at
+the softest, open at the loudest), the metal (closed and open hat, crash / ride, shaker) is also shorter when soft
+and follows its level more steeply (level squared), and every hit is a few cents (22 on the metal, 8 elsewhere) and
+up to half a dB off the last, from a sequence of its own (renders stay the same every time). Dusty Room's closed
+hat is a soft, short recording (Gogodze's second velocity layer), the other kits' are harder ones: this brings them
+closer to it. `snd_test`: a soft closed hat darker and shorter than a loud one, two hits at one level not the same.
+
 **0.15.0** (2026-12-20, standalone round 7, a scheduled run; with MPC plugin 0.7.13): **a built-in Hades**, *GEN-1
 Hades (built in)*, channel 9 (the Hades' own: none spare), in the Dreadbox Hades' place (`DV_HADES`: notes 24-84, no
 velocity, glide on legato, a 3-semitone bend, the core's moves and accents on the mod wheel). A dark mono bass: a

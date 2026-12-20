@@ -561,7 +561,36 @@ static void test_sampler(void)
         midi3(0x9A, 52, 100);
         CHECK(!S.pv[16].on, "an empty slot plays nothing");
     }
-    printf("  sampler: %d kits, %d breaks, levels, gate, slices at the tempo, replacing ok\n", snd_kits(1), snd_kits(2));
+    /* 0.15.1: a soft closed hat darker and shorter than a loud one; two hits at one level not the same */
+    {
+        double e[2] = {0, 0}, d[2] = {0, 0};
+        int len[2] = {0, 0};
+        static float a1[RATE / 2], a2[RATE / 2];
+        for (int k = 0; k < 2; k++) {
+            kit();
+            midi3(0xBA, SND_CC_KIT, 0);
+            midi3(0xAA, 64, k ? 99 : 30);
+            midi3(0x9A, 40, 100);
+            snd_run(&S, buf, RATE / 2);
+            for (int i = 1; i < RATE / 2; i++) {
+                e[k] += fabs(buf[2 * i]), d[k] += fabs(buf[2 * i] - buf[2 * i - 2]);
+                if (fabsf(buf[2 * i]) > 1e-3f)
+                    len[k] = i;
+            }
+        }
+        CHECK(d[0] / e[0] < 0.8 * d[1] / e[1] && len[0] < len[1], "the soft hat: brightness %.3f vs %.3f, %d vs %d frames",
+              d[0] / e[0], d[1] / e[1], len[0], len[1]);
+        kit();
+        midi3(0xBA, SND_CC_KIT, 0);
+        midi3(0xAA, 64, 80);
+        midi3(0x9A, 40, 100);
+        snd_run(&S, a1, RATE / 4);
+        midi3(0x9A, 40, 100);
+        snd_run(&S, a2, RATE / 4);
+        CHECK(memcmp(a1 + RATE / 100, a2 + RATE / 100, sizeof(float) * RATE / 10) != 0, "two hits at one level the same");
+    }
+    printf("  sampler: %d kits, %d breaks, levels, gate, slices at the tempo, replacing, softer hits darker, no two the same\n",
+           snd_kits(1), snd_kits(2));
 }
 
 /* a WAV in memory: channels, bits, format (1 PCM, 3 float), frames of a ramp (right channel inverted and halved) */

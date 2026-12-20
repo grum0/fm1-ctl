@@ -479,6 +479,12 @@ static void drums_midi(snd_t *s, const uint8_t *m, int len)
 static const float PAD_PLACE[16] = {0.50f, 0.50f, 0.52f, 0.45f, 0.58f, 0.58f, 0.62f, 0.50f, 0.40f, 0.60f, 0.42f, 0.58f,
                                     0.40f, 0.62f, 0.60f, 0.50f};
 #define SAMPLER_GAIN 0.7f
+/* 0.15.1 (Grumo: the Break Pit's hats "rigid in velocity, very mechanical"): a recorded hit played at every level
+ * sounds the same but louder or quieter. So a softer hit is darker (a low-pass from about 1.5 kHz at the softest
+ * to open at the loudest), the metal (hats, crash / ride, shaker) is also shorter and follows its level more steeply,
+ * and every hit is a few cents and a fraction of a dB off the one before, as a player's are. These are the metal
+ * pads' tails at the loudest (ms to -40 dB; 0 none) */
+static const uint16_t PAD_TAIL[16] = {0, 0, 0, 0, 400, 1200, 2500, 0, 0, 0, 0, 0, 0, 0, 400, 0};
 
 int snd_kits(int what) { return what == 0 ? SNDK_NSAMPLES : what == 1 ? SNDK_NKITS : what == 2 ? SNDK_NBREAKS : 0; }
 
@@ -685,9 +691,21 @@ static void pad_hit(snd_t *s, int pad, int vel)
     v->att = 1.0f / (0.001f * (float)s->rate);   /* (1 ms up: a slice starts mid-sound) */
     v->rel = 0;
     v->rdec = fdec(s, 12.0f);
+    v->lpa = v->tdec = v->tenv = 1.0f;
+    v->lpz = 0.0f;
     if (pad < 16) {
-        const float l = (float)s->lvl[pad] / 99.0f;
-        v->gain = SAMPLER_GAIN * l * sqrtf(l);
+        const float l = (float)s->lvl[pad] / 99.0f, fc = 1500.0f * exp2f(3.7f * l);
+        float r1, r2;
+        s->vary = s->vary * 1664525u + 1013904223u;
+        r1 = (float)(int32_t)s->vary * (1.0f / 2147483648.0f);
+        s->vary = s->vary * 1664525u + 1013904223u;
+        r2 = (float)(int32_t)s->vary * (1.0f / 2147483648.0f);
+        v->gain = SAMPLER_GAIN * (PAD_TAIL[pad] ? l * l : l * sqrtf(l)) * (1.0f + 0.06f * r2);
+        v->step *= exp2f((PAD_TAIL[pad] ? 22.0f : 8.0f) * r1 * (1.0f / 1200.0f));
+        if (fc < 0.4f * (float)s->rate)
+            v->lpa = 1.0f - expf(-6.2831853f * fc * s->inv);
+        if (PAD_TAIL[pad])
+            v->tdec = fdec(s, (float)PAD_TAIL[pad] * (0.15f + 0.85f * l * l));
         v->pl = 1.41421356f * cosf(PAD_PLACE[pad] * 1.57079633f);
         v->pr = 1.41421356f * sinf(PAD_PLACE[pad] * 1.57079633f);
     } else {
@@ -710,6 +728,14 @@ static float pad_voice(snd_pv_t *v)              /* one frame of a sounding pad,
     if (v->rel) {
         v->env *= v->rdec;
         if (v->env < 1e-4f)
+            v->on = 0;
+    }
+    if (v->lpa < 1.0f)                           /* (0.15.1) its tone and tail by level */
+        x = v->lpz += v->lpa * (x - v->lpz);
+    if (v->tdec < 1.0f) {
+        x *= v->tenv;
+        v->tenv *= v->tdec;
+        if (v->tenv < 1e-4f)
             v->on = 0;
     }
     x = x * v->gain * v->env + v->click;
@@ -2251,6 +2277,7 @@ void snd_init(snd_t *s, int rate)
     memset(s, 0, sizeof *s);
     snd_set_rate(s, rate);
     s->noise = 0x12345678u;
+    s->vary = 0x2468ACE1u;
     drums_defaults(s);
     s->scc[7] = 100;                             /* the sampler's volume */
     sampler_defaults(s);
