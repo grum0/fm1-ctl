@@ -1227,6 +1227,10 @@ int main(int argc, char **argv)
 {
     const char *dir = argc > 2 && !strcmp(argv[1], "wav") ? argv[2] : 0;
     load_assets();
+    if (fails) {                                 /* (no demos without the kits' sounds: they would come out silent) */
+        printf("snd_test: the app's sound files were not found: run it from android/host-test\n");
+        return 1;
+    }
     if (dir)
         voices_wav(dir), fm_programs_wav(dir), jv_programs_wav(dir);
     printf("snd: the drum voices\n");
