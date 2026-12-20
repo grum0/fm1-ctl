@@ -62,6 +62,15 @@ object Native {
 
     // 0.9.2: a drum lane's note in a new setup for the instrument playing the drums (the built-in drums' own toms)
     external fun nInstLane(inst: Int, lane: Int): Int
+
+    // 0.10.0: the built-in sampler's sounds (from a loader thread): a WAV file's bytes into a slot (its tempo x 10,
+    // 0 for a hit, or -1), a slot cleared, a slot's [frames, rate, tempo x 10], the built-in table's sizes and names
+    // (what: 0 sounds (their files in assets/kits), 1 kits, 2 breaks)
+    external fun nSndLoad(slot: Int, data: ByteArray, name: String?): Int
+    external fun nSndClear(slot: Int)
+    external fun nSndInfo(slot: Int, out: IntArray)
+    external fun nSndKits(what: Int): Int
+    external fun nSndKitsName(what: Int, i: Int): String
     external fun nAudio(on: Boolean): Int
     external fun nAudioInfo(out: IntArray)
 }

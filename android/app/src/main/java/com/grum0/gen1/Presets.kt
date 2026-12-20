@@ -59,6 +59,7 @@ class Presets(private val s: Store, dir: File) {
             o.put("chan", JSONObject().apply { INSTRUMENTS.forEachIndexed { i, ins -> put(ins.key, s.chan[i]) } })
             o.put("target", JSONObject().apply { for (p in 0 until F.NPARTS) put("$p", INSTRUMENTS[s.target[p]].key) })
             o.put("keys", INSTRUMENTS[s.keysTarget].key).put("seq", INSTRUMENTS[s.seqTarget].key)
+                .put("chop", INSTRUMENTS[s.chopTarget].key)
         }
         return runCatching { file(name).writeText(o.toString(2)); "Saved \"${name.trim()}\"." }.getOrElse { "Couldn't save: ${it.message}" }
     }
@@ -76,6 +77,7 @@ class Presets(private val s: Store, dir: File) {
             }
             INSTRUMENTS.indexOfFirst { it.key == o.optString("keys") }.takeIf { it >= 0 }?.let { s.keysTarget = it }
             INSTRUMENTS.indexOfFirst { it.key == o.optString("seq") }.takeIf { it >= 0 }?.let { s.seqTarget = it }
+            INSTRUMENTS.indexOfFirst { it.key == o.optString("chop") && it.dev == F.DV_ST224 }.takeIf { it >= 0 }?.let { s.chopTarget = it }
             s.applyRig()
         }
         val routed = (0 until F.NPARTS).flatMap { listOf(F.part(it, F.PF_CHAN), F.part(it, F.PF_DEV)) }.toSet()

@@ -99,8 +99,16 @@ fun DrumsScreen(s: Store) {
             }
         }
 
-        if (s.drumsOnSt224()) Section("ST-224 (the drums' instrument)") {
-            Text(
+        val kitsOnDrums = s.drumsOnSt224() && INSTRUMENTS[s.target[F.GP_DRUMS]].out == F.SND_SAMPLER
+        if (s.drumsOnSt224()) Section(if (kitsOnDrums) "GEN-1 kits (the drums' instrument)" else "ST-224 (the drums' instrument)") {
+            if (kitsOnDrums) {                                  // 0.10.0: the built-in sampler, in the ST-224's layout
+                Text(
+                    "The built-in sampler, laid out as the ST-224: pads 36–43 the kit, 44–51 percussion, each held as " +
+                        "the unit's would be, at the level the poly pressure sets. Its sounds are Cut-A-Dor's library (CC0).",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Pick("Kit", s.kitNames.getOrElse(s.kitChoice()) { "?" }, s.kitNames) { s.setKit(it) }
+            } else Text(
                 "Pads: bank 1 the kit (36–43), bank 2 percussion (44–51). Each hit is held until the pad's next hit, " +
                     "at most the pad's own length; the open hat stops at the closed hat. Velocity doesn't reach the " +
                     "ST-224, so a hit's level goes out as poly pressure just before it (this sets the pad's LEVEL on the unit).",
@@ -111,13 +119,31 @@ fun DrumsScreen(s: Store) {
         }
 
         Section("Chops (ST-224 bank 3)") {
+            val chopKits = INSTRUMENTS[s.chopTarget].out == F.SND_SAMPLER
             Text(
-                "Bank 3's eight pads (52–59) are slices of one break, played on the ST-224's channel (${s.st224Chan()}) " +
-                    "with the drums. In order, the break plays straight; Rearrange swaps slices, stutters and leaves gaps. " +
-                    "Each slice is held one chop length, with no tempo following (resample on the unit for big tempo changes).",
+                "Bank 3's eight pads (52–59) are slices of one break, played on ${INSTRUMENTS[s.chopTarget].name}'s channel " +
+                    "(${s.chan[s.chopTarget]}) with the drums. In order, the break plays straight; Rearrange swaps slices, " +
+                    "stutters and leaves gaps. Each slice is held one chop length" +
+                    if (chopKits) "; the built-in kits play the break at the song's tempo (its pitch moves with it)."
+                    else ", with no tempo following (resample on the unit for big tempo changes).",
                 style = MaterialTheme.typography.bodySmall,
             )
+            val st = INSTRUMENTS.indices.filter { INSTRUMENTS[it].dev == F.DV_ST224 }
+            if (st.size > 1)                                    // 0.10.0: the unit, or the built-in kits
+                Pick("Chops play on", INSTRUMENTS[s.chopTarget].name, st.map { INSTRUMENTS[it].name }) { s.chooseChopTarget(st[it]) }
             SwitchRow("Chops", s.vals[F.CHOPS] == 1) { s.set(F.CHOPS, if (it) 1 else 0) }
+            if (chopKits) {
+                val names = s.breakNames()
+                Pick("Break", names.getOrElse(s.breakChoice()) { "?" }, names) { s.setBreak(it) }
+                val bars = s.breakBars()
+                val fits = when (bars) { 2 -> 2; 4 -> 3; 8 -> 4; else -> -1 }   // (the chop length that plays it straight)
+                if (bars > 1) Text(
+                    if (fits >= 0) "This break is $bars bars: for it straight, Chop length ${CHOP_LEN[fits]}."
+                    else "This break is $bars bars: each slice is $bars/8 of a bar.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = valueColor(),
+                )
+            }
             if (s.vals[F.CHOPS] == 1) {
                 Text("Chop length", style = MaterialTheme.typography.bodyMedium)
                 ChipGrid(CHOP_LEN, { it == s.vals[F.CHOP_LEN] }, 5) { s.set(F.CHOP_LEN, it) }

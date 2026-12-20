@@ -840,3 +840,51 @@ JNIEXPORT void JNICALL J(nAudioInfo)(JNIEnv *env, jobject self, jintArray out)
     gen1_audio_info(a);
     (*env)->SetIntArrayRegion(env, out, 0, 8, (const jint *)a);
 }
+
+/* 0.10.0: the sampler's sounds, from a loader thread: a WAV file's bytes into a slot (its tempo x 10, 0 for a hit,
+ * or -1), a slot cleared, a slot's frames / rate / tempo, and the built-in sounds' table (snd_kits). */
+JNIEXPORT jint JNICALL J(nSndLoad)(JNIEnv *env, jobject self, jint slot, jbyteArray data, jstring name)
+{
+    const jsize n = data ? (*env)->GetArrayLength(env, data) : 0;
+    jbyte *b;
+    const char *nm;
+    int r;
+    (void)self;
+    if (n <= 0)
+        return -1;
+    b = (*env)->GetByteArrayElements(env, data, 0);
+    if (!b)
+        return -1;
+    nm = name ? (*env)->GetStringUTFChars(env, name, 0) : 0;
+    r = gen1_snd_load(slot, (const uint8_t *)b, (size_t)n, nm);
+    if (nm)
+        (*env)->ReleaseStringUTFChars(env, name, nm);
+    (*env)->ReleaseByteArrayElements(env, data, b, JNI_ABORT);
+    return r;
+}
+
+JNIEXPORT void JNICALL J(nSndClear)(JNIEnv *env, jobject self, jint slot)
+{
+    (void)env, (void)self;
+    gen1_snd_clear(slot);
+}
+
+JNIEXPORT void JNICALL J(nSndInfo)(JNIEnv *env, jobject self, jint slot, jintArray out)
+{
+    int32_t a[3];
+    (void)self;
+    gen1_snd_info(slot, a);
+    (*env)->SetIntArrayRegion(env, out, 0, 3, (const jint *)a);
+}
+
+JNIEXPORT jint JNICALL J(nSndKits)(JNIEnv *env, jobject self, jint what)
+{
+    (void)env, (void)self;
+    return snd_kits(what);
+}
+
+JNIEXPORT jstring JNICALL J(nSndKitsName)(JNIEnv *env, jobject self, jint what, jint i)
+{
+    (void)self;
+    return (*env)->NewStringUTF(env, snd_kits_name(what, i));
+}

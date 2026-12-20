@@ -1,0 +1,3 @@
+manufacturer,device,section,parameter_name,parameter_description,cc_msb,cc_lsb,cc_min_value,cc_max_value,cc_default_value,nrpn_msb,nrpn_lsb,nrpn_min_value,nrpn_max_value,nrpn_default_value,orientation,notes,usage,kind,options
+GEN-1,GEN-1 kits (built in),Mix,Volume,The built-in sampler's level,7,,0,127,100,,,,,,0-based,app 0.10.0 (app/snd.c),,cc,
+GEN-1,GEN-1 kits (built in),Breaks,Breaks follow the tempo,CC 14 = BPM 40-167 (value BPM-40); CC 15 = BPM 168-250 (value BPM-168),14,,0,1,1,,,,,,0-based,The slices play at the song's tempo,,tempo,

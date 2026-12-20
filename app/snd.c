@@ -2,6 +2,7 @@
 /* SND: GEN-1's built-in sounds. See snd.h. */
 #include "snd.h"
 #include "snd_tanz.h"
+#include "snd_kits.h"
 #include <math.h>
 #include <string.h>
 
@@ -470,6 +471,288 @@ static void drums_midi(snd_t *s, const uint8_t *m, int len)
     }
 }
 
+/* ------------------------------------------------------------------------------------------- the sampler --- */
+
+/* the kit pads' places (the ST-224's order: kick, snare, clap, rim, hats, crash, ghost, toms, congas, cowbell, clave,
+ * shaker, second kick); the slices in the middle */
+static const float PAD_PLACE[16] = {0.50f, 0.50f, 0.52f, 0.45f, 0.58f, 0.58f, 0.62f, 0.50f, 0.40f, 0.60f, 0.42f, 0.58f,
+                                    0.40f, 0.62f, 0.60f, 0.50f};
+#define SAMPLER_GAIN 0.7f
+
+int snd_kits(int what) { return what == 0 ? SNDK_NSAMPLES : what == 1 ? SNDK_NKITS : what == 2 ? SNDK_NBREAKS : 0; }
+
+const char *snd_kits_name(int what, int i)
+{
+    if (what == 0 && i >= 0 && i < SNDK_NSAMPLES)
+        return SNDK_SAMPLE[i].file;
+    if (what == 1 && i >= 0 && i < SNDK_NKITS)
+        return SNDK_KIT_NAME[i];
+    if (what == 2 && i >= 0 && i < SNDK_NBREAKS)
+        return SNDK_SAMPLE[SNDK_BREAK[i]].name;
+    return "";
+}
+
+int snd_kits_bpm(int slot) { return slot >= 0 && slot < SNDK_NSAMPLES ? SNDK_SAMPLE[slot].bpm : 0; }
+
+int snd_break_slot(int b)
+{
+    if (b < 0)
+        return -1;
+    if (b < SNDK_NBREAKS)
+        return SNDK_BREAK[b];
+    return SND_USER0 + (b - SNDK_NBREAKS) < SND_NSLOT ? SND_USER0 + (b - SNDK_NBREAKS) : -1;
+}
+
+void snd_slot_set(snd_t *s, int slot, const snd_sample_t *d)
+{
+    if (slot >= 0 && slot < SND_NSLOT)
+        __atomic_store_n(&s->slot[slot], d, __ATOMIC_RELEASE);
+}
+
+const snd_sample_t *snd_slot_get(const snd_t *s, int slot)
+{
+    return slot >= 0 && slot < SND_NSLOT ? __atomic_load_n(&s->slot[slot], __ATOMIC_ACQUIRE) : 0;
+}
+
+uint32_t snd_epoch(const snd_t *s) { return __atomic_load_n(&s->epoch, __ATOMIC_ACQUIRE); }
+
+/* WAV files: RIFF / WAVE with a "fmt " and a "data" chunk; PCM (1) or float (3), or WAVE_FORMAT_EXTENSIBLE naming one */
+typedef struct { uint32_t ch, rate, bits, fmt, data, size; } wav_t;
+static uint32_t rd16(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
+static uint32_t rd32(const uint8_t *p) { return rd16(p) | rd16(p + 2) << 16; }
+
+static int wav_parse(const uint8_t *w, size_t n, wav_t *f)
+{
+    size_t at = 12;
+    int got_fmt = 0;
+    memset(f, 0, sizeof *f);
+    if (!w || n < 12 || memcmp(w, "RIFF", 4) || memcmp(w + 8, "WAVE", 4))
+        return -1;
+    while (at + 8 <= n) {
+        const uint32_t sz = rd32(w + at + 4);
+        const size_t body = at + 8;
+        if (!memcmp(w + at, "fmt ", 4) && sz >= 16 && body + 16 <= n) {
+            f->fmt = rd16(w + body);
+            f->ch = rd16(w + body + 2);
+            f->rate = rd32(w + body + 4);
+            f->bits = rd16(w + body + 14);
+            if (f->fmt == 0xFFFEu && sz >= 26 && body + 26 <= n)
+                f->fmt = rd16(w + body + 24);            /* (the subformat's first two bytes) */
+            got_fmt = 1;
+        } else if (!memcmp(w + at, "data", 4)) {
+            f->data = (uint32_t)body;
+            f->size = (uint32_t)(sz <= n - body ? sz : n - body);
+            break;
+        }
+        if (sz > n - body)
+            break;
+        at = body + sz + (sz & 1u);
+    }
+    if (!got_fmt || !f->data || f->ch < 1 || f->ch > 8 || f->rate < 4000 || f->rate > 192000)
+        return -1;
+    if (!((f->fmt == 1 && (f->bits == 8 || f->bits == 16 || f->bits == 24 || f->bits == 32)) ||
+          (f->fmt == 3 && (f->bits == 32 || f->bits == 64))))
+        return -1;
+    return 0;
+}
+
+int snd_wav_info(const uint8_t *wav, size_t len, uint32_t *frames, uint32_t *rate)
+{
+    wav_t f;
+    if (wav_parse(wav, len, &f))
+        return -1;
+    *frames = f.size / (f.ch * (f.bits / 8u));
+    *rate = f.rate;
+    return 0;
+}
+
+static float wav_sample(const uint8_t *p, const wav_t *f)   /* one sample, -1..1 */
+{
+    switch (f->fmt == 3 ? f->bits + 100 : f->bits) {
+    case 8: return ((float)p[0] - 128.0f) * (1.0f / 128.0f);
+    case 16: return (float)(int16_t)rd16(p) * (1.0f / 32768.0f);
+    case 24: return (float)((int32_t)(rd16(p) << 8 | (uint32_t)p[2] << 24) >> 8) * (1.0f / 8388608.0f);
+    case 32: return (float)(int32_t)rd32(p) * (1.0f / 2147483648.0f);
+    case 132: {
+        float v;
+        uint32_t u = rd32(p);
+        memcpy(&v, &u, 4);
+        return isfinite(v) ? v : 0.0f;
+    }
+    case 164: {
+        double v;
+        uint64_t u = (uint64_t)rd32(p) | (uint64_t)rd32(p + 4) << 32;
+        memcpy(&v, &u, 8);
+        return isfinite(v) ? (float)v : 0.0f;
+    }
+    default: return 0.0f;
+    }
+}
+
+int snd_wav_decode(const uint8_t *wav, size_t len, int16_t *pcm, uint32_t frames)
+{
+    wav_t f;
+    uint32_t n, bpf;
+    if (wav_parse(wav, len, &f))
+        return -1;
+    bpf = f.ch * (f.bits / 8u);
+    n = f.size / bpf;
+    if (n > frames)
+        n = frames;
+    for (uint32_t i = 0; i < n; i++) {
+        const uint8_t *p = wav + f.data + (size_t)i * bpf;
+        float x = 0.0f;
+        for (uint32_t c = 0; c < f.ch; c++)
+            x += wav_sample(p + c * (f.bits / 8u), &f);
+        x = x / (float)f.ch * 32767.0f;
+        pcm[i] = (int16_t)(x > 32767.0f ? 32767 : x < -32768.0f ? -32768 : (int)lrintf(x));
+    }
+    return (int)n;
+}
+
+int snd_name_bpm10(const char *name)
+{
+    int best = 0;
+    for (const char *p = name; p && *p; p++) {
+        if (*p < '0' || *p > '9' || (p > name && p[-1] >= '0' && p[-1] <= '9'))
+            continue;
+        {
+            int v = 0, d = 0, frac = 0;
+            const char *q = p;
+            while (*q >= '0' && *q <= '9' && v < 10000)
+                v = v * 10 + (*q++ - '0');
+            if (*q == '.' && q[1] >= '0' && q[1] <= '9')
+                frac = q[1] - '0', d = 1;
+            if (v >= 60 && v <= 200)
+                best = v * 10 + (d ? frac : 0);
+        }
+    }
+    return best;
+}
+
+int snd_guess_bpm10(uint32_t frames, uint32_t rate)
+{
+    const double secs = rate ? (double)frames / rate : 0.0;
+    int best = 0;
+    double off = 1e9;
+    for (int bars = 1; bars <= 8 && secs > 0.1; bars *= 2) {
+        const double bpm = bars * 240.0 / secs, o = bpm < 80.0 ? 80.0 - bpm : bpm > 160.0 ? bpm - 160.0 : 0.0;
+        if (o < off)
+            off = o, best = (int)lround(bpm * 10.0);
+    }
+    return best;
+}
+
+static void sampler_defaults(snd_t *s)
+{
+    memset(s->lvl, 99, sizeof s->lvl);
+}
+
+static void pad_hit(snd_t *s, int pad, int vel)
+{
+    snd_pv_t *v = &s->pv[pad];
+    int slot;
+    const snd_sample_t *d;
+    float step;
+    if (pad < 16)
+        slot = SNDK_KIT[s->scc[SND_CC_KIT] % SNDK_NKITS][pad];
+    else
+        slot = snd_break_slot(s->scc[SND_CC_BREAK]);
+    d = snd_slot_get(s, slot);
+    if (!d || !d->pcm || d->frames < 2 || !d->rate) {
+        v->on = 0;                               /* (not loaded yet, or no such break) */
+        return;
+    }
+    step = (float)d->rate * s->inv;
+    v->ip = 0;
+    v->end = d->frames;
+    if (pad >= 16) {                             /* a slice: an eighth of the break, at the song's tempo */
+        const int k = pad - 16;
+        v->ip = (uint32_t)((uint64_t)d->frames * (uint64_t)k / 8u);
+        v->end = (uint32_t)((uint64_t)d->frames * (uint64_t)(k + 1) / 8u);
+        if (d->bpm10 && s->tempo > 0.0f)
+            step *= s->tempo * 10.0f / (float)d->bpm10;
+    }
+    v->click = v->on ? v->last : 0.0f;
+    v->cdec = fdec(s, 6.0f);
+    v->smp = d;
+    v->slot = (uint8_t)slot;
+    v->fp = 0.0f;
+    v->step = step;
+    v->fade = (uint32_t)(0.003f * (float)d->rate);   /* (3 ms down to the end: a slice cut mid-sound) */
+    v->env = 0.0f;
+    v->att = 1.0f / (0.001f * (float)s->rate);   /* (1 ms up: a slice starts mid-sound) */
+    v->rel = 0;
+    v->rdec = fdec(s, 12.0f);
+    if (pad < 16) {
+        const float l = (float)s->lvl[pad] / 99.0f;
+        v->gain = SAMPLER_GAIN * l * sqrtf(l);
+        v->pl = 1.41421356f * cosf(PAD_PLACE[pad] * 1.57079633f);
+        v->pr = 1.41421356f * sinf(PAD_PLACE[pad] * 1.57079633f);
+    } else {
+        v->gain = SAMPLER_GAIN * (float)vel / 127.0f;
+        v->pl = v->pr = 1.0f;
+    }
+    v->on = 1;
+}
+
+static float pad_voice(snd_pv_t *v)              /* one frame of a sounding pad, mono */
+{
+    const int16_t *p = v->smp->pcm;
+    const float a = (float)p[v->ip], b = v->ip + 1 < v->end ? (float)p[v->ip + 1] : a;
+    float x = (a + (b - a) * v->fp) * (1.0f / 32768.0f);
+    uint32_t adv;
+    if (v->end - v->ip < v->fade)
+        x *= (float)(v->end - v->ip) / (float)v->fade;
+    if (v->env < 1.0f && !v->rel)
+        v->env = v->env + v->att > 1.0f ? 1.0f : v->env + v->att;
+    if (v->rel) {
+        v->env *= v->rdec;
+        if (v->env < 1e-4f)
+            v->on = 0;
+    }
+    x = x * v->gain * v->env + v->click;
+    v->click *= v->cdec;
+    v->fp += v->step;
+    adv = (uint32_t)v->fp;
+    v->fp -= (float)adv;
+    v->ip += adv;
+    if (v->ip >= v->end)
+        v->on = 0;
+    v->last = x;
+    return x;
+}
+
+static void sampler_midi(snd_t *s, const uint8_t *m, int len)
+{
+    const int k = m[0] & 0xF0;
+    if (len < 3)
+        return;
+    if (k == 0x90 && m[2] && m[1] >= 36 && m[1] < 36 + SND_NPAD)
+        pad_hit(s, m[1] - 36, m[2]);
+    else if ((k == 0x80 || k == 0x90) && m[1] >= 36 && m[1] < 36 + SND_NPAD) {
+        if (s->pv[m[1] - 36].on)
+            s->pv[m[1] - 36].rel = 1;            /* (gate: the pad stops when let go) */
+    } else if (k == 0xA0 && m[1] >= 60 && m[1] < 76)
+        s->lvl[m[1] - 60] = (uint8_t)(m[2] < 1 ? 1 : m[2] > 99 ? 99 : m[2]);
+    else if (k == 0xB0) {
+        const int c = m[1] & 127;
+        if (c == 120 || c == 123) {
+            for (int i = 0; i < SND_NPAD; i++)
+                if (s->pv[i].on)
+                    s->pv[i].rel = 1, s->pv[i].rdec = fdec(s, 10.0f);
+        } else if (c == 121)
+            sampler_defaults(s);                 /* (the levels; kit, break and volume stay) */
+        else {
+            s->scc[c] = m[2] & 127;
+            if (c == 14)
+                s->tempo = 40.0f + (float)(m[2] & 127);      /* (the ST-224's: 40-167 on CC 14, 168-250 on 15) */
+            else if (c == 15)
+                s->tempo = 168.0f + (float)(m[2] & 127);
+        }
+    }
+}
+
 /* ------------------------------------------------------------------------------------------------ the API --- */
 
 void snd_set_rate(snd_t *s, int rate)
@@ -484,6 +767,8 @@ void snd_init(snd_t *s, int rate)
     snd_set_rate(s, rate);
     s->noise = 0x12345678u;
     drums_defaults(s);
+    s->scc[7] = 100;                             /* the sampler's volume */
+    sampler_defaults(s);
 }
 
 void snd_set_chan(snd_t *s, int ch, int kit)
@@ -522,24 +807,40 @@ void snd_midi(snd_t *s, const uint8_t *m, int len)
         return;
     switch (snd_chan(s, m[0] & 15)) {
     case SND_DRUMS: drums_midi(s, m, len); break;
+    case SND_SAMPLER: sampler_midi(s, m, len); break;
     default: break;
     }
 }
 
 void snd_run(snd_t *s, float *lr, int n)
 {
-    const float vol = (float)s->cc[7] * (1.0f / 100.0f) * 0.8f;
+    const float dvol = (float)s->cc[7] * (1.0f / 100.0f), svol = (float)s->scc[7] * (1.0f / 100.0f);
     memset(lr, 0, (size_t)n * 2u * sizeof *lr);
     for (int d = 0; d < SND_NDRUM; d++) {
         snd_voice_t *v = &s->v[d];
+        const float l = v->pl * dvol, r = v->pr * dvol;
         for (int i = 0; i < n && v->on; i++) {
             const float x = voice(s, d);
-            lr[2 * i] += x * v->pl;
-            lr[2 * i + 1] += x * v->pr;
+            lr[2 * i] += x * l;
+            lr[2 * i + 1] += x * r;
+        }
+    }
+    for (int p = 0; p < SND_NPAD; p++) {         /* the sampler's pads (a sound replaced in its slot: stopped) */
+        snd_pv_t *v = &s->pv[p];
+        float l, r;
+        if (v->on && snd_slot_get(s, v->slot) != v->smp)
+            v->on = 0;
+        l = v->pl * svol;
+        r = v->pr * svol;
+        for (int i = 0; i < n && v->on; i++) {
+            const float x = pad_voice(v);
+            lr[2 * i] += x * l;
+            lr[2 * i + 1] += x * r;
         }
     }
     for (int i = 0; i < 2 * n; i++)
-        lr[i] = soft(lr[i] * vol);
+        lr[i] = soft(lr[i] * 0.8f);
+    __atomic_add_fetch(&s->epoch, 1u, __ATOMIC_RELEASE);
 }
 
 int64_t snd_render(snd_t *s, float *lr, int n, int64_t t0)
@@ -595,5 +896,7 @@ int snd_sounding(const snd_t *s)
     int k = 0;
     for (int d = 0; d < SND_NDRUM; d++)
         k += s->v[d].on;
+    for (int p = 0; p < SND_NPAD; p++)
+        k += s->pv[p].on;
     return k;
 }

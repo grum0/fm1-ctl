@@ -13,6 +13,7 @@
  * the clock thread, between its turns, as AAudio asks (not from the error callback). */
 #include <aaudio/AAudio.h>
 #include <pthread.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include "gen1_audio.h"
@@ -131,6 +132,94 @@ static int open_stream(void)                     /* (amu held) */
     return AAUDIO_OK;
 }
 
+/* ------------------------------------------------------------------ the sampler's sounds (0.10.0) --- *
+ * A slot's sound is one allocation (the description, then the frames). A replaced one waits in `retired` until the
+ * engine's epoch has moved on by 2 (no block can still hold it) or no stream is open, then is freed. */
+#define NRETIRED 96
+static pthread_mutex_t lmu = PTHREAD_MUTEX_INITIALIZER;   /* (the loaders; never the audio thread) */
+static struct { snd_sample_t *d; uint32_t epoch; } retired[NRETIRED];
+
+static void reap(int no_stream)                  /* (lmu held) */
+{
+    const uint32_t now = snd_epoch(&gen1_snd);
+    for (int i = 0; i < NRETIRED; i++)
+        if (retired[i].d && (no_stream || now - retired[i].epoch >= 2u)) {
+            free(retired[i].d);
+            retired[i].d = 0;
+        }
+}
+
+static int retire(snd_sample_t *d)               /* (lmu held) 0, or -1 when there is no room yet */
+{
+    if (!d)
+        return 0;
+    for (int i = 0; i < NRETIRED; i++)
+        if (!retired[i].d) {
+            retired[i].d = d;
+            retired[i].epoch = snd_epoch(&gen1_snd);
+            return 0;
+        }
+    return -1;
+}
+
+static int put(int slot, snd_sample_t *d)        /* (lmu held) */
+{
+    snd_sample_t *old = (snd_sample_t *)(uintptr_t)snd_slot_get(&gen1_snd, slot);
+    reap(0);
+    if (old && retire(old))
+        return -1;                               /* (too many waiting: try again shortly) */
+    snd_slot_set(&gen1_snd, slot, d);
+    return 0;
+}
+
+int gen1_snd_load(int slot, const uint8_t *wav, size_t len, const char *name)
+{
+    uint32_t frames = 0, rate = 0;
+    snd_sample_t *d;
+    int bpm10, r;
+    if (slot < 0 || slot >= SND_NSLOT || snd_wav_info(wav, len, &frames, &rate) || frames < 2 || frames > 192000u * 60u)
+        return -1;
+    d = malloc(sizeof *d + (size_t)frames * sizeof(int16_t));
+    if (!d)
+        return -1;
+    if (snd_wav_decode(wav, len, (int16_t *)(d + 1), frames) != (int)frames) {
+        free(d);
+        return -1;
+    }
+    bpm10 = slot < SND_USER0 ? snd_kits_bpm(slot) * 10 : snd_name_bpm10(name ? name : "");
+    if (slot >= SND_USER0 && !bpm10)
+        bpm10 = snd_guess_bpm10(frames, rate);
+    d->pcm = (const int16_t *)(d + 1);
+    d->frames = frames;
+    d->rate = rate;
+    d->bpm10 = (uint16_t)bpm10;
+    pthread_mutex_lock(&lmu);
+    r = put(slot, d);
+    pthread_mutex_unlock(&lmu);
+    if (r) {
+        free(d);
+        return -1;
+    }
+    return bpm10;
+}
+
+void gen1_snd_clear(int slot)
+{
+    if (slot < 0 || slot >= SND_NSLOT)
+        return;
+    pthread_mutex_lock(&lmu);
+    put(slot, 0);
+    pthread_mutex_unlock(&lmu);
+}
+
+void gen1_snd_info(int slot, int32_t out[3])
+{
+    const snd_sample_t *d = snd_slot_get(&gen1_snd, slot);
+    out[0] = d ? (int32_t)d->frames : 0;
+    out[1] = d ? (int32_t)d->rate : 0;
+    out[2] = d ? d->bpm10 : 0;
+}
+
 void gen1_audio_init(void)
 {
     snd_init(&gen1_snd, 48000);
@@ -156,9 +245,14 @@ void gen1_audio_poll(void)
     if (now - polled < 100000000LL)              /* (ten times a second is plenty) */
         return;
     polled = now;
-    if (!__atomic_load_n(&want, __ATOMIC_RELAXED))
-        return;
     pthread_mutex_lock(&amu);
+    pthread_mutex_lock(&lmu);
+    reap(!stream);                               /* (0.10.0: replaced sounds no block can hold any more) */
+    pthread_mutex_unlock(&lmu);
+    if (!__atomic_load_n(&want, __ATOMIC_RELAXED)) {
+        pthread_mutex_unlock(&amu);
+        return;
+    }
     if (__atomic_load_n(&lost, __ATOMIC_ACQUIRE) || !stream) {   /* lost, or failed to open: try again */
         close_stream();
         __atomic_store_n(&last_err, open_stream(), __ATOMIC_RELAXED);

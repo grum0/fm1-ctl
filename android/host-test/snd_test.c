@@ -4,7 +4,10 @@
  * now on the next block, a stale note is dropped, a full queue drops and counts), the routing by channel, the
  * hats' choke and all notes off. Then the engine playing a few styles into the kit, as the app does (the drums'
  * channel taken by the kit, the style's Tanzbär sound sent first): `snd_test wav DIR` also writes them as WAV files
- * to listen to.   run.sh builds it with every warning on and the sanitizers. */
+ * to listen to. 0.10.0, the sampler: the app's sound files (assets/kits) all decode as listed, every kit's pads sound,
+ * levels by pressure, the gate, a break's slices at the song's tempo, a sound replaced while it plays, the WAV
+ * decoder on every format and on junk; the engine playing the ST-224's part with chops into it.
+ *   run.sh builds it with every warning on and the sanitizers. */
 #define GEN_STANDALONE
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,10 +29,44 @@ static const char *const NAME[SND_NDRUM] = {"kick", "snare", "rim", "clap", "tom
                                              "closed hat", "open hat", "cymbal", "high tom", "high conga",
                                              "zap", "sim snare"};
 
+/* the app's sound files, decoded once (as the app's loader does), into every fresh engine's slots */
+static snd_sample_t SMP[SNDK_NSAMPLES];
+static int16_t *PCM[SNDK_NSAMPLES];
+
+static void load_assets(void)
+{
+    for (int i = 0; i < snd_kits(0); i++) {
+        char path[256];
+        FILE *f;
+        long n;
+        uint8_t *b;
+        uint32_t frames = 0, rate = 0;
+        snprintf(path, sizeof path, "../app/src/main/assets/kits/%s", snd_kits_name(0, i));
+        f = fopen(path, "rb");
+        CHECK(f != 0, "no file %s", path);
+        if (!f)
+            continue;
+        fseek(f, 0, SEEK_END);
+        n = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        b = malloc((size_t)n);
+        CHECK(b && fread(b, 1, (size_t)n, f) == (size_t)n, "read %s", path);
+        fclose(f);
+        CHECK(snd_wav_info(b, (size_t)n, &frames, &rate) == 0 && rate == SNDK_SAMPLE[i].rate, "%s: rate %u", path, rate);
+        PCM[i] = malloc(frames * sizeof(int16_t));
+        CHECK(snd_wav_decode(b, (size_t)n, PCM[i], frames) == (int)frames, "%s: decode", path);
+        SMP[i] = (snd_sample_t){PCM[i], frames, rate, (uint16_t)(snd_kits_bpm(i) * 10)};
+        free(b);
+    }
+}
+
 static void kit(void)
 {
     snd_init(&S, RATE);
     snd_set_chan(&S, 9, SND_DRUMS);
+    snd_set_chan(&S, 10, SND_SAMPLER);
+    for (int i = 0; i < snd_kits(0); i++)
+        snd_slot_set(&S, i, PCM[i] ? &SMP[i] : 0);
 }
 
 static void midi3(int st, int d1, int d2)
@@ -314,7 +351,9 @@ static void wav(const char *path, const float *x, int frames)
     fclose(f);
 }
 
-static void play_style(int style, const char *name, const char *dir)
+/* skit: -1 the built-in drums; else the sampler with that kit, the ST-224's part (ghost snares and levels by
+ * pressure) and the chop part on break sbreak, all on the sampler's channel */
+static void play_style(int style, const char *name, const char *dir, int skit, int sbreak)
 {
     static float out[2 * RATE * 20];
     const int frames_per = RATE * 4 / 1000;      /* (4 ms, the app's clock period) */
@@ -331,14 +370,24 @@ static void play_style(int style, const char *name, const char *dir)
     eng_set(F_TEMPO, bpm, vnow);
     for (int p = 0; p < GEN_NPARTS; p++)
         eng_set(F_PART(p, PF_ON), p == GP_DRUMS, vnow);
-    eng_set(F_PART(GP_DRUMS, PF_CHAN), 9, vnow);
-    eng_set(F_PART(GP_DRUMS, PF_DEV), DV_TANZBAR, vnow);
-    for (int l = 0; l < GEN_NLANES; l++)          /* (the built-in drums' lanes, as the app sets them) */
-        eng_set(F_LANE0 + l, eng_inst_lane(10, l), vnow);
-    eng_set(F_BELL, eng_bell_melodic(BELL_STYLE), vnow);
-    n = eng_tanz_sound(0, eng_bell_melodic(BELL_STYLE), cc, val);   /* (the app's applyTanzSound) */
-    for (int k = 0; k < n; k++)
-        eng_send_now((uint8_t)(0xB9), cc[k], val[k], vnow);
+    if (skit < 0) {
+        eng_set(F_PART(GP_DRUMS, PF_CHAN), 9, vnow);
+        eng_set(F_PART(GP_DRUMS, PF_DEV), DV_TANZBAR, vnow);
+        for (int l = 0; l < GEN_NLANES; l++)      /* (the built-in drums' lanes, as the app sets them) */
+            eng_set(F_LANE0 + l, eng_inst_lane(10, l), vnow);
+        eng_set(F_BELL, eng_bell_melodic(BELL_STYLE), vnow);
+        n = eng_tanz_sound(0, eng_bell_melodic(BELL_STYLE), cc, val);   /* (the app's applyTanzSound) */
+        for (int k = 0; k < n; k++)
+            eng_send_now((uint8_t)(0xB9), cc[k], val[k], vnow);
+    } else {                                     /* (the app: the kit, the break and the tempo by CC) */
+        eng_set(F_PART(GP_DRUMS, PF_CHAN), 10, vnow);
+        eng_set(F_PART(GP_DRUMS, PF_DEV), DV_ST224, vnow);
+        eng_set(F_CHOPS, sbreak >= 0, vnow);
+        eng_set(F_CHOP_CHAN, 10, vnow);
+        eng_send_now(0xBA, SND_CC_KIT, (uint8_t)skit, vnow);
+        eng_send_now(0xBA, SND_CC_BREAK, (uint8_t)(sbreak < 0 ? 0 : sbreak), vnow);
+        eng_send_now(0xBA, bpm < 168 ? 14 : 15, (uint8_t)(bpm < 168 ? bpm - 40 : bpm - 168), vnow);
+    }
     eng_play(1, vnow);
     /* four bars; the audio side renders each 4 ms block 20 ms behind the clock (the shell's delay) */
     while (frames + frames_per <= RATE * 20 && frames < (int)((int64_t)RATE * 4 * 4 * 60 / bpm)) {
@@ -360,7 +409,7 @@ static void play_style(int style, const char *name, const char *dir)
     }
     if (dir) {
         char path[512];
-        snprintf(path, sizeof path, "%s/gen1-drums-%s.wav", dir, name);
+        snprintf(path, sizeof path, "%s/gen1-%s-%s.wav", dir, skit < 0 ? "drums" : "kits", name);
         wav(path, out, frames);
     }
 }
@@ -378,9 +427,193 @@ static void voices_wav(const char *dir)          /* each voice alone, 0.6 s apar
     wav(path, out, SND_NDRUM * RATE * 6 / 10);
 }
 
+/* ---------------------------------------------------------------------------------------- the sampler --- */
+
+static float peak_of(const float *x, int frames)
+{
+    float p = 0.0f;
+    for (int i = 0; i < 2 * frames; i++)
+        p = fabsf(x[i]) > p ? fabsf(x[i]) : p;
+    return p;
+}
+
+static void test_sampler(void)
+{
+    int quiet = 0;
+    /* every kit's sixteen pads sound, in range */
+    for (int k = 0; k < snd_kits(1); k++)
+        for (int pad = 0; pad < 16; pad++) {
+            float pk;
+            kit();
+            midi3(0xBA, SND_CC_KIT, k);
+            midi3(0x9A, 36 + pad, 100);
+            snd_run(&S, buf, RATE / 2);
+            pk = peak_of(buf, RATE / 2);
+            if (!(pk > 0.02f && pk <= 1.0f)) {
+                quiet++;
+                printf("  kit %s pad %d: peak %.3f\n", snd_kits_name(1, k), 36 + pad, pk);
+            }
+        }
+    CHECK(quiet == 0, "%d kit pads silent or out of range", quiet);
+    /* the level by poly pressure (note 60 + pad): about half the level, (1/2)^1.5 of the peak */
+    {
+        float a, b;
+        kit();
+        midi3(0x9A, 36, 100);
+        snd_run(&S, buf, RATE / 4);
+        a = peak_of(buf, RATE / 4);
+        kit();
+        midi3(0xAA, 60, 49);
+        midi3(0x9A, 36, 100);
+        snd_run(&S, buf, RATE / 4);
+        b = peak_of(buf, RATE / 4);
+        CHECK(fabsf(b / a - 0.351f) < 0.03f, "level 49 of 99: %.3f of the peak, want 0.351", b / a);
+    }
+    /* the gate: let go, silent within 30 ms */
+    kit();
+    midi3(0x9A, 51, 100);                        /* (the second kick, a long one) */
+    snd_run(&S, buf, 480);
+    midi3(0x8A, 51, 0);
+    snd_run(&S, buf, RATE * 30 / 1000);
+    CHECK(!S.pv[15].on, "a pad let go stops (gate)");
+    /* a break's slice: an eighth of it, at the song's tempo (CC 14 = BPM - 40) */
+    for (int t = 0; t < 2; t++) {
+        const int bpm = t ? 164 : 82, slot = snd_break_slot(0);
+        int n = 0;
+        const double want = (double)SMP[slot].frames / 8.0 * RATE / SMP[slot].rate * 82.0 / bpm;
+        kit();
+        midi3(0xBA, SND_CC_BREAK, 0);
+        midi3(0xBA, 14, bpm - 40);
+        midi3(0x9A, 52 + 3, 100);
+        while (S.pv[19].on && n < RATE * 4) {
+            snd_run(&S, buf, 64);
+            n += 64;
+        }
+        CHECK(fabs(n / want - 1.0) < 0.02, "slice at %d BPM: %d frames, want %.0f", bpm, n, want);
+    }
+    CHECK(snd_break_slot(12) == SND_USER0 && snd_break_slot(12 + 32) == -1 && snd_break_slot(-1) == -1, "break slots");
+    /* the player's own break, replaced while it plays: the pad stops at the next block, the epoch moves */
+    {
+        static int16_t tone[RATE];
+        snd_sample_t a, b;
+        uint32_t e;
+        for (int i = 0; i < RATE; i++)
+            tone[i] = (int16_t)(12000.0 * sin(i * 0.05));
+        a = (snd_sample_t){tone, RATE, RATE, 1200};
+        b = a;
+        kit();
+        snd_slot_set(&S, SND_USER0, &a);
+        midi3(0xBA, SND_CC_BREAK, snd_kits(2));  /* (the first after the built-in ones) */
+        midi3(0x9A, 52, 100);
+        snd_run(&S, buf, 256);
+        CHECK(S.pv[16].on && peak_of(buf, 256) > 0.05f, "the player's break plays");
+        e = snd_epoch(&S);
+        snd_slot_set(&S, SND_USER0, &b);
+        snd_run(&S, buf, 256);
+        CHECK(!S.pv[16].on && snd_epoch(&S) == e + 1, "replaced: the pad stops, the epoch moves");
+        snd_slot_set(&S, SND_USER0, 0);
+        midi3(0x9A, 52, 100);
+        CHECK(!S.pv[16].on, "an empty slot plays nothing");
+    }
+    printf("  sampler: %d kits, %d breaks, levels, gate, slices at the tempo, replacing ok\n", snd_kits(1), snd_kits(2));
+}
+
+/* a WAV in memory: channels, bits, format (1 PCM, 3 float), frames of a ramp (right channel inverted and halved) */
+static size_t make_wav(uint8_t *w, int ch, int bits, int fmt, int frames, int extensible)
+{
+    const int bpf = ch * bits / 8, fsz = extensible ? 40 : 16;
+    size_t at = 0;
+    uint32_t u;
+#define P32(v) (u = (uint32_t)(v), memcpy(w + at, &u, 4), at += 4)
+#define P16(v) (w[at] = (uint8_t)((v) & 255), w[at + 1] = (uint8_t)((v) >> 8 & 255), at += 2)
+    memcpy(w, "RIFF", 4), at = 4;
+    P32(4 + 8 + 6 + 8 + fsz + 8 + frames * bpf);
+    memcpy(w + at, "WAVE", 4), at += 4;
+    memcpy(w + at, "LIST", 4), at += 4;          /* (a chunk to step over, odd-sized, padded) */
+    P32(5);
+    memcpy(w + at, "abcde\0", 6), at += 6;
+    memcpy(w + at, "fmt ", 4), at += 4;
+    P32(fsz);
+    P16(extensible ? 0xFFFE : fmt), P16(ch), P32(44100), P32(44100 * bpf), P16(bpf), P16(bits);
+    if (extensible) {
+        P16(22), P16(bits), P32(0), P16(fmt);
+        memset(w + at, 0, 14), at += 14;
+    }
+    memcpy(w + at, "data", 4), at += 4;
+    P32(frames * bpf);
+    for (int i = 0; i < frames; i++)
+        for (int c = 0; c < ch; c++) {
+            const double v = (i - frames / 2) / (double)frames * (c ? -0.5 : 1.0);
+            if (fmt == 3 && bits == 32) {
+                const float f = (float)v;
+                memcpy(w + at, &f, 4), at += 4;
+            } else if (fmt == 3) {
+                memcpy(w + at, &v, 8), at += 8;
+            } else if (bits == 8)
+                w[at++] = (uint8_t)(128 + lrint(v * 127));
+            else if (bits == 16)
+                P16((uint16_t)(int16_t)lrint(v * 32767));
+            else if (bits == 24) {
+                const int32_t x = (int32_t)lrint(v * 8388607);
+                w[at] = (uint8_t)(x & 255), w[at + 1] = (uint8_t)(x >> 8 & 255), w[at + 2] = (uint8_t)(x >> 16 & 255), at += 3;
+            } else
+                P32((uint32_t)(int32_t)lrint(v * 2147483647.0));
+        }
+#undef P32
+#undef P16
+    return at;
+}
+
+static void test_wav(void)
+{
+    static uint8_t w[1 << 16];
+    static int16_t pcm[4096];
+    static const struct { int ch, bits, fmt, ext; } F[] = {
+        {1, 8, 1, 0}, {1, 16, 1, 0}, {2, 16, 1, 0}, {1, 24, 1, 0}, {2, 24, 1, 1}, {1, 32, 1, 0}, {2, 32, 3, 0},
+        {1, 64, 3, 0}, {6, 16, 1, 1}};
+    uint32_t frames, rate;
+    for (unsigned k = 0; k < sizeof F / sizeof F[0]; k++) {
+        const size_t n = make_wav(w, F[k].ch, F[k].bits, F[k].fmt, 1000, F[k].ext);
+        int bad = 0;
+        CHECK(snd_wav_info(w, n, &frames, &rate) == 0 && frames == 1000 && rate == 44100, "wav %d-bit x%d: info", F[k].bits, F[k].ch);
+        CHECK(snd_wav_decode(w, n, pcm, 4096) == 1000, "wav %d-bit x%d: decode", F[k].bits, F[k].ch);
+        for (int i = 0; i < 1000; i++) {
+            const double v = (i - 500) / 1000.0, mono = (v - 0.5 * v * (F[k].ch - 1)) / F[k].ch;
+            if (fabs(pcm[i] / 32767.0 - mono) > (F[k].bits == 8 ? 0.02 : 0.001))
+                bad++;
+        }
+        CHECK(bad == 0, "wav %d-bit x%d (fmt %d%s): %d frames off", F[k].bits, F[k].ch, F[k].fmt, F[k].ext ? ", extensible" : "", bad);
+    }
+    /* not WAVs: refused, and never read past the end (ASan) */
+    {
+        const size_t n = make_wav(w, 1, 16, 1, 100, 0);
+        CHECK(snd_wav_info(w, 11, &frames, &rate) == -1 && snd_wav_info((const uint8_t *)"RIFF0000WAVX", 12, &frames, &rate) == -1,
+              "junk refused");
+        for (size_t cut = 0; cut < n; cut += 7) {                /* every truncation */
+            uint8_t *c = malloc(cut ? cut : 1);
+            memcpy(c, w, cut);
+            if (snd_wav_info(c, cut, &frames, &rate) == 0)
+                CHECK(snd_wav_decode(c, cut, pcm, 4096) >= 0, "truncated at %zu", cut);
+            free(c);
+        }
+        srand(7);
+        for (int t = 0; t < 2000; t++) {                          /* random corruptions */
+            uint8_t *c = malloc(n);
+            memcpy(c, w, n);
+            for (int k = 0; k < 6; k++)
+                c[(size_t)rand() % n] = (uint8_t)rand();
+            if (snd_wav_info(c, n, &frames, &rate) == 0)
+                snd_wav_decode(c, n, pcm, 4096);
+            free(c);
+        }
+    }
+    printf("  WAV decoder: 8 / 16 / 24 / 32-bit, float 32 / 64, stereo and more, extensible; junk refused\n");
+}
+
 int main(int argc, char **argv)
 {
     const char *dir = argc > 2 && !strcmp(argv[1], "wav") ? argv[2] : 0;
+    load_assets();
     if (dir)
         voices_wav(dir);
     printf("snd: the drum voices\n");
@@ -391,15 +624,23 @@ int main(int argc, char **argv)
     test_queue();
     test_routing();
     test_choke_off();
+    printf("snd: the sampler\n");
+    test_sampler();
+    test_wav();
     printf("snd: the engine into the kit\n");
-    play_style(GS_808, "808", dir);
-    play_style(GS_BOOMBAP, "boombap", dir);
-    play_style(GS_ELECTRO, "electro", dir);
-    play_style(GS_DILLA, "dilla", dir);
-    play_style(GS_MIAMIBELL, "miamibell", dir);
-    play_style(GS_NEP_MIN, "neptunes", dir);
-    play_style(GS_NEP_SYNTH, "synthfunk", dir);
-    play_style(GS_DUB, "dub", dir);
+    play_style(GS_808, "808", dir, -1, -1);
+    play_style(GS_BOOMBAP, "boombap", dir, -1, -1);
+    play_style(GS_ELECTRO, "electro", dir, -1, -1);
+    play_style(GS_DILLA, "dilla", dir, -1, -1);
+    play_style(GS_MIAMIBELL, "miamibell", dir, -1, -1);
+    play_style(GS_NEP_MIN, "neptunes", dir, -1, -1);
+    play_style(GS_NEP_SYNTH, "synthfunk", dir, -1, -1);
+    play_style(GS_DUB, "dub", dir, -1, -1);
+    printf("snd: the engine into the sampler (the ST-224's part, chops)\n");
+    play_style(GS_BOOMBAP, "boombap-dusty", dir, 0, 3);     /* (Dusty, SOUL POCKET) */
+    play_style(GS_DILLA, "dilla-vintage", dir, 2, 0);       /* (Vintage, DOJO DUST) */
+    play_style(GS_ELECTRO, "electro-electro", dir, 3, -1);  /* (Electro, no chops) */
+    play_style(GS_BIGBEAT, "bigbeat-heavy", dir, 5, 10);    /* (Heavy, FAST HANDS) */
     if (fails) {
         printf("snd_test: %d failed\n", fails);
         return 1;

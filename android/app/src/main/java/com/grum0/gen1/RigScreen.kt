@@ -80,12 +80,32 @@ fun RigScreen(s: Store) {
 
         Section("Built-in sounds") {                         // 0.9.0
             Text(
-                "GEN-1 drums plays on the phone (its speaker, headphones or a USB audio interface): an analogue drum " +
+                "The built-in instruments play on the phone (its speaker, headphones or a USB audio interface); a " +
+                    "channel one of them uses plays here instead of going to MIDI out. GEN-1 drums: an analogue drum " +
                     "machine on the Tanzbär's notes and controls, tuned and timed from the Tanzbär's measurements, so " +
-                    "the styles' sounds, the key and the cowbell lines work on it. Choose it as the drums' instrument " +
-                    "(Parts); its channel then plays here instead of going to MIDI out.",
+                    "the styles' sounds, the key and the cowbell lines work on it. GEN-1 kits: a sampler in the " +
+                    "ST-224's layout, six kits and twelve breaks of Cut-A-Dor's library (CC0), and your own breaks " +
+                    "for the chop part. Choose them as the drums' instrument (Parts), or the kits under Drums → Chops.",
                 style = MaterialTheme.typography.bodySmall,
             )
+            val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { u ->
+                if (u != null) s.sounds.chooseFolder(u)
+            }
+            Text(
+                "Your breaks: a folder of WAV files on the phone (any rate, mono or stereo, 16-bit to float). Up to 32, " +
+                    "by name; the tempo from a number in the name (\"amen_175\"), else from the length. They stay in " +
+                    "your folder: nothing is copied, nothing of theirs goes in the app or its repository.",
+                Modifier.padding(top = 6.dp),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SmallButton(if (s.sounds.folderName == null) "Choose the breaks folder" else "Another folder") { pickFolder.launch(null) }
+                if (s.sounds.folderName != null) {
+                    SmallButton("Read again") { s.sounds.rescan() }
+                    SmallButton("Forget it") { s.sounds.forgetFolder() }
+                }
+            }
+            if (s.sounds.status.isNotEmpty()) Text(s.sounds.status, style = MaterialTheme.typography.bodySmall, color = valueColor())
             Text(
                 s.audioText.ifEmpty { "Not in use: no part plays a built-in instrument." },
                 Modifier.padding(top = 4.dp),
@@ -257,6 +277,9 @@ fun RigScreen(s: Store) {
                     "Funk Break, Half Time, Hip-Hop and Fast Break modes.\n" +
                     "• Mutable Instruments, Grids by Emilie Gillet (GPL-3.0-or-later): the Grids drum maps, by way of " +
                     "Hortator's C port; the Marble part follows Marbles' random generators (MIT licence, Emilie Gillet), written anew.\n" +
+                    "• Cut-A-Dor's sound library by Kid Bunka (CC0 1.0): the built-in kits' sounds and breaks, from " +
+                    "Sonic Pi's samples (incl. The Black Dog's), VCSL (Sam Gossner), Karoryfer's Gogodze Phu Vol. II and " +
+                    "Virtuosity Drums, each CC0; the sources are listed in the app's repository (android/tools/kits).\n" +
                     "• MIDI Guide (midi.guide, Pencil Research and contributors, CC BY-SA 4.0): the controller maps " +
                     "of the Tanzbär Lite, MBase 11, Hades, Monologue, JV-1010 and Volca FM in the instrument profiles.\n" +
                     "• Fonts (SIL Open Font License 1.1): Barlow Condensed (The Barlow Project Authors) and Share Tech " +

@@ -2594,11 +2594,12 @@ static void test_profiles_057(void)
     static const struct { const char *key; int chan, dev; } APP[] = {
         {"tanzbar", 4, DV_TANZBAR}, {"mbase", 8, DV_MBASE}, {"mb33", 12, DV_MB33}, {"hades", 9, DV_HADES},
         {"monologue", 3, DV_MONOLOGUE}, {"jv1010", 13, DV_JV1010}, {"jv1010b", 7, DV_JV1010}, {"volca", 2, DV_VOLCAFM},
-        {"st224", 1, DV_ST224}, {"gen1drums", 10, DV_TANZBAR}};   /* (0.9.0: the built-in drums, the Tanzbär's map) */
+        {"st224", 1, DV_ST224}, {"gen1drums", 10, DV_TANZBAR},     /* (0.9.0: the built-in drums, the Tanzbär's map) */
+        {"gen1kits", 11, DV_ST224}};                               /* (0.10.0: the built-in sampler, the ST-224's) */
     int i, k, p, t[8], n;
     fresh();
-    CHECK(eng_prof_count() == 10 && eng_prof_find("other") < 0 && eng_prof_find(0) < 0, "profiles: %d", eng_prof_count());
-    for (i = 0; i < 10; i++) {
+    CHECK(eng_prof_count() == 11 && eng_prof_find("other") < 0 && eng_prof_find(0) < 0, "profiles: %d", eng_prof_count());
+    for (i = 0; i < 11; i++) {
         p = eng_prof_find(APP[i].key);
         CHECK(p >= 0 && eng_prof_info(p, PI_CHAN) == APP[i].chan, "profile %s", APP[i].key);
         for (k = 0; k < eng_prof_info(p, PI_NCC); k++) {
@@ -3280,15 +3281,16 @@ static void test_cond_063(void)
 static void test_inst_077(void)
 {
     static const char *keys[] = { "tanzbar", "mbase", "mb33", "hades", "monologue", "jv1010", "jv1010b", "volca", "other", "st224",
-                                  "gen1drums" };
+                                  "gen1drums", "gen1kits" };
     static const int devs[] = { DV_TANZBAR, DV_MBASE, DV_MB33, DV_HADES, DV_MONOLOGUE, DV_JV1010, DV_JV1010, DV_VOLCAFM, DV_GENERIC, DV_ST224,
-                                DV_TANZBAR };
-    static const int chans[] = { 4, 8, 12, 9, 3, 13, 7, 2, 16, 1, 10 };
+                                DV_TANZBAR, DV_ST224 };
+    static const int chans[] = { 4, 8, 12, 9, 3, 13, 7, 2, 16, 1, 10, 11 };
     static const int part[GEN_NPARTS] = { 0, 5, 7, 2, 4, 1, 6 };
-    CHECK(eng_inst_count() == 11 && ENG_NINST == 11, "instruments: %d", eng_inst_count());
-    for (int i = 0; i < eng_inst_count() && i < 11; i++) {
-        /* (0.9.0: every one MIDI out but the built-in drums, a kit of app/snd.c) */
-        CHECK(eng_inst_info(i, II_OUT) == (i == 10 ? SND_DRUMS : SND_MIDI), "%s: output %d", keys[i], eng_inst_info(i, II_OUT));
+    CHECK(eng_inst_count() == 12 && ENG_NINST == 12, "instruments: %d", eng_inst_count());
+    for (int i = 0; i < eng_inst_count() && i < 12; i++) {
+        /* (0.9.0: every one MIDI out but the built-in ones, kits of app/snd.c) */
+        CHECK(eng_inst_info(i, II_OUT) == (i == 10 ? SND_DRUMS : i == 11 ? SND_SAMPLER : SND_MIDI), "%s: output %d", keys[i],
+              eng_inst_info(i, II_OUT));
         const int pr = eng_inst_info(i, II_PROF);
         CHECK(!strcmp(eng_inst_str(i, IS_KEY), keys[i]), "instrument %d: %s", i, eng_inst_str(i, IS_KEY));
         CHECK(eng_inst_info(i, II_DEV) == devs[i] && eng_inst_info(i, II_CHAN) == chans[i], "%s: device %d, channel %d",
@@ -3303,7 +3305,7 @@ static void test_inst_077(void)
     }
     for (int p = 0; p < GEN_NPARTS; p++)
         CHECK(eng_inst_part(p) == part[p], "part %d's instrument %d", p, eng_inst_part(p));
-    CHECK(eng_inst_info(11, II_DEV) == -1 && eng_inst_info(0, II_OUT + 1) == -1 && !strcmp(eng_inst_str(-1, IS_KEY), "") &&
+    CHECK(eng_inst_info(12, II_DEV) == -1 && eng_inst_info(0, II_OUT + 1) == -1 && !strcmp(eng_inst_str(-1, IS_KEY), "") &&
               eng_inst_part(GEN_NPARTS) == -1, "ranges");
     /* 0.9.2: the lanes' notes for an instrument on the drums: the defaults, but the built-in drums' own high tom
      * (48) and high conga (49) */

@@ -1,0 +1,10 @@
+# The built-in sampler's kits (app 0.10.0, make_kits.py -> app/snd_kits.h): a name, then the sound on each of the
+# sixteen kit pads, in the ST-224's order (notes 36-51): kick, snare, clap, rim, closed hat, open hat, crash/ride,
+# ghost snare, low tom, high tom, low conga, high conga, cowbell, clave, shaker, second kick. Sounds by their id in
+# samples.tsv. A saved choice is the kit's place: never reorder; new kits at the end.
+kit	Dusty	gp_kick_retro	gp_snare_retro	vc_solo_clap	vc_cross_stick_two	gp_hat_retro	gp_hat_loose	sp_drum_cymbal_open	gp_snare_dead	sp_drum_tom_lo_hard	sp_drum_tom_hi_hard	vc_open_conga	vc_high_bongo	vc_muted_cowbell	vc_claves	vc_small_shaker	sp_bd_boom
+kit	Studio	sp_drum_bass_hard	sp_drum_snare_hard	vc_group_clap	vc_rimshot_three	sp_drum_cymbal_closed	vd_hat_half	sp_drum_cymbal_open	sp_drum_snare_soft	sp_drum_tom_lo_hard	sp_drum_tom_mid_hard	vc_open_conga	vc_high_bongo	sp_drum_cowbell	vc_claves	vc_large_shaker	sp_drum_bass_soft
+kit	Vintage	vd_kick_vintage	vd_snare_vintage	vc_solo_clap	vc_cross_stick_three	vd_hat_closed	vd_hat_half	sp_drum_cymbal_open	vd_snare_muted	sp_drum_tom_mid_hard	sp_drum_tom_hi_hard	vc_open_conga	vc_high_bongo	sp_drum_cowbell	vc_woodblock	vc_tambourine_hit	vd_kick_ribbon
+kit	Electro	sp_bd_808	sp_elec_hi_snare	vc_group_clap	sp_tbd_perc_tap_1	sp_tbd_perc_hat	vd_hat_half	sp_drum_cymbal_open	sp_elec_filt_snare	sp_elec_bong	sp_elec_wood	vc_cajon_bass	sp_tbd_perc_blip	sp_drum_cowbell	vc_claves	vc_small_shaker	sp_bd_pure
+kit	Club	vd_kick_close	vd_snare_close	vc_group_clap	vc_rimshot_three	sp_hat_zild	gp_hat_loose	sp_drum_cymbal_open	vc_modern_snare_two	sp_drum_tom_lo_hard	sp_drum_tom_hi_hard	vc_open_conga	vc_high_bongo	vc_muted_cowbell	vc_claves	vc_large_shaker	sp_bd_fat
+kit	Heavy	sp_drum_heavy_kick	vc_modern_snare_three	vc_group_clap	vc_rimshot_three	sp_hat_yosh	vd_hat_half	sp_drum_cymbal_open	gp_snare_edge	sp_drum_tom_lo_hard	sp_drum_tom_mid_hard	vc_open_conga	vc_high_bongo	sp_drum_cowbell	vc_claves	vc_large_shaker	sp_bd_zome

@@ -112,6 +112,14 @@ private fun InstrumentPage(s: Store, instNames: List<String>) {
     val ins = INSTRUMENTS[t]
     val prof = s.profiles[t]
     Pick("Instrument", instNames[t], instNames) { s.chooseCcTarget(it) }
+    if (ins.out == F.SND_SAMPLER) {                         // 0.10.0: the built-in kits
+        Text(
+            "The built-in kits: the kit is on the Drums page (when they play the drums), the break under Chops.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        ValueSlider("Volume  (CC 7)", s.ccValue(t, 7), { s.setCc(t, 7, it) })
+        return
+    }
     if (ins.dev == F.DV_TANZBAR) {
         if (ins.out != F.SND_MIDI) {                        // 0.9.0: the built-in drums, a Tanzbär of their own
             Text(

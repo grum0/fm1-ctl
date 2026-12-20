@@ -8,15 +8,23 @@
  * hats, cymbal and cowbell, noise bursts for the clap). Tunes and lengths follow the curves measured from Grumo's
  * Tanzbär (snd_tanz.h), so the style sounds, the key tunings and the melodic cowbell come out as on the unit.
  *
+ * Kit 2, the sampler (app 0.10.0): sample playback in the Zoom ST-224's layout, so the core's ST-224 support drives
+ * it as it is: pads 36-51 a kit of sounds (Cut-A-Dor's CC0 library, snd_kits.h), pads 52-59 eight slices of a break
+ * (the chop part), each pad gated (it plays while held) at the level last set by poly pressure on note 60 + pad. A
+ * break's slices play at the song's tempo (CC 14 / 15, as the ST-224 takes its tempo), its pitch moving with it.
+ * The samples themselves are the caller's: decoded off the audio thread (snd_wav_decode) and published into a slot
+ * (snd_slot_set); the player's own breaks take the slots from SND_USER0.
+ *
  * Portable C, float. No allocation, no locks, no I/O: snd_render and snd_run are for the audio thread. Messages
  * reach it through a queue, stamped with the time they should sound (the caller's clock, ns): snd_push from one
  * writer at a time (the caller serialises its writers, e.g. under the engine's mutex), snd_render from the audio
  * thread, which places each message on its frame. Or, with no queue (a plug-in's block, a test), snd_midi between
  * calls to snd_run. */
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
 
-enum { SND_MIDI, SND_DRUMS, SND_NKIT };          /* an instrument's output: MIDI out, or a built-in kit */
+enum { SND_MIDI, SND_DRUMS, SND_SAMPLER, SND_NKIT };   /* an instrument's output: MIDI out, or a built-in kit */
 
 /* the drums' voices, and the Tanzbär Lite's note for each (36 kick ... 47 cymbal; 42 plays nothing). 0.9.2: a
  * high tom and a high conga of the kit's own (a fourth and a fifth above the Tanzbär's one tom and one conga, on the
@@ -27,6 +35,20 @@ enum { SD_BD, SD_SD, SD_RS, SD_CP, SD_TT, SD_CO, SD_CB, SD_CL, SD_HH, SD_OH, SD_
 #define SND_NOTE_CONGH 49
 #define SND_NOTE_SIM1 0                          /* the Simmons lanes' notes (as for the SDS-200 on the MPC) */
 #define SND_NOTE_SIM2 1
+
+/* the sampler (0.10.0) */
+#define SND_NSLOT 128                            /* sample slots: the built-in sounds from 0 (snd_kits.h) */
+#define SND_USER0 96                             /* the player's breaks from here */
+#define SND_NPAD 24                              /* pads, notes 36..59: 16 kit pads, then 8 slices */
+#define SND_CC_KIT 20                            /* the sampler's kit (0..) */
+#define SND_CC_BREAK 21                          /* its break: the built-in ones, then the player's (slot SND_USER0..) */
+typedef struct { const int16_t *pcm; uint32_t frames, rate; uint16_t bpm10; } snd_sample_t;   /* (fixed once set) */
+typedef struct {
+    const snd_sample_t *smp;                     /* what it plays (checked against its slot every block) */
+    uint32_t ip, end, fade;                      /* frame, the end (a slice's), frames of fade before it */
+    float fp, step, env, att, rdec, gain, pl, pr, last, click, cdec;
+    uint8_t slot, on, rel;
+} snd_pv_t;
 
 #define SND_QN 1024u                             /* the queue, messages (a power of two) */
 #define SND_PN 256                               /* messages taken from it, waiting for their frame */
@@ -61,6 +83,12 @@ typedef struct {
     uint8_t cc[128];                             /* the drums' controllers */
     snd_voice_t v[SND_NDRUM];
     uint32_t noise;
+    const snd_sample_t *slot[SND_NSLOT];         /* the sampler's sounds (atomic: set by the caller's loader) */
+    uint8_t scc[128];                            /* its controllers */
+    uint8_t lvl[16];                             /* each kit pad's level, 1..99 (poly pressure on note 60 + pad) */
+    float tempo;                                 /* the song's tempo (CC 14 / 15), 0 until sent */
+    snd_pv_t pv[SND_NPAD];
+    uint32_t epoch;                              /* (atomic) +1 after every snd_run */
 } snd_t;
 
 void snd_init(snd_t *s, int rate);               /* not while the audio thread runs */
@@ -75,3 +103,23 @@ int64_t snd_render(snd_t *s, float *lr, int n, int64_t t0);
 void snd_midi(snd_t *s, const uint8_t *m, int len);   /* a message, at once (the plug-in, tests) */
 void snd_run(snd_t *s, float *lr, int n);        /* n frames, no queue (adds nothing to lr: overwrites) */
 int snd_sounding(const snd_t *s);                /* voices sounding (tests, a meter) */
+
+/* The sampler's sounds. Off the audio thread: a WAV file's bytes (PCM 8 / 16 / 24 / 32-bit or float, any channels,
+ * mixed to mono) -> its frames and rate (0, or -1 when it isn't one), then decoded into the caller's buffer. */
+int snd_wav_info(const uint8_t *wav, size_t len, uint32_t *frames, uint32_t *rate);
+int snd_wav_decode(const uint8_t *wav, size_t len, int16_t *pcm, uint32_t frames);   /* frames decoded, or -1 */
+/* Any thread: a slot's sound (NULL: none). A replaced one is still read until snd_epoch has risen by 2 since: free
+ * it after that (or when no audio thread runs). */
+void snd_slot_set(snd_t *s, int slot, const snd_sample_t *d);
+const snd_sample_t *snd_slot_get(const snd_t *s, int slot);
+uint32_t snd_epoch(const snd_t *s);
+/* the built-in sounds' table (snd_kits.h): how many (0 sounds, 1 kits, 2 breaks), a name (0 a sound's file in the
+ * app's assets/kits/, 1 a kit's, 2 a break's; "" out of range), a sound's tempo (a break's BPM, 0 for a hit) */
+int snd_kits(int what);
+const char *snd_kits_name(int what, int i);
+int snd_kits_bpm(int slot);
+int snd_break_slot(int b);                       /* the slot of break b (CC 21's value), or -1 */
+/* a break's tempo x 10 from its file name (the last number 60-200 in it: "amen_175", "Think 113.8 bpm"), else 0;
+ * and a guess from its length (the bars, 1 2 4 or 8, that put it nearest 80-160 BPM) */
+int snd_name_bpm10(const char *name);
+int snd_guess_bpm10(uint32_t frames, uint32_t rate);

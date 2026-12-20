@@ -24,6 +24,9 @@ private const val NOT_HELD = -2
 private const val TO_ARP = -1
 const val RIG_VERSION = 3
 
+/** 0.10.0: the first ST-224-type instrument (the unit): the chop part's in a new setup. */
+val ST224_INDEX = INSTRUMENTS.indexOfFirst { it.dev == F.DV_ST224 }.coerceAtLeast(0)
+
 /** The JV-1010's placeholder channel before 0.2.1: a saved 6 on its first part was never set by hand. */
 const val OLD_JV_CHAN = 6
 
@@ -88,6 +91,7 @@ class Store(ctx: Context) {
     val target = mutableStateListOf<Int>()      // each part's instrument
     var keysTarget by mutableIntStateOf(0)      // the keyboard and the arpeggiator play this instrument
     var seqTarget by mutableIntStateOf(0)       // and the four-track sequencer this one
+    var chopTarget by mutableIntStateOf(ST224_INDEX)   // 0.10.0: the chop part plays on this ST-224 (or the built-in kits)
     var keyOct by mutableIntStateOf(0)
     var ccTarget by mutableIntStateOf(0)        // the controller sliders on the Control page
     val ccVals = mutableStateMapOf<String, Int>()  // and where they were left: "instrument key:cc" -> value
@@ -174,6 +178,7 @@ class Store(ctx: Context) {
             applyTanzSoundAtBar()
         } else if (id == F.STYLE || id == F.ROOT || id == F.MINOR || id == F.LOCKS || id == F.part(F.GP_DRUMS, F.PF_ON) || id == F.COWB_CHAN) applyTanzSound()   // (locks off: the style's sound back)
         if (id == F.TEMPO || id == F.STYLE) sendTempoAll()   // (0.5.7: a unit whose tempo follows the app's)
+        if (id == F.CHOPS) applyRig()                       // (0.10.0: the chop part may open the built-in kits)
     }
 
     // ------------------------------------------------------------------ the Tanzbär's sound per style and key --
@@ -207,8 +212,6 @@ class Store(ctx: Context) {
     /** The drum part's instrument is the ST-224 (0.5.5: its pads, holds and levels; the lane notes are its pads). */
     fun drumsOnSt224() = INSTRUMENTS[target[F.GP_DRUMS]].dev == F.DV_ST224
 
-    /** The ST-224's channel, 1..16. */
-    fun st224Chan() = INSTRUMENTS.indexOfFirst { it.dev == F.DV_ST224 }.let { if (it >= 0) chan[it] else 1 }
 
     /** The drums play on the Tanzbär (the part is on and its instrument is the Tanzbär). */
     private fun drumsOnTanz() =
@@ -323,7 +326,7 @@ class Store(ctx: Context) {
         }
         Native.nSet(F.KEYS_CHAN, chan[keysTarget] - 1)
         Native.nSet(F.SEQ_CH, chan[seqTarget] - 1)
-        INSTRUMENTS.indexOfFirst { it.dev == F.DV_ST224 }.takeIf { it >= 0 }?.let { Native.nSet(F.CHOP_CHAN, chan[it] - 1) }   // (the chop part: the ST-224's)
+        Native.nSet(F.CHOP_CHAN, chan[chopTarget] - 1)   // (the chop part: its ST-224's, 0.10.0 or the built-in kits')
         applySound()
         refreshAll()
         touch()
@@ -341,8 +344,33 @@ class Store(ctx: Context) {
     private val audioInfo = IntArray(8)
     private var audioPolled = 0L
 
-    /** The built-in instruments some part, the keys or the sequencer plays. */
-    fun builtInUsed() = (target.toList() + keysTarget + seqTarget).distinct().filter { INSTRUMENTS[it].out != F.SND_MIDI }
+    /** The built-in instruments some part, the keys, the sequencer or (while on) the chop part plays. */
+    fun builtInUsed() = (target.toList() + keysTarget + seqTarget + (if (vals[F.CHOPS] == 1) listOf(chopTarget) else emptyList()))
+        .distinct().filter { INSTRUMENTS[it].out != F.SND_MIDI }
+
+    /** 0.10.0: the built-in sampler's sounds (the app's and the player's breaks folder). */
+    val sounds by lazy { Sounds(app, prefs) }
+
+    /** The built-in kits' instrument, its kit and break (its controllers 20 and 21, saved like any page's), and the
+     *  break names to choose from: the built-in ones, then the player's. */
+    val kitsIndex = INSTRUMENTS.indexOfFirst { it.out == F.SND_SAMPLER }
+    val kitNames: List<String> by lazy { List(Native.nSndKits(1)) { Native.nSndKitsName(1, it) } }
+    private val builtInBreaks: List<String> by lazy { List(Native.nSndKits(2)) { Native.nSndKitsName(2, it) } }
+    fun breakNames(): List<String> =
+        builtInBreaks + sounds.userBreaks.map { "${it.name} (${it.bpm10 / 10} BPM, ${it.bars} bar${if (it.bars == 1) "" else "s"})" }
+    fun kitChoice() = if (kitsIndex < 0) 0 else ccVals["${INSTRUMENTS[kitsIndex].key}:${F.SND_CC_KIT}"] ?: 0
+    fun breakChoice() = if (kitsIndex < 0) 0 else ccVals["${INSTRUMENTS[kitsIndex].key}:${F.SND_CC_BREAK}"] ?: 0
+    fun setKit(k: Int) { if (kitsIndex >= 0) setCc(kitsIndex, F.SND_CC_KIT, k) }
+    fun setBreak(b: Int) { if (kitsIndex >= 0) setCc(kitsIndex, F.SND_CC_BREAK, b) }
+
+    /** The bars of the break the built-in kits chop (the player's; the built-in ones are a bar each). */
+    fun breakBars(): Int = sounds.userBreaks.getOrNull(breakChoice() - builtInBreaks.size)?.bars ?: 1
+
+    /** The chop part's ST-224 (the unit, or the built-in kits). */
+    fun chooseChopTarget(inst: Int) {
+        chopTarget = inst
+        applyRig()
+    }
 
     /** Each channel's kit (a built-in instrument in use takes its channel: what goes on it plays on the phone instead
      *  of going to MIDI out), and the audio out open while one is in use. Opened, the kit starts from its defaults:
@@ -426,6 +454,7 @@ class Store(ctx: Context) {
         DEFAULT_TARGET.forEachIndexed { p, t -> target[p] = t }
         keysTarget = 0
         seqTarget = 0
+        chopTarget = ST224_INDEX
         ccTarget = 0
         ccVals.clear()
         tanz.clear()
@@ -543,7 +572,8 @@ class Store(ctx: Context) {
     }
 
     /** The unit's own tempo follows the app's (the ST-224's effect BPM), when switched on on its page. */
-    fun tempoFollows(inst: Int) = ccVals["${INSTRUMENTS[inst].key}:tempo"] == 1
+    fun tempoFollows(inst: Int) =   // (0.10.0: the built-in instruments always: their breaks play at the song's tempo)
+        INSTRUMENTS[inst].out != F.SND_MIDI || ccVals["${INSTRUMENTS[inst].key}:tempo"] == 1
 
     fun setTempoFollows(inst: Int, on: Boolean) {
         ccVals["${INSTRUMENTS[inst].key}:tempo"] = if (on) 1 else 0
@@ -636,6 +666,7 @@ class Store(ctx: Context) {
             .putString("target_keys", target.joinToString(",") { INSTRUMENTS[it].key })
             .putString("keys_key", INSTRUMENTS[keysTarget].key)
             .putString("seq_key", INSTRUMENTS[seqTarget].key)
+            .putString("chop_key", INSTRUMENTS[chopTarget].key)
             .putString("cc_key", INSTRUMENTS[ccTarget].key)
             .putString("cc_vals", ccVals.entries.joinToString(",") { "${it.key}=${it.value}" })
             .putInt("keyOct", keyOct)
@@ -665,6 +696,7 @@ class Store(ctx: Context) {
             ?: prefs.getInt(oldName, 0).coerceIn(0, INSTRUMENTS.size - 1)
 
     fun load() {
+        sounds.start()                                      // (0.10.0: the built-in sampler's sounds, off the main thread)
         prefs.getString("fields", null)?.let { s ->
             val a = ints(s)
             // settings added since go at the end (F.HAT_DENS on): a shorter list from an older build is still good
@@ -704,6 +736,7 @@ class Store(ctx: Context) {
         }
         keysTarget = loadInst("keys_key", "keysTarget")
         seqTarget = loadInst("seq_key", "seqTarget")
+        chopTarget = instIndex(prefs.getString("chop_key", null))?.takeIf { INSTRUMENTS[it].dev == F.DV_ST224 } ?: ST224_INDEX
         ccTarget = instIndex(prefs.getString("cc_key", null)) ?: 0
         for ((k, v) in pairs(prefs.getString("cc_vals", null))) {
             val n = v.toIntOrNull() ?: continue

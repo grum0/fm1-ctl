@@ -297,6 +297,30 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.10.0** (Grumo, 2026-12-20, standalone round 2, with MPC plugin 0.7.8): **built-in kits and breaks**. A new
+instrument at the end of the list, *GEN-1 kits (built in)*, channel 11: a sampler laid out as the Zoom ST-224, so
+the core's ST-224 support drives it unchanged (pads 36-51 a kit, 52-59 the chop part's eight slices; each pad held
+as the unit's would be, at the level poly pressure sets; soft snares to the ghost-snare pad). Its sounds are
+Cut-A-Dor's factory library (Kid Bunka; every sound CC0, from Sonic Pi, VCSL, Karoryfer's Gogodze Phu Vol. II and
+Virtuosity Drums, sources in `tools/kits/samples.tsv`): 65 hits in six kits (Dusty, Studio, Vintage, Electro, Club,
+Heavy; `tools/kits/kits.tsv`) and Cut-A-Dor's 12 original breaks, in `app/src/main/assets/kits/` (1.9 MB).
+
+- Drums page: as the drums' instrument it shows *Kit*; under Chops, *Chops play on* (the ST-224 or the built-in
+  kits) and, on the kits, *Break*. The kits play a break's slices at the song's tempo (the tempo goes to them as to
+  the ST-224, CC 14 / 15; the pitch moves with it), and say which chop length plays a 2-, 4- or 8-bar break straight.
+- **Your own breaks**: Rig → Built-in sounds → *Choose the breaks folder* (Android's folder picker; the app keeps
+  the permission and reads the files where they are, copying nothing). Up to 32 WAVs, by name, any rate, mono or
+  stereo, 8- to 32-bit or float; the tempo from a number in the name ("amen_175"), else from the length. The
+  commercial breaks (CHOPPAH's classics) and Cyberworm's Amens (edits of the Winstons' record) go here: they are
+  not in the app or the repository.
+- `app/snd.c`: the sampler (24 pad voices, linear interpolation, a 1 ms fade in and 3 ms out so a slice doesn't
+  click), a WAV decoder (PCM 8/16/24/32-bit, float 32/64, any channels to mono, WAVE_FORMAT_EXTENSIBLE; bounds
+  checked, fuzzed in the test), sample slots the loader fills off the audio thread; a sound replaced while it plays
+  is stopped at the next block and freed once the engine's epoch has moved by two (`gen1_audio.c`).
+- `tools/kits/make_kits.py` writes `app/snd_kits.h` from `samples.tsv` and `kits.tsv` and checks every file against
+  its line (`check.sh`). `Sounds.kt` loads the sounds and the folder; `snd_test` checks every kit's pads, levels,
+  the gate, slices at the tempo, replacing, the decoder, and the engine playing the ST-224's part with chops.
+
 **0.9.2** (Grumo, 2026-12-20): four more sounds in the built-in drums. **A high tom and a high conga** of the kit's
 own, on notes 48 and 49: a fourth above the tom and a fifth above the conga (in key wherever the style tunes them),
 on the same tune, decay and pan controllers (the pan sets the pair a little apart). **The Simmons lanes' sounds**

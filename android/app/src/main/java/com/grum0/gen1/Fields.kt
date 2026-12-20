@@ -143,6 +143,10 @@ object F {
     const val PV_POLY = 2
     const val SND_MIDI = 0
     const val SND_DRUMS = 1
+    const val SND_SAMPLER = 2
+    const val SND_USER0 = 96
+    const val SND_CC_KIT = 20
+    const val SND_CC_BREAK = 21
     const val PK_CC = 0
     const val PK_PC = 1
     const val PK_TEMPO = 2

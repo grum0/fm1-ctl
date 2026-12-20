@@ -1,0 +1,82 @@
+# GEN-1's built-in sample sounds (app 0.10.0): Cut-A-Dor's factory library (github.com/kidbee85-beep/cut-a-dor-release,
+# by Kid Bunka), every sound CC0-1.0, copied unchanged into app/src/main/assets/kits/ (16-bit mono WAV). The slot is the
+# line's place: never reorder (a saved kit or break picks by slot); new sounds at the end. make_kits.py checks the
+# files and writes app/snd_kits.h. Sources as Cut-A-Dor recorded them (its sound-src/*provenance.json).
+# id	file	name	kind	rate	frames	bpm (breaks)	licence	source
+sp_bd_808	sp_bd_808.wav	808 Round	kick	16000	6720	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/bd_808.flac
+sp_bd_pure	sp_bd_pure.wav	Pure Sub	kick	16000	6080	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/bd_pure.flac
+sp_bd_boom	sp_bd_boom.wav	Boom Dust	kick	16000	12800	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/bd_boom.flac
+sp_bd_fat	sp_bd_fat.wav	Fat Punch	kick	16000	3200	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/bd_fat.flac
+gp_kick_dry	gp_kick_dry.wav	Dead Kick	kick	16000	7200	-	CC0-1.0	https://github.com/sfzinstruments/karoryfer.gogodze-phu-vol-ii/blob/69a0274cdc39c99c3098cde1bc3789690de86d62/Samples/kick_mic/ks_vl6_rr1.wav
+gp_kick_front	gp_kick_front.wav	Front Kick	kick	16000	8000	-	CC0-1.0	https://github.com/sfzinstruments/karoryfer.gogodze-phu-vol-ii/blob/69a0274cdc39c99c3098cde1bc3789690de86d62/Samples/front_mic/ks_vl5_rr2.wav
+gp_kick_retro	gp_kick_retro.wav	Retro Kick	kick	16000	6400	-	CC0-1.0	https://github.com/sfzinstruments/karoryfer.gogodze-phu-vol-ii/blob/69a0274cdc39c99c3098cde1bc3789690de86d62/Samples/retro_mic/ks_vl4_rr3.wav
+vd_kick_close	vd_kick_close.wav	Club Kick	kick	16000	7360	-	CC0-1.0	https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/kickmic/kick/kickmic_kick_snoff_vl4_rr1.flac
+vd_kick_ribbon	vd_kick_ribbon.wav	Ribbon Kick	kick	16000	8000	-	CC0-1.0	https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/mid/kick/mid_kick_snon_vl3_rr2.flac
+vd_kick_vintage	vd_kick_vintage.wav	Vintage Kick	kick	16000	7040	-	CC0-1.0	https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/lofi/kick/lofi_kick_snon_vl4_rr3.flac
+sp_bd_zome	sp_bd_zome.wav	Zome Kick	kick	16000	4800	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/bd_zome.flac
+sp_drum_bass_hard	sp_drum_bass_hard.wav	Acoustic Hard Kick	kick	16000	7040	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/drum_bass_hard.flac
+sp_drum_bass_soft	sp_drum_bass_soft.wav	Acoustic Soft Kick	kick	16000	4800	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/drum_bass_soft.flac
+sp_drum_heavy_kick	sp_drum_heavy_kick.wav	Heavy Kick	kick	16000	4323	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/drum_heavy_kick.flac
+sp_elec_hollow_kick	sp_elec_hollow_kick.wav	Hollow Electro Kick	kick	16000	2465	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/elec_hollow_kick.flac
+vc_concert_bass_drum	vc_concert_bass_drum.wav	Concert Bass Drum	kick	16000	7040	-	CC0-1.0	https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Bass%20Drum%201/BDrumNew_hit_v3_rr1_Sum.wav
+sp_drum_snare_hard	sp_drum_snare_hard.wav	Acoustic Hard Snare	snare	22050	7056	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/drum_snare_hard.flac
+sp_drum_snare_soft	sp_drum_snare_soft.wav	Acoustic Soft Snare	snare	22050	6941	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/drum_snare_soft.flac
+gp_snare_dead	gp_snare_dead.wav	Dead Snare	snare	22050	8820	-	CC0-1.0	https://github.com/sfzinstruments/karoryfer.gogodze-phu-vol-ii/blob/69a0274cdc39c99c3098cde1bc3789690de86d62/Samples/snare_mic/sc_vl6_rr1.wav
+gp_snare_retro	gp_snare_retro.wav	Retro Snare	snare	22050	9922	-	CC0-1.0	https://github.com/sfzinstruments/karoryfer.gogodze-phu-vol-ii/blob/69a0274cdc39c99c3098cde1bc3789690de86d62/Samples/retro_mic/sc_vl5_rr2.wav
+gp_snare_edge	gp_snare_edge.wav	Edge Snare	snare	22050	8820	-	CC0-1.0	https://github.com/sfzinstruments/karoryfer.gogodze-phu-vol-ii/blob/69a0274cdc39c99c3098cde1bc3789690de86d62/Samples/front_mic/se_vl5_rr1.wav
+vd_snare_close	vd_snare_close.wav	Club Snare	snare	22050	10584	-	CC0-1.0	https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/snaremic/snare/snaremic_snare_center_vl28.flac
+vd_snare_muted	vd_snare_muted.wav	Muted Snare	snare	22050	7056	-	CC0-1.0	https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/mid/snare/mid_snare_muted_vl14.flac
+vd_snare_vintage	vd_snare_vintage.wav	Vintage Rim	snare	22050	9261	-	CC0-1.0	https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/lofi/snare/lofi_snare_rimshot_vl12.flac
+sp_elec_hi_snare	sp_elec_hi_snare.wav	High Electro Snare	snare	22050	4352	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/elec_hi_snare.flac
+sp_elec_filt_snare	sp_elec_filt_snare.wav	Filtered Electro Snare	snare	22050	14333	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/elec_filt_snare.flac
+vc_modern_snare_two	vc_modern_snare_two.wav	Modern Snare Two	snare	22050	6615	-	CC0-1.0	https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Snare%20Drum%2C%20Modern%202/Snare3M_HitSN_v4_rr1_Mid.wav
+vc_modern_snare_three	vc_modern_snare_three.wav	Modern Snare Three	snare	22050	6615	-	CC0-1.0	https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Snare%20Drum%2C%20Modern%203/Snare4_HitSN_v4_rr1_Mid.wav
+sp_drum_cymbal_closed	sp_drum_cymbal_closed.wav	Studio Closed Hat	closed hat	22050	3528	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/drum_cymbal_closed.flac
+gp_hat_loose	gp_hat_loose.wav	Retro Loose Hat	open hat	22050	14332	-	CC0-1.0	https://github.com/sfzinstruments/karoryfer.gogodze-phu-vol-ii/blob/69a0274cdc39c99c3098cde1bc3789690de86d62/Samples/retro_mic/hl_vl3_rr2.wav
+sp_drum_cymbal_pedal	sp_drum_cymbal_pedal.wav	Studio Pedal Hat	closed hat	22050	3969	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/drum_cymbal_pedal.flac
+gp_hat_closed	gp_hat_closed.wav	Dead Closed Hat	closed hat	22050	4410	-	CC0-1.0	https://github.com/sfzinstruments/karoryfer.gogodze-phu-vol-ii/blob/69a0274cdc39c99c3098cde1bc3789690de86d62/Samples/oh_mic/hc_vl3_rr1.wav
+sp_hat_zild	sp_hat_zild.wav	Zild Hat	closed hat	22050	3969	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/hat_zild.flac
+gp_hat_retro	gp_hat_retro.wav	Retro Closed Hat	closed hat	22050	4851	-	CC0-1.0	https://github.com/sfzinstruments/karoryfer.gogodze-phu-vol-ii/blob/69a0274cdc39c99c3098cde1bc3789690de86d62/Samples/retro_mic/hc_vl4_rr2.wav
+gp_hat_foot	gp_hat_foot.wav	Foot Chick	closed hat	22050	4410	-	CC0-1.0	https://github.com/sfzinstruments/karoryfer.gogodze-phu-vol-ii/blob/69a0274cdc39c99c3098cde1bc3789690de86d62/Samples/oh_mic/hf_vl3_rr1.wav
+vd_hat_closed	vd_hat_closed.wav	Ribbon Closed	closed hat	22050	4851	-	CC0-1.0	https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/mid/hh/mid_hh_closed_vl3_rr1.flac
+sp_hat_yosh	sp_hat_yosh.wav	Yosh Hat	closed hat	22050	2920	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/hat_yosh.flac
+sp_tbd_perc_hat	sp_tbd_perc_hat.wav	The Black Dog Hat	closed hat	22050	2327	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/tbd_perc_hat.flac
+vd_hat_half	vd_hat_half.wav	Ribbon Half Hat	open hat	22050	15435	-	CC0-1.0	https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/mid/hh/mid_hh_half_vl3_rr2.flac
+vc_acoustic_closed_hat	vc_acoustic_closed_hat.wav	Acoustic Closed Hat	closed hat	22050	3969	-	CC0-1.0	https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Hi-Hat%20Cymbal/HiHat_HitC_v3_rr1_Mid.wav
+vc_group_clap	vc_group_clap.wav	Group Clap	clap	22050	5072	-	CC0-1.0	https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Claps/Clap_rr1.wav
+vc_solo_clap	vc_solo_clap.wav	Solo Clap	clap	22050	2853	-	CC0-1.0	https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Claps/SoloClap_vl3.wav
+vc_cross_stick_two	vc_cross_stick_two.wav	Cross Stick Two	rim	22050	3528	-	CC0-1.0	https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Snare%20Drum%2C%20Modern%202/Snare3M_Xstick_v2_rr1_Mid.wav
+vc_cross_stick_three	vc_cross_stick_three.wav	Cross Stick Three	rim	22050	5292	-	CC0-1.0	https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Snare%20Drum%2C%20Modern%203/Snare4_Xstick_v2_rr1_Mid.wav
+vc_rimshot_three	vc_rimshot_three.wav	Rimshot Three	rim	22050	8820	-	CC0-1.0	https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Snare%20Drum%2C%20Modern%203/Snare4_rimshot_v2_rr1_Mid.wav
+sp_perc_snap	sp_perc_snap.wav	Finger Snap One	clap	22050	3528	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/perc_snap.flac
+sp_perc_snap2	sp_perc_snap2.wav	Finger Snap Two	clap	22050	3528	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/perc_snap2.flac
+sp_drum_tom_lo_hard	sp_drum_tom_lo_hard.wav	Low Tom	tom	16000	7040	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/drum_tom_lo_hard.flac
+sp_drum_tom_mid_hard	sp_drum_tom_mid_hard.wav	Mid Tom	tom	16000	7040	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/drum_tom_mid_hard.flac
+sp_drum_tom_hi_hard	sp_drum_tom_hi_hard.wav	High Tom	tom	16000	7040	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/drum_tom_hi_hard.flac
+sp_elec_wood	sp_elec_wood.wav	Electro Wood	perc	16000	5440	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/elec_wood.flac
+sp_elec_bong	sp_elec_bong.wav	Electro Bong	perc	16000	3520	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/elec_bong.flac
+sp_tbd_perc_blip	sp_tbd_perc_blip.wav	The Black Dog Blip	perc	16000	1624	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/tbd_perc_blip.flac
+sp_tbd_perc_tap_1	sp_tbd_perc_tap_1.wav	The Black Dog Tap	perc	16000	1759	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/tbd_perc_tap_1.flac
+sp_drum_cowbell	sp_drum_cowbell.wav	Studio Cowbell	perc	16000	4480	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/drum_cowbell.flac
+vc_muted_cowbell	vc_muted_cowbell.wav	Muted Cowbell	perc	16000	3520	-	CC0-1.0	https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Cowbells/Cowbell2_Muted_v3_rr1_Mid.wav
+vc_small_shaker	vc_small_shaker.wav	Small Shaker	perc	22050	3939	-	CC0-1.0	https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Shaker%2C%20Small/Mid_ShakerHighFaster_Down_rr1.wav
+vc_large_shaker	vc_large_shaker.wav	Large Shaker	perc	22050	5513	-	CC0-1.0	https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Shaker%2C%20Large/LShaker_Shake1D_rr2_Mid.wav
+vc_tambourine_hit	vc_tambourine_hit.wav	Tambourine Hit	perc	22050	5733	-	CC0-1.0	https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Tambourine%201/Tamb1_Hit_v2_rr1_Mid.wav
+vc_high_bongo	vc_high_bongo.wav	High Bongo	perc	16000	4480	-	CC0-1.0	https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Bongos/BongoH_Hit1_v3_rr1_Mid.wav
+vc_open_conga	vc_open_conga.wav	Open Conga	perc	16000	5600	-	CC0-1.0	https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Conga/Conga_HitN_v3_rr1_Sum.wav
+vc_claves	vc_claves.wav	Claves	perc	16000	2880	-	CC0-1.0	https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Claves/Claves1_Hit_v3_rr1_Mid.wav
+vc_cajon_bass	vc_cajon_bass.wav	Cajon Bass	perc	16000	3840	-	CC0-1.0	https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Cajon/Cajon_hit1_f_rr1.wav
+vc_woodblock	vc_woodblock.wav	Woodblock	perc	16000	3200	-	CC0-1.0	https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Woodblock/wood_click_f_rr1.wav
+sp_drum_cymbal_open	sp_drum_cymbal_open.wav	Studio Open Hat	open hat	22050	15435	-	CC0-1.0	https://github.com/sonic-pi-net/sonic-pi/blob/7b39b6639705f801dd9d907d6c1715b8c795a376/etc/samples/drum_cymbal_open.flac
+cad_break_01	break_01.wav	DOJO DUST	break	16000	46829	82	CC0-1.0	Original Cut-A-Dor arrangement of bundled CC0 hits
+cad_break_02	break_02.wav	NIGHT BUS	break	16000	43636	88	CC0-1.0	Original Cut-A-Dor arrangement of bundled CC0 hits
+cad_break_03	break_03.wav	CONCRETE CUT	break	16000	40000	96	CC0-1.0	Original Cut-A-Dor arrangement of bundled CC0 hits
+cad_break_04	break_04.wav	SOUL POCKET	break	16000	50526	76	CC0-1.0	Original Cut-A-Dor arrangement of bundled CC0 hits
+cad_break_05	break_05.wav	ROOFTOP FUNK	break	16000	35556	108	CC0-1.0	Original Cut-A-Dor arrangement of bundled CC0 hits
+cad_break_06	break_06.wav	BROKEN HALO	break	16000	41739	92	CC0-1.0	Original Cut-A-Dor arrangement of bundled CC0 hits
+cad_break_07	break_07.wav	SUBWAY SWING	break	16000	44651	86	CC0-1.0	Original Cut-A-Dor arrangement of bundled CC0 hits
+cad_break_08	break_08.wav	SIDE A	break	16000	42667	90	CC0-1.0	Original Cut-A-Dor arrangement of bundled CC0 hits
+cad_break_09	break_09.wav	SIDE B	break	16000	38400	100	CC0-1.0	Original Cut-A-Dor arrangement of bundled CC0 hits
+cad_break_10	break_10.wav	IRON BOOM	break	16000	48000	80	CC0-1.0	Original Cut-A-Dor arrangement of bundled CC0 hits
+cad_break_11	break_11.wav	FAST HANDS	break	16000	32000	120	CC0-1.0	Original Cut-A-Dor arrangement of bundled CC0 hits
+cad_break_12	break_12.wav	LAST TRAIN	break	16000	34909	110	CC0-1.0	Original Cut-A-Dor arrangement of bundled CC0 hits

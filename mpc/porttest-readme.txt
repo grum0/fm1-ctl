@@ -408,7 +408,8 @@ back from the style); 0.7.4 Cowbell ch and Cowbell oct (NOTES): the cowbell to i
 picture knobs (Grumo, 2026-12-19); 0.7.6 black bakelite buttons with
 lamps, and faders for the density bars (Grumo's picks A and D); 0.7.7 one more instrument at the end of
 each part's list, GEN-1 drums (the app's built-in drums, from app 0.9.0): here, for now, it sends the
-Tanzbaer's notes and controls on channel 10 (the plugin playing them itself may come later).
+Tanzbaer's notes and controls on channel 10 (the plugin playing them itself may come later); 0.7.8 one
+more, GEN-1 kits (the app's built-in sampler, app 0.10.0): here, for now, the ST-224's MIDI on channel 11.
 
 Remove
 ------
