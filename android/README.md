@@ -298,6 +298,26 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.13.0** (2026-12-20, standalone round 5, part 1, moved forward by Grumo; with MPC plugin 0.7.11): **a built-in
+FM**, *GEN-1 FM (built in)*, channel 6 (the last spare one), in the Volca FM's place (`DV_VOLCAFM`: notes 24-96,
+the chords cut to three notes, the core's flourishes on the mod wheel). A six-operator FM synth playing DX7 voices,
+after Music Synthesizer for Android's model of the DX7 (as Dexed uses it): the 32 algorithms, feedback, the
+operators' envelopes with rate and level scaling, velocity, ratio and fixed frequencies, detune, the pitch envelope
+and the LFO (six waves, delay, pitch and amplitude depth). Its programs are **the GEN-1 Styles bank**, the 32 voices
+on Grumo's Volca FM: `tools/volcafm/make_volcafm.py` holds that bank's builder unchanged and writes both the bank
+(`gen1_styles_volcafm.syx`, now in the repository) and `app/snd_fm.h`; `check.sh` fails if either is stale. Program
+change 0-31 picks one, as on the Volca. Its page (`own/gen1fm.csv`): the program by name; the Volca's controllers:
+transpose (CC 40), the modulators' and carriers' attack and decay (42-45; 64 the program's own, higher slower or
+longer), the algorithm (48), LFO rate (46) and pitch depth (47), the last three replacing the program's until
+another program is chosen; the mod wheel (CC 1) adds vibrato, as the pajen firmware's default; volume 7. Six voices
+(the Volca has three; the rest let notes ring on as they fall), a seventh note taking the quietest one let go.
+**Program follows the style** (on its page, on by default): with a style change (at its bar line when changes wait
+for one), after a preset slot, and when it is picked for a part, the FM takes the Volca FM program the style guide
+names for the part it plays (`sounds.tsv` "#n", now also a table in `sound_data.h`; the core's `eng_style_prog`),
+or keeps its own where the guide names none. `snd_test`: all 32 programs sound and end, operators in tune (ratio,
+fixed, transposed), velocity, six voices, program change and the algorithm knob, the same every time; the engine
+playing G-funk and Detroit arps and new jack swing and electro chords on it with their programs.
+
 **0.12.0** (2026-12-20, standalone round 4, a scheduled run; with MPC plugin 0.7.10): **a built-in lead**, *GEN-1
 lead (built in)*, channel 5, in the Korg monologue's place (`DV_MONOLOGUE`: notes 24-96, accent at velocity 122,
 glide on legato, the core's filter moves on CC 43). On the monologue's own controllers (`own/gen1lead.csv`): VCO 1
@@ -655,6 +675,9 @@ effects. The rest of the generators (`app/gen.c`) and of the app is GPL-3.0-or-l
   (`app/grids_tables.h`); the Marble part follows Marbles' random generators
   (Bias, Shape, Steps, Déjà vu, the rhythm models; MIT licence, Emilie Gillet), written anew in `app/gen.c` from
   0.5.4.
+- **Music Synthesizer for Android** (Google Inc., Apache-2.0): the built-in FM (from 0.13.0) follows its model of
+  the DX7 (the algorithms' routing, the envelopes, the output level, velocity, key scaling, pitch envelope and LFO
+  tables), written anew in `app/snd.c`; the licence text ships in the APK under `assets/licenses/`.
 - **MIDI Guide** (https://midi.guide, Pencil Research and contributors, CC BY-SA 4.0): the controller maps of the
   Tanzbär Lite, MBase 11, Hades, Monologue, JV-1010 and Volca FM, copied unchanged in
   `tools/profiles/midiguide/` (with the licence) and turned into the instrument profiles from 0.5.7.

@@ -4,7 +4,9 @@
 sound for each style's drums, bass and melodic kick, chords, lead, and arp / Marble, plus a note) ->
 app/src/main/cpp/sound_data.h, the table the portable core hands out (eng_sound_hint), so the app and the MPC plugin
 show the same text. Run after editing sounds.tsv; commit the output. `--check` exits 1 if it is stale. Styles are
-matched to app/gen.h's style enum by name; a style without a row, or a row without six columns, is refused."""
+matched to app/gen.h's style enum by name; a style without a row, or a row without six columns, is refused.
+App 0.13.0: also, for the chords, lead and arp / Marble, the Volca FM program a cell names ("Volca FM: ... (#n ...)",
+the first #n; 0 none), which the built-in FM takes when its program follows the style (eng_style_prog)."""
 import os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -23,6 +25,16 @@ def enum_styles():
 
 def c_str(x):
     return '"' + x.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+
+def fm_prog(cell):
+    """The Volca FM program a cell names: the first #n after "Volca FM" (1-32), else 0."""
+    i = cell.find('Volca FM')
+    m = re.search(r'#(\d+)', cell[i:]) if i >= 0 else None
+    n = int(m.group(1)) if m else 0
+    if not 0 <= n <= 32:
+        sys.exit('sounds.tsv: a Volca FM program out of 1-32: ' + cell)
+    return n
 
 
 def main():
@@ -56,6 +68,12 @@ def main():
          'static const char *const SOUND_HINT[SOUND_NSTYLES][%d] = {' % len(COLS)]
     for s_ in styles:
         h.append('    /* %s */ {%s},' % (s_[3:], ', '.join(c_str(x) for x in rows[s_])))
+    h += ['};', '',
+          '/* (0.13.0) the Volca FM program (1-32, the GEN-1 Styles bank) each style names for its chords, lead and',
+          ' * arp / Marble; 0 none */',
+          'static const uint8_t SOUND_FMPROG[SOUND_NSTYLES][3] = {']
+    for s_ in styles:
+        h.append('    /* %s */ {%s},' % (s_[3:], ', '.join(str(fm_prog(rows[s_][c])) for c in (2, 3, 4))))
     h += ['};', '']
     data = '\n'.join(h).encode('utf-8')
     old = open(HC, 'rb').read() if os.path.exists(HC) else None

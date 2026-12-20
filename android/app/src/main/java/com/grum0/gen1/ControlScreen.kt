@@ -142,7 +142,10 @@ private fun InstrumentPage(s: Store, instNames: List<String>) {
         for ((sec, items) in prof.ccs.groupBy { it.section }) {
             if (sec.isNotEmpty()) Text(sec, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall, color = valueColor())
             for (c in items) when (c.kind) {
-                F.PK_PC -> Pick(c.name, c.options.getOrElse(s.pcValue(t)) { "${s.pcValue(t)}" }, c.options) { s.setPc(t, it) }
+                F.PK_PC -> {
+                    Pick(c.name, c.options.getOrElse(s.pcValue(t)) { "${s.pcValue(t)}" }, c.options) { s.setPc(t, it) }
+                    if (s.followsStyleKind(t)) SwitchRow("Program follows the style", s.progFollows(t)) { s.setProgFollows(t, it) }
+                }
                 F.PK_TEMPO -> SwitchRow("${c.name} (${s.vals[F.TEMPO]} BPM)", s.tempoFollows(t)) { s.setTempoFollows(t, it) }
                 else -> ValueSlider(
                     "${c.name}  (CC ${c.num})",

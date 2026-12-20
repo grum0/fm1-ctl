@@ -1,0 +1,12 @@
+manufacturer,device,section,parameter_name,parameter_description,cc_msb,cc_lsb,cc_min_value,cc_max_value,cc_default_value,nrpn_msb,nrpn_lsb,nrpn_min_value,nrpn_max_value,nrpn_default_value,orientation,notes,usage,kind,options
+GEN-1,GEN-1 FM (built in),Program,Program,"The GEN-1 Styles bank, as on the Volca FM (program change 0-31)",,,0,31,0,,,,,,0-based,app 0.13.0 (app/snd.c),,pc,Dilla EP|NJS EP|Funk Clav|Muted Clav|Blaxp Wah|BombSq Brs|BoomBp Brs|NeptClubBr|GoGo Brass|Mpls Stab|GFunk Bell|Dark Bell|Trap Pluck|Detrt Bell|Sonar Ping|Dusty Bell|Glitch FM|Madlib Org|WuTang Pno|Horror Pno|ElectroStb|Rave Stab|DubTch Chd|Vox Chop|Kraftw Arp|Italo Arp|Chip Sqr|Warp Arp|Timb Koto|LA Harp|Cold Glass|Melodica
+GEN-1,GEN-1 FM (built in),Program,Transpose,"64 none; up to 36 semitones either way",40,,0,127,64,,,,,,centered,,,cc,
+GEN-1,GEN-1 FM (built in),Envelopes,Modulator attack,"64 the program's own; higher slower",42,,0,127,64,,,,,,centered,,,cc,
+GEN-1,GEN-1 FM (built in),Envelopes,Modulator decay,"64 the program's own; higher longer (brighter for longer)",43,,0,127,64,,,,,,centered,,,cc,
+GEN-1,GEN-1 FM (built in),Envelopes,Carrier attack,"64 the program's own; higher slower",44,,0,127,64,,,,,,centered,,,cc,
+GEN-1,GEN-1 FM (built in),Envelopes,Carrier decay,"64 the program's own; higher longer",45,,0,127,64,,,,,,centered,,,cc,
+GEN-1,GEN-1 FM (built in),Program,Algorithm,"Replaces the program's (1-32 across the range) until another program is chosen",48,,0,127,0,,,,,,0-based,,,cc,
+GEN-1,GEN-1 FM (built in),LFO,LFO rate,"Replaces the program's until another program is chosen",46,,0,127,48,,,,,,0-based,,,cc,
+GEN-1,GEN-1 FM (built in),LFO,LFO pitch depth,"Replaces the program's until another program is chosen",47,,0,127,0,,,,,,0-based,,,cc,
+GEN-1,GEN-1 FM (built in),LFO,Mod wheel,"Pitch modulation (vibrato), as the pajen firmware's default",1,,0,127,0,,,,,,0-based,,,cc,
+GEN-1,GEN-1 FM (built in),Mix,Volume,"The FM's level",7,,0,127,100,,,,,,0-based,,,cc,

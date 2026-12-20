@@ -88,7 +88,9 @@ fun RigScreen(s: Store) {
                     "for the chop part. GEN-1 bass: a 303-style bass in the MB-33's place (accents and slides as the " +
                     "core sends them; its knobs on the Control page). GEN-1 kick: a melodic kick in the MBase's place, " +
                     "on its controllers. GEN-1 lead: a monologue-style lead on the monologue's controllers, bending as far " +
-                    "as the lead pitch bend range here. Choose them on Parts (the kits also under Drums → Chops).",
+                    "as the lead pitch bend range here. GEN-1 FM: a six-operator FM synth in the Volca FM's place, playing the " +
+                    "GEN-1 Styles bank (the 32 programs of your Volca), its program following the style unless switched off " +
+                    "on its page. Choose them on Parts (the kits also under Drums → Chops).",
                 style = MaterialTheme.typography.bodySmall,
             )
             val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { u ->
@@ -283,6 +285,8 @@ fun RigScreen(s: Store) {
                     "• Cut-A-Dor's sound library by Kid Bunka (CC0 1.0): the built-in kits' sounds and breaks, from " +
                     "Sonic Pi's samples (incl. The Black Dog's), VCSL (Sam Gossner), Karoryfer's Gogodze Phu Vol. II and " +
                     "Virtuosity Drums, each CC0; the sources are listed in the app's repository (android/tools/kits).\n" +
+                    "• Music Synthesizer for Android (Google Inc., Apache-2.0): the DX7 model the built-in FM follows " +
+                    "(algorithms, envelopes, scaling and LFO tables), written anew; licence text in assets/licenses.\n" +
                     "• MIDI Guide (midi.guide, Pencil Research and contributors, CC BY-SA 4.0): the controller maps " +
                     "of the Tanzbär Lite, MBase 11, Hades, Monologue, JV-1010 and Volca FM in the instrument profiles.\n" +
                     "• Fonts (SIL Open Font License 1.1): Barlow Condensed (The Barlow Project Authors) and Share Tech " +

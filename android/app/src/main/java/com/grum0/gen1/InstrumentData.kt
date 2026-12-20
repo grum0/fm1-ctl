@@ -19,6 +19,7 @@ val INSTRUMENTS = listOf(
     Instrument("gen1bass", "GEN-1 bass (built in)", F.DV_MB33, 14, F.SND_BASS),
     Instrument("gen1kick", "GEN-1 kick (built in)", F.DV_MBASE, 15, F.SND_KICK),
     Instrument("gen1lead", "GEN-1 lead (built in)", F.DV_MONOLOGUE, 5, F.SND_LEAD),
+    Instrument("gen1fm", "GEN-1 FM (built in)", F.DV_VOLCAFM, 6, F.SND_FM),
 )
 
 /** Each part's instrument in a new setup (drums, chords, arp, bass, lead, kick, Marble): the firmware's own pairing. */

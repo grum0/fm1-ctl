@@ -598,6 +598,12 @@ JNIEXPORT jstring JNICALL J(nSoundHint)(JNIEnv *env, jobject self, jint style, j
     (void)self;
     return (*env)->NewStringUTF(env, eng_sound_hint(style, what));
 }
+/* 0.13.0: a built-in kit's program for a style's part, -1 none */
+JNIEXPORT jint JNICALL J(nStyleProg)(JNIEnv *env, jobject self, jint style, jint part, jint kit)
+{
+    (void)env, (void)self;
+    return eng_style_prog(style, part, kit);
+}
 JNIEXPORT jint JNICALL J(nProfCc)(JNIEnv *env, jobject self, jint p, jint i, jint what)
 {
     (void)env, (void)self;

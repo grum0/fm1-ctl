@@ -15,6 +15,7 @@ gen1kits	GEN-1 kits (built in)	11	drum	1	own/gen1kits.csv	-	Kick 36,Snare 37,Cla
 gen1bass	GEN-1 bass (built in)	14	mono	1	own/gen1bass.csv	74	-
 gen1kick	GEN-1 kick (built in)	15	mono	1	own/gen1kick.csv	-	-
 gen1lead	GEN-1 lead (built in)	5	mono	1	own/gen1lead.csv	43	-
+gen1fm	GEN-1 FM (built in)	6	poly	1	own/gen1fm.csv	-	-
 rename	hades	1	Filter movement (mod wheel to a CV; depth on the trim knob)
 # The instrument list (0.6.6 / app 0.7.7: the one list for the app's Rig, the core and the MPC plugin; make_profiles.py
 # writes it into profile_data.h and the app's InstrumentData.kt). The app saves by key and the plugin its instrument
@@ -36,6 +37,7 @@ inst	gen1kits	GEN-1 kits	DV_ST224
 inst	gen1bass	GEN-1 bass	DV_MB33
 inst	gen1kick	GEN-1 kick	DV_MBASE
 inst	gen1lead	GEN-1 lead	DV_MONOLOGUE
+inst	gen1fm	GEN-1 FM	DV_VOLCAFM
 # 0.9.0: the built-in instruments, each a kit of the app's sound engine (app/snd.c, SND_* in snd.h) instead of
 # MIDI out: the part plays on the phone (its channel no longer goes to MIDI out).
 # out	key	kit
@@ -44,6 +46,7 @@ out	gen1kits	SND_SAMPLER
 out	gen1bass	SND_BASS
 out	gen1kick	SND_KICK
 out	gen1lead	SND_LEAD
+out	gen1fm	SND_FM
 # Each part's instrument in a new setup, by key, in the engine's part order (gen.h GP_*: drums, chords, arp, bass,
 # lead, kick, Marble): the firmware's own pairing.
 parts	tanzbar	jv1010	volca	mb33	monologue	mbase	jv1010b

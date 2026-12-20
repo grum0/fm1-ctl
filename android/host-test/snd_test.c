@@ -10,13 +10,17 @@
  * (in tune, the slide glides without starting the envelopes again, the accent louder, the gate, the same every
  * time) and the kick (its pitch follows the note, the fine tune, the decay); the engine playing bass styles. 0.12.0,
  * the lead (in tune, VCO 2's octave and pitch, the glide on legato and back to a held note, the envelope types, the
- * bend range by RPN 0, the same every time); the engine playing styles with the whole built-in band.
+ * bend range by RPN 0, the same every time); the engine playing styles with the whole built-in band. 0.13.0, the FM
+ * (every program of the GEN-1 Styles bank sounds and ends, operators in tune by ratio and fixed, transpose, velocity,
+ * six voices at most, program change and the algorithm knob, the same every time, its cost); the engine playing the
+ * arp and the chords on it with the style's program.
  *   run.sh builds it with every warning on and the sanitizers. */
 #define GEN_STANDALONE
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <time.h>
 #include "../../app/gen.c"
 #include "../app/src/main/cpp/gen1_engine.c"
 #include "../../app/snd.c"
@@ -72,6 +76,7 @@ static void kit(void)
     snd_set_chan(&S, 13, SND_BASS);
     snd_set_chan(&S, 14, SND_KICK);
     snd_set_chan(&S, 4, SND_LEAD);
+    snd_set_chan(&S, 5, SND_FM);
     for (int i = 0; i < snd_kits(0); i++)
         snd_slot_set(&S, i, PCM[i] ? &SMP[i] : 0);
 }
@@ -375,8 +380,18 @@ static void play_style(int style, const char *name, const char *dir, int skit, i
     eng_set(F_STYLE, style, vnow);
     bpm = eng_style_tempo(1);
     eng_set(F_TEMPO, bpm, vnow);
-    for (int p = 0; p < GEN_NPARTS; p++)          /* (band: the built-in bass and kick too, on their channels) */
-        eng_set(F_PART(p, PF_ON), p == GP_DRUMS || (band && (p == GP_BASS || p == GP_KICK)) || (band > 1 && p == GP_LEAD), vnow);
+    /* (band: the built-in bass and kick too, on their channels; 2 the lead; 3 the arp on the FM, 4 the chords on it) */
+    const int fmpart = band == 3 ? GP_ARP : band == 4 ? GP_CHORD : -1;
+    for (int p = 0; p < GEN_NPARTS; p++)
+        eng_set(F_PART(p, PF_ON), p == GP_DRUMS || (band && (p == GP_BASS || p == GP_KICK)) || (band > 1 && p == GP_LEAD) ||
+                p == fmpart, vnow);
+    if (fmpart >= 0) {                           /* (the app: the style's program, then the notes) */
+        const int prog = eng_style_prog(style, fmpart, SND_FM);
+        eng_set(F_PART(fmpart, PF_CHAN), 5, vnow);
+        eng_set(F_PART(fmpart, PF_DEV), DV_VOLCAFM, vnow);
+        CHECK(prog >= 0, "%s: no FM program for the part", name);
+        eng_send_now(0xC5, (uint8_t)(prog < 0 ? 0 : prog), 0, vnow);
+    }
     if (band) {
         eng_set(F_PART(GP_BASS, PF_CHAN), 13, vnow);
         eng_set(F_PART(GP_BASS, PF_DEV), DV_MB33, vnow);
@@ -793,12 +808,164 @@ static void test_lead(void)
     printf("  lead: in tune, VCO 2 octave, glide, last note, envelope types, bend range, the same every time\n");
 }
 
+
+static void fm_sine(int alg, int ratio, int fixed)   /* one operator (OP1), a sine: ratio, or fixed (100 Hz x 10^fine/100) */
+{
+    uint8_t b[128];
+    memset(b, 0, sizeof b);
+    for (int k = 0; k < 6; k++) {                /* (OP6 first) */
+        uint8_t *o = b + 17 * k;
+        o[0] = o[1] = o[2] = o[3] = 99;
+        o[4] = o[5] = o[6] = 99;                 /* (held at the top; let go, the release falls to 0) */
+        o[8] = 39;
+        o[12] = 7 << 3;                          /* (no detune) */
+        o[14] = k == 5 ? 99 : 0;
+        o[15] = (uint8_t)((k == 5 ? ratio : 1) << 1 | (k == 5 && fixed));
+    }
+    for (int i = 0; i < 4; i++)                  /* (the pitch envelope flat) */
+        b[102 + i] = 99, b[106 + i] = 50;
+    b[110] = (uint8_t)alg;
+    b[111] = 1 << 3;                             /* (key sync) */
+    b[112] = 35;
+    b[117] = 24;
+    snd_dx7_unpack(&S.fm.p, b);
+}
+
+static void test_fm(void)
+{
+    double f;
+    /* every program sounds (a chord), stays finite and in range, and ends after the release */
+    for (int p = 0; p < SNDFM_NVOICE; p++) {
+        float peak = 0.0f;
+        int finite = 1;
+        kit();
+        midi3(0xC5, p, 0);
+        CHECK(S.fm.prog == p, "program %d", p);
+        midi3(0x95, 60, 100), midi3(0x95, 64, 100), midi3(0x95, 67, 100);
+        snd_run(&S, buf, RATE / 2);
+        for (int i = 0; i < RATE; i++) {
+            if (!isfinite(buf[i]))
+                finite = 0;
+            if (fabsf(buf[i]) > peak)
+                peak = fabsf(buf[i]);
+        }
+        midi3(0x85, 60, 0), midi3(0x85, 64, 0), midi3(0x85, 67, 0);
+        for (int k = 0; k < 16; k++)
+            snd_run(&S, buf, RATE / 2);
+        CHECK(finite && peak > 0.05f && peak <= 1.0f, "FM %d %.10s: peak %.3f", p + 1, (const char *)SNDFM_BANK[p] + 118, peak);
+        CHECK(fm_sounding(&S) == 0, "FM %d %.10s: still sounding 8 s after the release", p + 1, (const char *)SNDFM_BANK[p] + 118);
+    }
+    /* in tune: a sine at the note's pitch, by ratio (x 2), fixed (1000 Hz), and transposed 36 semitones up */
+    kit();
+    fm_sine(31, 1, 0);
+    midi3(0x95, 69, 100);
+    snd_run(&S, buf, RATE / 2);
+    f = freq(buf, RATE / 10, RATE / 2);
+    CHECK(fabs(f / 440.0 - 1.0) < 0.003, "FM A4: %.2f Hz", f);
+    kit();
+    fm_sine(31, 2, 0);
+    midi3(0x95, 57, 100);
+    snd_run(&S, buf, RATE / 2);
+    f = freq(buf, RATE / 10, RATE / 2);
+    CHECK(fabs(f / 440.0 - 1.0) < 0.003, "FM ratio 2 on A3: %.2f Hz", f);
+    kit();
+    fm_sine(31, 3, 1);                           /* (fixed, coarse 3: 1000 Hz whatever the note) */
+    midi3(0x95, 40, 100);
+    snd_run(&S, buf, RATE / 2);
+    f = freq(buf, RATE / 10, RATE / 2);
+    CHECK(fabs(f / 1000.0 - 1.0) < 0.003, "FM fixed 1000 Hz: %.2f Hz", f);
+    kit();
+    midi3(0xB5, SND_F_TRANSPOSE, 127);
+    fm_sine(31, 1, 0);
+    midi3(0x95, 33, 100);
+    snd_run(&S, buf, RATE / 2);
+    f = freq(buf, RATE / 10, RATE / 2);
+    CHECK(fabs(f / 440.0 - 1.0) < 0.003, "FM transposed 36 up from A1: %.2f Hz", f);
+    /* velocity: the e-piano softer and darker played softly */
+    {
+        float pk[2];
+        for (int k = 0; k < 2; k++) {
+            kit();
+            midi3(0x95, 60, k ? 127 : 30);
+            snd_run(&S, buf, RATE / 4);
+            pk[k] = peak_of(buf, RATE / 4);
+        }
+        CHECK(pk[0] < 0.5f * pk[1], "FM velocity: %.3f at 30, %.3f at 127", pk[0], pk[1]);
+    }
+    /* six voices at most; a seventh note takes one */
+    kit();
+    midi3(0xC5, 17, 0);                          /* (Madlib Org: it holds) */
+    for (int n = 0; n < 8; n++)
+        midi3(0x95, 48 + 3 * n, 100);
+    snd_run(&S, buf, RATE / 4);
+    CHECK(fm_sounding(&S) == SND_FM_NV && isfinite(buf[0]), "FM voices: %d", fm_sounding(&S));
+    /* the algorithm knob replaces the program's, until another program is chosen; programs above 31: none */
+    kit();
+    midi3(0xB5, SND_F_ALGO, 127);
+    midi3(0x95, 60, 100);
+    CHECK(S.fm.v[0].alg == 31, "the algorithm knob: %d", S.fm.v[0].alg);
+    midi3(0xC5, 2, 0);
+    midi3(0xC5, 40, 0);
+    midi3(0x95, 62, 100);
+    CHECK(S.fm.prog == 2 && S.fm.v[1].alg == S.fm.p.alg && S.fm.p.alg == 2, "a program change: its own algorithm (%d)", S.fm.v[1].alg);
+    /* the same every time; and what six voices cost */
+    {
+        static float x1[RATE], x2[RATE];
+        for (int k = 0; k < 2; k++) {
+            kit();
+            midi3(0xC5, 5, 0);
+            midi3(0xB5, SND_F_WHEEL, 100);
+            midi3(0x95, 60, 127), midi3(0x95, 63, 90);
+            snd_run(&S, k ? x2 : x1, RATE / 2);
+        }
+        CHECK(memcmp(x1, x2, sizeof x1) == 0, "FM: two renders differ");
+    }
+    {
+        const clock_t c0 = clock();
+        kit();
+        midi3(0xC5, 17, 0);
+        for (int n = 0; n < 6; n++)
+            midi3(0x95, 48 + 4 * n, 100);
+        for (int k = 0; k < 20; k++)
+            snd_run(&S, buf, RATE / 2);
+        printf("  fm: 32 programs sound and end, in tune (ratio, fixed, transpose), velocity, six voices, programs and the\n"
+               "      algorithm knob, the same every time; six voices for 10 s: %.0f ms of CPU here (with the sanitizers)\n",
+               1000.0 * (double)(clock() - c0) / CLOCKS_PER_SEC);
+    }
+}
+
+static void fm_programs_wav(const char *dir)    /* each program: a chord, then three notes up, two seconds each */
+{
+    static float out[2 * RATE * 2 * SNDFM_NVOICE];
+    static const int chord[3] = {60, 63, 67}, line[3] = {72, 75, 79};
+    char path[512];
+    memset(out, 0, sizeof out);
+    for (int p = 0; p < SNDFM_NVOICE; p++) {
+        float *o = out + 2 * RATE * 2 * p;
+        kit();
+        midi3(0xC5, p, 0);
+        for (int k = 0; k < 3; k++)
+            midi3(0x95, chord[k], 100);
+        snd_run(&S, o, RATE * 6 / 10);
+        for (int k = 0; k < 3; k++)
+            midi3(0x85, chord[k], 0);
+        for (int k = 0; k < 3; k++) {
+            midi3(0x95, line[k], 90 + 10 * k);
+            snd_run(&S, o + 2 * (RATE * 6 / 10 + k * RATE / 5), RATE / 5);
+            midi3(0x85, line[k], 0);
+        }
+        snd_run(&S, o + 2 * (RATE * 12 / 10), RATE * 8 / 10);
+    }
+    snprintf(path, sizeof path, "%s/gen1-fm-programs.wav", dir);
+    wav(path, out, RATE * 2 * SNDFM_NVOICE);
+}
+
 int main(int argc, char **argv)
 {
     const char *dir = argc > 2 && !strcmp(argv[1], "wav") ? argv[2] : 0;
     load_assets();
     if (dir)
-        voices_wav(dir);
+        voices_wav(dir), fm_programs_wav(dir);
     printf("snd: the drum voices\n");
     test_voices();
     test_tune();
@@ -815,6 +982,8 @@ int main(int argc, char **argv)
     test_kick();
     printf("snd: the lead\n");
     test_lead();
+    printf("snd: the FM\n");
+    test_fm();
     printf("snd: the engine into the kit\n");
     play_style(GS_808, "808", dir, -1, -1, 0);
     play_style(GS_BOOMBAP, "boombap", dir, -1, -1, 0);
@@ -830,6 +999,11 @@ int main(int argc, char **argv)
     play_style(GS_GFUNK, "gfunk-band", dir, -1, -1, 2);
     play_style(GS_NEP_SYNTH, "synthfunk-band", dir, -1, -1, 2);
     play_style(GS_MPLS, "mpls-band", dir, -1, -1, 2);
+    printf("snd: the engine into the FM (the arp, the chords; the style's program)\n");
+    play_style(GS_GFUNK, "gfunk-fm", dir, -1, -1, 3);         /* (GFunk Bell) */
+    play_style(GS_DETROIT, "detroit-fm", dir, -1, -1, 3);     /* (Detrt Bell) */
+    play_style(GS_NJS, "njs-fm", dir, -1, -1, 4);             /* (NJS EP) */
+    play_style(GS_ELECTRO, "electro-fm", dir, -1, -1, 4);     /* (ElectroStb) */
     printf("snd: the engine into the sampler (the ST-224's part, chops)\n");
     play_style(GS_BOOMBAP, "boombap-dusty", dir, 0, 3, 0);     /* (Dusty, SOUL POCKET) */
     play_style(GS_DILLA, "dilla-vintage", dir, 2, 0, 0);       /* (Vintage, DOJO DUST) */

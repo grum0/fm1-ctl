@@ -135,7 +135,7 @@ enum { PC_KIND, PC_NUM, PC_LO, PC_HI, PC_DEF, PC_DRUM_NOTE };
  * plugin): in its order, by key, never reordered; each with a name, a short name (the plugin page), its device
  * (DV_*), default channel and profile (-1 none), and each part's instrument in a new setup. 0.9.0: its output,
  * SND_MIDI or a built-in kit (app/snd.h; the device it stands in for is its DV_*, so the core treats it as that). */
-#define ENG_NINST 15                                      /* (checked against the list when the core builds) */
+#define ENG_NINST 16                                      /* (checked against the list when the core builds) */
 enum { II_DEV, II_CHAN, II_PROF, II_OUT };
 enum { IS_KEY, IS_NAME, IS_SHORT };
 int eng_inst_count(void);
@@ -186,6 +186,9 @@ const char *eng_jv_part(int part);               /* a part's name in the perform
 /* 0.7.9: the style guide's suggested instrument and sound for a style's part (sound_data.h), text to show only */
 enum { SH_DRUMS, SH_BASS, SH_CHORDS, SH_LEAD, SH_ARP, SH_NOTE, SH_COUNT };   /* SH_BASS: bass and melodic kick; SH_ARP: arp and Marble */
 const char *eng_sound_hint(int style, int what);  /* UTF-8, "" if none */
+/* 0.13.0: the program a built-in kit (SND_* of app/snd.h) takes for a style's part (GP_*) when it follows the style:
+ * the built-in FM the Volca FM program the style guide names for that part (sound_data.h); -1 none (keep its own) */
+int eng_style_prog(int style, int part, int kit);
 void eng_panic(int64_t now);                     /* every note off; all notes off, all sound off, reset controllers
                                                   * and pitch bend centred on every channel (transport unchanged) */
 void eng_send_now(uint8_t st, uint8_t d1, uint8_t d2, int64_t now);   /* a message from the screen: keys, knobs, wheels */

@@ -1192,6 +1192,17 @@ const char *eng_sound_hint(int style, int what)
 {
     return style >= 0 && style < GEN_NSTYLES && what >= 0 && what < SH_COUNT ? SOUND_HINT[style][what] : "";
 }
+int eng_style_prog(int style, int part, int kit)
+{
+    int col;
+    if (style < 0 || style >= GEN_NSTYLES)
+        return -1;
+    if (kit == SND_FM) {                         /* (the guide's chords, lead, and arp / Marble columns) */
+        col = part == GP_CHORD ? 0 : part == GP_LEAD ? 1 : part == GP_ARP || part == GP_RAND ? 2 : -1;
+        return col < 0 ? -1 : (int)SOUND_FMPROG[style][col] - 1;
+    }
+    return -1;
+}
 
 /* 0.5.1, sound locks: the CC of each lock voice and the style's value for it (with the player's offset), when the
  * drums play on the Tanzbär; no CCs otherwise (other devices once their profiles exist) */

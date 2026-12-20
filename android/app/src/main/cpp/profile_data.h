@@ -200,6 +200,17 @@ static const prof_cc_t PROF_CC[] = {
     {"Drive", "General", "", PK_CC, 28, 0, 127, 20},
     {"Glide", "General", "", PK_CC, 5, 0, 127, 20},
     {"Volume", "General", "", PK_CC, 7, 0, 127, 100},
+    {"Program", "Program", "Dilla EP|NJS EP|Funk Clav|Muted Clav|Blaxp Wah|BombSq Brs|BoomBp Brs|NeptClubBr|GoGo Brass|Mpls Stab|GFunk Bell|Dark Bell|Trap Pluck|Detrt Bell|Sonar Ping|Dusty Bell|Glitch FM|Madlib Org|WuTang Pno|Horror Pno|ElectroStb|Rave Stab|DubTch Chd|Vox Chop|Kraftw Arp|Italo Arp|Chip Sqr|Warp Arp|Timb Koto|LA Harp|Cold Glass|Melodica", PK_PC, 0, 0, 31, 0},
+    {"Transpose", "Program", "", PK_CC, 40, 0, 127, 64},
+    {"Modulator attack", "Envelopes", "", PK_CC, 42, 0, 127, 64},
+    {"Modulator decay", "Envelopes", "", PK_CC, 43, 0, 127, 64},
+    {"Carrier attack", "Envelopes", "", PK_CC, 44, 0, 127, 64},
+    {"Carrier decay", "Envelopes", "", PK_CC, 45, 0, 127, 64},
+    {"Algorithm", "Program", "", PK_CC, 48, 0, 127, 0},
+    {"LFO rate", "LFO", "", PK_CC, 46, 0, 127, 48},
+    {"LFO pitch depth", "LFO", "", PK_CC, 47, 0, 127, 0},
+    {"Mod wheel", "LFO", "", PK_CC, 1, 0, 127, 0},
+    {"Volume", "Mix", "", PK_CC, 7, 0, 127, 100},
 };
 static const prof_drum_t PROF_DRUM[] = {
     {"Kick", 36},
@@ -292,8 +303,9 @@ static const prof_t PROF[] = {
     {"gen1bass", "GEN-1 bass (built in)", "own/gen1bass.csv", 14, PV_MONO, 1, 74, 156, 8, 74, 0},
     {"gen1kick", "GEN-1 kick (built in)", "own/gen1kick.csv", 15, PV_MONO, 1, -1, 164, 8, 74, 0},
     {"gen1lead", "GEN-1 lead (built in)", "own/gen1lead.csv", 5, PV_MONO, 1, 43, 172, 24, 74, 0},
+    {"gen1fm", "GEN-1 FM (built in)", "own/gen1fm.csv", 6, PV_POLY, 1, -1, 196, 11, 74, 0},
 };
-#define PROF_N 14
+#define PROF_N 15
 
 /* The instrument list: key, name, short name (the plugin page), device, default channel, profile (-1 none),
  * output (SND_MIDI, or a built-in kit). */
@@ -313,8 +325,9 @@ static const inst_t INST_DATA[] = {
     {"gen1bass", "GEN-1 bass (built in)", "GEN-1 bass", DV_MB33, 14, 11, SND_BASS},
     {"gen1kick", "GEN-1 kick (built in)", "GEN-1 kick", DV_MBASE, 15, 12, SND_KICK},
     {"gen1lead", "GEN-1 lead (built in)", "GEN-1 lead", DV_MONOLOGUE, 5, 13, SND_LEAD},
+    {"gen1fm", "GEN-1 FM (built in)", "GEN-1 FM", DV_VOLCAFM, 6, 14, SND_FM},
 };
-#define INST_N 15
+#define INST_N 16
 /* Each part's instrument in a new setup, in the engine's part order (an index into INST_DATA). */
 static const uint8_t INST_PART_DEFAULT[] = {0, 5, 7, 2, 4, 1, 6};
 

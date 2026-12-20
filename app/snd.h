@@ -27,6 +27,12 @@
  * 2-pole low-pass, the drive, one envelope (gate, A/G/D or A/D) on the cutoff or the pitch, an LFO (one-shot, slow,
  * fast) on the cutoff, the shape or the pitch; last-note priority, a glide on legato notes, the bend range by RPN 0.
  *
+ * Kit 6, the FM (app 0.13.0): a six-operator FM synth standing in for the Korg Volca FM, playing DX7 voices: program
+ * change 0-31 picks one of the GEN-1 Styles bank's 32 (snd_fm.h, the bank on Grumo's Volca), and the Volca's controllers
+ * move it (snd.h SND_F_*: transpose, the modulators' and carriers' attack and decay, LFO rate and pitch depth, the
+ * algorithm; the mod wheel the pitch modulation, as on the pajen firmware). The operators, envelopes, LFO and pitch
+ * envelope follow Music Synthesizer for Android's model of the DX7 (as Dexed does).
+ *
  * Portable C, float. No allocation, no locks, no I/O: snd_render and snd_run are for the audio thread. Messages
  * reach it through a queue, stamped with the time they should sound (the caller's clock, ns): snd_push from one
  * writer at a time (the caller serialises its writers, e.g. under the engine's mutex), snd_render from the audio
@@ -36,8 +42,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { SND_MIDI, SND_DRUMS, SND_SAMPLER, SND_BASS, SND_KICK, SND_LEAD, SND_NKIT };   /* an instrument's output: MIDI out, or a
-                                                                          * built-in kit */
+enum { SND_MIDI, SND_DRUMS, SND_SAMPLER, SND_BASS, SND_KICK, SND_LEAD, SND_FM, SND_NKIT };   /* an instrument's output: MIDI
+                                                                                   * out, or a built-in kit */
 /* the bass's controllers (0.11.0; 74 is also its filter for the core's macro) */
 enum { SND_B_ENV = 12, SND_B_ACCENT = 16, SND_B_DRIVE = 17, SND_B_WAVE = 70, SND_B_RES = 71, SND_B_CUTOFF = 74,
        SND_B_DECAY = 75 };
@@ -46,6 +52,10 @@ enum { SND_L_GLIDE = 5, SND_L_ATTACK = 16, SND_L_DECAY = 17, SND_L_LFORATE = 24,
        SND_L_DRIVE = 28, SND_L_V2PITCH = 35, SND_L_V1SHAPE = 36, SND_L_V2SHAPE = 37, SND_L_V1LEVEL = 39,
        SND_L_V2LEVEL = 40, SND_L_CUTOFF = 43, SND_L_RES = 44, SND_L_V2OCT = 49, SND_L_V1WAVE = 50, SND_L_V2WAVE = 51,
        SND_L_LFOTGT = 56, SND_L_LFOWAVE = 58, SND_L_LFOMODE = 59, SND_L_SYNC = 60, SND_L_EGTYPE = 61, SND_L_EGTGT = 62 };
+/* the FM's (0.13.0): the Volca FM's numbers (and the pajen firmware's mod wheel, to the pitch modulation depth) */
+enum { SND_F_WHEEL = 1, SND_F_TRANSPOSE = 40, SND_F_MATTACK = 42, SND_F_MDECAY = 43, SND_F_CATTACK = 44, SND_F_CDECAY = 45,
+       SND_F_LFORATE = 46, SND_F_LFOPITCH = 47, SND_F_ALGO = 48 };
+#define SND_FM_NV 6                              /* the FM's voices (the Volca has 3: the rest ring on as they fall) */
 
 /* the drums' voices, and the Tanzbär Lite's note for each (36 kick ... 47 cymbal; 42 plays nothing). 0.9.2: a
  * high tom and a high conga of the kit's own (a fourth and a fifth above the Tanzbär's one tom and one conga, on the
@@ -90,6 +100,31 @@ typedef struct {                                 /* the lead's voice (0.12.0) */
     snd_svf_t f;
     uint8_t note, gate, stage, held[8], nheld, rpn[2], brange, lfo_done;
 } snd_lead_t;
+typedef struct {                                 /* a DX7 voice, unpacked (0.13.0); [k] OP6 first, as stored */
+    uint8_t r[6][4], l[6][4], bp[6], ld[6], rd[6], lc[6], rc[6], rs[6], det[6], kvs[6], ams[6], ol[6], mode[6],
+        coarse[6], fine[6];
+    uint8_t pr[4], pl[4], alg, fb, oks, lspeed, ldelay, lpmd, lamd, lsync, lwave, lpms, trans;
+} snd_dx7_t;
+typedef struct {                                 /* an FM voice: six operators (0.13.0) */
+    uint32_t ph[6];                              /* phases (cycles, Q32) */
+    float inc[6];                                /* steps per frame at the note's pitch (Q32 cycles) */
+    float lv[6], tg[6], rt[6], olv[6];           /* envelopes, in 1/256 octave: level, stage target, step, the
+                                                  * operator's output level (OL, key scaling, velocity) */
+    uint8_t er[6][4], el[6][4], st[6], up[6];    /* its rates and levels, stage (4 done), rising */
+    float fb0, fb1, pe, pt, prt;                 /* feedback; the pitch envelope (octaves), its target and step */
+    float last, click, cdec;
+    uint32_t age;
+    uint8_t pr[4], pl[4], ps, alg, fbs, ams[6], qrs[6], note, down, on, car;   /* (car: the carriers, a bit
+                                                                                    *  each) */
+} snd_fmv_t;
+typedef struct {                                 /* the FM kit */
+    snd_fmv_t v[SND_FM_NV];
+    snd_dx7_t p;                                 /* the program playing */
+    uint32_t lph, linc, age;                     /* the LFO (one for all voices, as the DX7's) */
+    float ld, ldinc, bend;                       /* its delay (0..1 the fade in), the bend (octaves) */
+    float dcx, dcy;                              /* the DC blocker after it (feedback leaves some) */
+    uint8_t prog, lrand, lsh;
+} snd_fm_t;
 typedef struct {                                 /* the kick's voice (0.11.0) */
     float ph, f, sweep, sdec, amp, dec, nz, ndec, pulse, pdec, drive, gain, last, click, cdec;
     snd_svf_t lp, bp;
@@ -133,6 +168,9 @@ typedef struct {
     snd_kick_t kick;
     uint8_t lcc[128];                            /* the lead's (0.12.0) */
     snd_lead_t lead;
+    float sint[1025];                            /* a sine cycle (0.13.0, the FM's operators) */
+    uint8_t fcc[128];                            /* the FM's controllers (255: not sent, the program's own) */
+    snd_fm_t fm;
 } snd_t;
 
 void snd_init(snd_t *s, int rate);               /* not while the audio thread runs */
@@ -147,6 +185,7 @@ int64_t snd_render(snd_t *s, float *lr, int n, int64_t t0);
 void snd_midi(snd_t *s, const uint8_t *m, int len);   /* a message, at once (the plug-in, tests) */
 void snd_run(snd_t *s, float *lr, int n);        /* n frames, no queue (adds nothing to lr: overwrites) */
 int snd_sounding(const snd_t *s);                /* voices sounding (tests, a meter) */
+void snd_dx7_unpack(snd_dx7_t *p, const uint8_t *packed);   /* (0.13.0) a DX7 voice of 128 bytes (a bank's) */
 
 /* The sampler's sounds. Off the audio thread: a WAV file's bytes (PCM 8 / 16 / 24 / 32-bit or float, any channels,
  * mixed to mono) -> its frames and rate (0, or -1 when it isn't one), then decoded into the caller's buffer. */

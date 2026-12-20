@@ -3,6 +3,7 @@
 #include "snd.h"
 #include "snd_tanz.h"
 #include "snd_kits.h"
+#include "snd_fm.h"
 #include <math.h>
 #include <string.h>
 
@@ -1125,6 +1126,435 @@ static void lead_midi(snd_t *s, const uint8_t *m, int len)
     }
 }
 
+/* -------------------------------------------------------------------------------------- the FM (0.13.0) --- */
+
+/* The DX7's model, after Music Synthesizer for Android (Google, Apache-2.0; as Dexed uses it): levels in 1/256 octave
+ * (0.0235 dB), 3840 the loudest, an operator's amplitude 2^(level / 256 - 14), so at its loudest a modulator moves its
+ * carrier's phase by two cycles. Each algorithm's operators, OP6 first: bits 0-1 the bus it writes (0 the output, 1
+ * or 2 a bus), 4 adds to it, bits 4-5 the bus it reads, 6 and 7 its feedback. */
+static const uint8_t FM_ALG[32][6] = {
+    {0xc1, 0x11, 0x11, 0x14, 0x01, 0x14}, {0x01, 0x11, 0x11, 0x14, 0xc1, 0x14}, {0xc1, 0x11, 0x14, 0x01, 0x11, 0x14},
+    {0xc1, 0x11, 0x94, 0x01, 0x11, 0x14}, {0xc1, 0x14, 0x01, 0x14, 0x01, 0x14}, {0xc1, 0x94, 0x01, 0x14, 0x01, 0x14},
+    {0xc1, 0x11, 0x05, 0x14, 0x01, 0x14}, {0x01, 0x11, 0xc5, 0x14, 0x01, 0x14}, {0x01, 0x11, 0x05, 0x14, 0xc1, 0x14},
+    {0x01, 0x05, 0x14, 0xc1, 0x11, 0x14}, {0xc1, 0x05, 0x14, 0x01, 0x11, 0x14}, {0x01, 0x05, 0x05, 0x14, 0xc1, 0x14},
+    {0xc1, 0x05, 0x05, 0x14, 0x01, 0x14}, {0xc1, 0x05, 0x11, 0x14, 0x01, 0x14}, {0x01, 0x05, 0x11, 0x14, 0xc1, 0x14},
+    {0xc1, 0x11, 0x02, 0x25, 0x05, 0x14}, {0x01, 0x11, 0x02, 0x25, 0xc5, 0x14}, {0x01, 0x11, 0x11, 0xc5, 0x05, 0x14},
+    {0xc1, 0x14, 0x14, 0x01, 0x11, 0x14}, {0x01, 0x05, 0x14, 0xc1, 0x14, 0x14}, {0x01, 0x14, 0x14, 0xc1, 0x14, 0x14},
+    {0xc1, 0x14, 0x14, 0x14, 0x01, 0x14}, {0xc1, 0x14, 0x14, 0x01, 0x14, 0x04}, {0xc1, 0x14, 0x14, 0x14, 0x04, 0x04},
+    {0xc1, 0x14, 0x14, 0x04, 0x04, 0x04}, {0xc1, 0x05, 0x14, 0x01, 0x14, 0x04}, {0x01, 0x05, 0x14, 0xc1, 0x14, 0x04},
+    {0x04, 0xc1, 0x11, 0x14, 0x01, 0x14}, {0xc1, 0x14, 0x01, 0x14, 0x04, 0x04}, {0x04, 0xc1, 0x11, 0x14, 0x04, 0x04},
+    {0xc1, 0x14, 0x04, 0x04, 0x04, 0x04}, {0xc4, 0x04, 0x04, 0x04, 0x04, 0x04}};
+static const uint8_t FM_VEL[64] = {0,   70,  86,  97,  106, 114, 121, 126, 132, 138, 142, 148, 152, 156, 160, 163,
+                                   166, 170, 173, 174, 178, 181, 184, 186, 189, 190, 194, 196, 198, 200, 202, 205,
+                                   206, 209, 211, 214, 216, 218, 220, 222, 224, 225, 227, 229, 230, 232, 233, 235,
+                                   237, 238, 240, 241, 242, 243, 244, 246, 246, 248, 249, 250, 251, 252, 253, 254};
+static const uint8_t FM_EXPSCALE[33] = {0,  1,  2,  3,  4,  5,  6,  7,   8,   9,   11,  14,  16,  19,  23,  27, 33,
+                                        39, 47, 56, 66, 80, 94, 112, 133, 158, 187, 224, 255, 255, 255, 255, 255};
+static const int8_t FM_PEGLEVEL[100] = {
+    -128, -116, -104, -95, -85, -76, -68, -61, -56, -52, -49, -46, -43, -41, -39, -37, -35, -33, -32, -31,
+    -30,  -29,  -28,  -27, -26, -25, -24, -23, -22, -21, -20, -19, -18, -17, -16, -15, -14, -13, -12, -11,
+    -10,  -9,   -8,   -7,  -6,  -5,  -4,  -3,  -2,  -1,  0,   1,   2,   3,   4,   5,   6,   7,   8,   9,
+    10,   11,   12,   13,  14,  15,  16,  17,  18,  19,  20,  21,  22,  23,  24,  25,  26,  27,  28,  29,
+    30,   31,   32,   33,  34,  35,  38,  40,  43,  46,  49,  53,  58,  65,  73,  82,  92,  103, 115, 127};
+static const uint8_t FM_PEGRATE[100] = {
+    1,  2,  3,  3,  4,  4,  5,  5,  6,  6,  7,  7,  8,  8,  9,  9,  10,  10,  11,  11,  12,  12,  13,  13,  14,
+    14, 15, 16, 16, 17, 18, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,  30,  31,  33,  34,  36,  37,  38,  39,
+    41, 42, 44, 46, 47, 49, 51, 53, 54, 56, 58, 60, 62, 64, 66, 68, 70,  72,  74,  76,  79,  82,  85,  88,  91,
+    94, 98, 102, 106, 110, 115, 120, 125, 130, 135, 141, 147, 153, 159, 165, 171, 178, 185, 193, 202, 211, 232, 243, 254, 255};
+static const uint8_t FM_PMS[8] = {0, 10, 20, 33, 55, 92, 153, 255};
+static const float FM_AMS[4] = {0.0f, 0.2588f, 0.4274f, 1.0f};
+#define FM_GAIN 0.22f
+
+void snd_dx7_unpack(snd_dx7_t *p, const uint8_t *b)
+{
+    for (int k = 0; k < 6; k++) {                /* (17 bytes an operator, OP6 first) */
+        const uint8_t *o = b + 17 * k;
+        for (int i = 0; i < 4; i++)
+            p->r[k][i] = (uint8_t)(o[i] > 99 ? 99 : o[i]), p->l[k][i] = (uint8_t)(o[4 + i] > 99 ? 99 : o[4 + i]);
+        p->bp[k] = (uint8_t)(o[8] > 99 ? 99 : o[8]);
+        p->ld[k] = (uint8_t)(o[9] > 99 ? 99 : o[9]);
+        p->rd[k] = (uint8_t)(o[10] > 99 ? 99 : o[10]);
+        p->lc[k] = o[11] & 3;
+        p->rc[k] = (o[11] >> 2) & 3;
+        p->rs[k] = o[12] & 7;
+        p->det[k] = (uint8_t)((o[12] >> 3) & 15) > 14 ? 14 : (o[12] >> 3) & 15;
+        p->ams[k] = o[13] & 3;
+        p->kvs[k] = (o[13] >> 2) & 7;
+        p->ol[k] = (uint8_t)(o[14] > 99 ? 99 : o[14]);
+        p->mode[k] = o[15] & 1;
+        p->coarse[k] = (o[15] >> 1) & 31;
+        p->fine[k] = (uint8_t)(o[16] > 99 ? 99 : o[16]);
+    }
+    for (int i = 0; i < 4; i++)
+        p->pr[i] = (uint8_t)(b[102 + i] > 99 ? 99 : b[102 + i]), p->pl[i] = (uint8_t)(b[106 + i] > 99 ? 99 : b[106 + i]);
+    p->alg = b[110] & 31;
+    p->fb = b[111] & 7;
+    p->oks = (b[111] >> 3) & 1;
+    p->lspeed = (uint8_t)(b[112] > 99 ? 99 : b[112]);
+    p->ldelay = (uint8_t)(b[113] > 99 ? 99 : b[113]);
+    p->lpmd = (uint8_t)(b[114] > 99 ? 99 : b[114]);
+    p->lamd = (uint8_t)(b[115] > 99 ? 99 : b[115]);
+    p->lsync = b[116] & 1;
+    p->lwave = (uint8_t)(((b[116] >> 1) & 7) > 5 ? 5 : (b[116] >> 1) & 7);
+    p->lpms = (b[116] >> 4) & 7;
+    p->trans = (uint8_t)(b[117] > 48 ? 48 : b[117]);
+}
+
+static float fexp2(float x)                      /* 2^x (x above -100), to about 1e-4 */
+{
+    union { float f; int32_t i; } u;
+    float fi, f;
+    if (x < -100.0f)
+        return 0.0f;
+    fi = floorf(x);
+    f = x - fi;
+    u.i = ((int32_t)fi + 127) << 23;
+    return u.f * (1.0f + f * (0.6951786f + f * (0.2262203f + f * 0.0782133f)));
+}
+
+static float fsin(const snd_t *s, uint32_t ph)  /* sin(2 pi ph / 2^32) */
+{
+    const uint32_t i = ph >> 22;
+    const float a = s->sint[i], fr = (float)(ph & 0x3FFFFFu) * (1.0f / 4194304.0f);
+    return a + (s->sint[i + 1] - a) * fr;
+}
+
+static int fm_scaleout(int ol)                   /* an output level 0-99 to its log scale (0-127) */
+{
+    static const uint8_t lo[20] = {0, 5, 9, 13, 17, 20, 23, 25, 27, 29, 31, 33, 35, 37, 39, 41, 42, 43, 45, 46};
+    return ol < 0 ? 0 : ol >= 20 ? 28 + ol : lo[ol];
+}
+
+static int fm_curve(int group, int depth, int curve)
+{
+    int v = curve == 0 || curve == 3 ? (group * depth * 329) >> 12
+                                     : (FM_EXPSCALE[group > 32 ? 32 : group] * depth * 329) >> 15;
+    return curve < 2 ? -v : v;
+}
+
+static void fm_stage(const snd_t *s, snd_fmv_t *v, int k, int st)   /* an operator's envelope to stage st */
+{
+    v->st[k] = (uint8_t)st;
+    if (st < 4) {
+        int q, t = (fm_scaleout(v->el[k][st]) >> 1) * 64 + (int)v->olv[k] - 4256;
+        v->tg[k] = (float)(t < 16 ? 16 : t);
+        v->up[k] = v->tg[k] > v->lv[k];
+        q = ((v->er[k][st] * 41) >> 6) + v->qrs[k];
+        if (q > 63)
+            q = 63;
+        v->rt[k] = (float)(4 + (q & 3)) * ldexpf(1.0f, (q >> 2) - 14) * (44100.0f * s->inv);
+    }
+}
+
+static void fm_pstage(const snd_t *s, snd_fmv_t *v, int st)          /* the pitch envelope to stage st */
+{
+    v->ps = (uint8_t)st;
+    if (st < 4) {
+        v->pt = (float)FM_PEGLEVEL[v->pl[st]] * (1.0f / 32.0f);
+        v->prt = (float)FM_PEGRATE[v->pr[st]] * (1.0f / 21.3f) * s->inv;
+    }
+}
+
+/* A voice starts: p's program, its pitch moved by trans semitones, and the attack and decay rates moved (the Volca's
+ * knobs: 64 the program's own; [0] the modulators' attack, [1] their decay, [2] [3] the carriers') */
+static void fm_start(snd_t *s, snd_fmv_t *v, const snd_dx7_t *p, int note, int vel, int trans, const uint8_t ad[4],
+                     int alg)
+{
+    const uint8_t *fl = FM_ALG[alg & 31];
+    int n = note + (int)p->trans - 24 + trans, x;
+    float lf;
+    n = n < 0 ? 0 : n > 127 ? 127 : n;
+    lf = 8.78136f + ((float)n - 69.0f) / 12.0f;  /* (log2 of the note's frequency) */
+    if (v->on && v->last != 0.0f)                /* (a voice taken while it sounds: its step fades out) */
+        v->click += v->last;
+    v->cdec = fdec(s, 4.0f);
+    v->alg = (uint8_t)(alg & 31);
+    v->fbs = (uint8_t)(p->fb ? 8 - p->fb : 16);
+    v->car = 0;
+    x = n / 3 - 7;
+    x = x < 0 ? 0 : x > 31 ? 31 : x;
+    for (int k = 0; k < 6; k++) {
+        const int car = (fl[k] & 3) == 0, off = n - p->bp[k] - 17;
+        int o = fm_scaleout(p->ol[k]) + (off >= 0 ? fm_curve((off + 1) / 3, p->rd[k], p->rc[k])
+                                                  : fm_curve(-(off - 1) / 3, p->ld[k], p->lc[k]));
+        float lfk;
+        o = (o > 127 ? 127 : o < 0 ? 0 : o) << 5;
+        o += ((p->kvs[k] * ((int)FM_VEL[(vel > 127 ? 127 : vel < 0 ? 0 : vel) >> 1] - 239) + 7) >> 3) * 16;
+        v->olv[k] = (float)(o < 0 ? 0 : o);
+        if (car)
+            v->car |= (uint8_t)(1u << k);
+        if (p->mode[k])                          /* (fixed: 1, 10, 100 or 1000 Hz, fine up a decade) */
+            lfk = 3.321928f * ((float)(p->coarse[k] & 3) + (float)p->fine[k] * 0.01f);
+        else {
+            const float dr = 0.0209f * expf(-0.396f * lf) / 7.0f;
+            lfk = lf + dr * lf * (float)(p->det[k] - 7) + log2f(p->coarse[k] ? (float)p->coarse[k] : 0.5f) +
+                  log2f(1.0f + 0.01f * (float)p->fine[k]);
+        }
+        v->inc[k] = exp2f(lfk) * s->inv * 4294967296.0f;
+        if (p->oks || !v->on)
+            v->ph[k] = 0;
+        for (int i = 0; i < 4; i++) {
+            int r = p->r[k][i];
+            if (i == 0)                          /* (the knobs: higher a slower attack, a longer decay) */
+                r -= (ad[car ? 2 : 0] - 64) * 3 / 4;
+            else
+                r -= (ad[car ? 3 : 1] - 64) * 3 / 4;
+            v->er[k][i] = (uint8_t)(r < 0 ? 0 : r > 99 ? 99 : r);
+            v->el[k][i] = p->l[k][i];
+        }
+        v->ams[k] = p->ams[k];
+        v->lv[k] = 0.0f;
+    }
+    for (int k = 0; k < 6; k++) {                /* (rate scaling: higher notes faster) */
+        v->qrs[k] = (uint8_t)((p->rs[k] * x) >> 3);
+        fm_stage(s, v, k, 0);
+    }
+    memcpy(v->pr, p->pr, 4);
+    memcpy(v->pl, p->pl, 4);
+    v->pe = (float)FM_PEGLEVEL[p->pl[3]] * (1.0f / 32.0f);
+    fm_pstage(s, v, 0);
+    v->fb0 = v->fb1 = 0.0f;
+    v->note = (uint8_t)note;
+    v->down = 1;
+    v->on = 1;
+}
+
+static void fm_release(const snd_t *s, snd_fmv_t *v)
+{
+    v->down = 0;
+    for (int k = 0; k < 6; k++)
+        fm_stage(s, v, k, 3);
+    fm_pstage(s, v, 3);
+}
+
+/* One frame of a voice, mono: pm the pitch modulation (octaves), am the amplitude modulation (1/256 octave, before
+ * each operator's sensitivity) */
+static float fm_voice(snd_t *s, snd_fmv_t *v, float pm, float am)
+{
+    const uint8_t *fl = FM_ALG[v->alg];
+    float bus[3] = {0.0f, 0.0f, 0.0f}, fac, x, loud = 0.0f;
+    if (v->ps < 3 || (v->ps < 4 && !v->down)) {   /* the pitch envelope */
+        if (v->pe < v->pt) {
+            v->pe += v->prt;
+            if (v->pe >= v->pt)
+                v->pe = v->pt, fm_pstage(s, v, v->ps + 1);
+        } else {
+            v->pe -= v->prt;
+            if (v->pe <= v->pt)
+                v->pe = v->pt, fm_pstage(s, v, v->ps + 1);
+        }
+    }
+    pm += v->pe;
+    fac = pm != 0.0f ? fexp2(pm) : 1.0f;
+    for (int k = 0; k < 6; k++) {
+        const int f = fl[k], ob = f & 3, ib = (f >> 4) & 3;
+        float lv, g, mod, y;
+        if (v->st[k] < 3 || (v->st[k] < 4 && !v->down)) {   /* the envelope */
+            if (v->up[k]) {
+                if (v->lv[k] < 1716.0f)
+                    v->lv[k] = 1716.0f;
+                v->lv[k] += floorf(17.0f - v->lv[k] * (1.0f / 256.0f)) * v->rt[k];
+                if (v->lv[k] >= v->tg[k])
+                    v->lv[k] = v->tg[k], fm_stage(s, v, k, v->st[k] + 1);
+            } else {
+                v->lv[k] -= v->rt[k];
+                if (v->lv[k] <= v->tg[k])
+                    v->lv[k] = v->tg[k], fm_stage(s, v, k, v->st[k] + 1);
+            }
+        }
+        lv = v->lv[k] - am * FM_AMS[v->ams[k]];
+        if ((v->car >> k) & 1 && lv > loud)
+            loud = lv;
+        g = fexp2(lv * (1.0f / 256.0f) - 14.0f);
+        if ((f & 0xc0) == 0xc0 && v->fbs < 16)
+            mod = (v->fb0 + v->fb1) * ldexpf(0.5f, -(int)v->fbs);
+        else
+            mod = ib ? bus[ib] : 0.0f;
+        y = g * fsin(s, v->ph[k] + (uint32_t)(int64_t)(mod * 4294967296.0f));
+        v->ph[k] += (uint32_t)(int64_t)(v->inc[k] * fac);   /* (modulo a cycle, even above the rate) */
+        if (f & 0x80)
+            v->fb0 = v->fb1, v->fb1 = y;
+        bus[ob] = (f & 4) ? bus[ob] + y : y;
+    }
+    x = bus[0] * 0.5f * FM_GAIN + v->click;
+    v->click *= v->cdec;
+    v->last = x;
+    if (!v->down && loud < 1100.0f && fabsf(v->click) < 1e-5f)   /* (let go and faded: free) */
+        v->on = 0, v->last = 0.0f, v->click = 0.0f;
+    return x;
+}
+
+static void fm_lfo_rate(snd_t *s, int speed, int delay)
+{
+    int r = speed == 0 ? 1 : (165 * speed) >> 6, a = 99 - delay;
+    r *= r < 160 ? 11 : 11 + ((r - 160) >> 4);
+    s->fm.linc = (uint32_t)(25190424.0f * (float)r * s->inv);
+    if (a >= 99)
+        s->fm.ldinc = 2.0f;
+    else {
+        a = (16 + (a & 15)) << (1 + (a >> 4));
+        s->fm.ldinc = 25190424.0f * (float)a * s->inv * (1.0f / 4294967296.0f);
+    }
+}
+
+static int fmcc(const snd_t *s, int cc, int own)  /* a knob sent (0-127 to 0-99), else the program's own value */
+{
+    return s->fcc[cc] == 255 ? own : s->fcc[cc] * 99 / 127;
+}
+
+static void fm_program(snd_t *s, int prog)        /* (the knobs that replace a program's values: its own again) */
+{
+    s->fcc[SND_F_LFORATE] = s->fcc[SND_F_LFOPITCH] = s->fcc[SND_F_ALGO] = 255;
+    s->fm.prog = (uint8_t)(prog % SNDFM_NVOICE);
+    snd_dx7_unpack(&s->fm.p, SNDFM_BANK[s->fm.prog]);
+    fm_lfo_rate(s, fmcc(s, SND_F_LFORATE, s->fm.p.lspeed), s->fm.p.ldelay);
+}
+
+static void fm_defaults(snd_t *s)
+{
+    memset(s->fcc, 255, sizeof s->fcc);
+    s->fcc[7] = 100;
+    s->fcc[SND_F_WHEEL] = 0;
+    s->fcc[SND_F_TRANSPOSE] = s->fcc[SND_F_MATTACK] = s->fcc[SND_F_MDECAY] = 64;
+    s->fcc[SND_F_CATTACK] = s->fcc[SND_F_CDECAY] = 64;
+    s->fm.lrand = 0x55;
+    fm_program(s, 0);
+}
+
+static void fm_on(snd_t *s, int note, int vel)
+{
+    snd_fm_t *f = &s->fm;
+    snd_fmv_t *v = NULL;
+    const uint8_t ad[4] = {s->fcc[SND_F_MATTACK], s->fcc[SND_F_MDECAY], s->fcc[SND_F_CATTACK], s->fcc[SND_F_CDECAY]};
+    int tr = ((int)s->fcc[SND_F_TRANSPOSE] - 64) * 36 / 63, alg = s->fcc[SND_F_ALGO] == 255 ? f->p.alg : s->fcc[SND_F_ALGO] / 4;
+    for (int i = 0; i < SND_FM_NV && !v; i++)   /* the same note again, else a free voice, else the quietest let */
+        if (f->v[i].on && f->v[i].note == note)  /* go, else the oldest */
+            v = &f->v[i];
+    for (int i = 0; i < SND_FM_NV && !v; i++)
+        if (!f->v[i].on)
+            v = &f->v[i];
+    if (!v) {
+        float q = 1e9f;
+        for (int i = 0; i < SND_FM_NV; i++) {
+            float l = 0.0f;
+            for (int k = 0; k < 6; k++)
+                if ((f->v[i].car >> k) & 1 && f->v[i].lv[k] > l)
+                    l = f->v[i].lv[k];
+            if (!f->v[i].down && l < q)
+                q = l, v = &f->v[i];
+        }
+    }
+    if (!v) {
+        v = &f->v[0];
+        for (int i = 1; i < SND_FM_NV; i++)
+            if (f->v[i].age < v->age)
+                v = &f->v[i];
+    }
+    tr = tr < -36 ? -36 : tr > 36 ? 36 : tr;
+    fm_start(s, v, &f->p, note, vel, tr, ad, alg);
+    v->age = ++f->age;
+    f->ld = 0.0f;                                /* (the LFO's delay starts again; its phase too when synced) */
+    if (f->p.lsync)
+        f->lph = 0x7FFFFFFFu;
+}
+
+static void fm_off(snd_t *s, int note)
+{
+    for (int i = 0; i < SND_FM_NV; i++)
+        if (s->fm.v[i].on && s->fm.v[i].down && s->fm.v[i].note == note)
+            fm_release(s, &s->fm.v[i]);
+}
+
+static float fm_lfo(snd_fm_t *f, int wave)       /* the LFO, 0..1 */
+{
+    const uint32_t old = f->lph;
+    f->lph += f->linc;
+    switch (wave) {
+    case 0: return (float)(f->lph < 0x80000000u ? f->lph : ~f->lph) * (1.0f / 2147483648.0f);   /* triangle */
+    case 1: return 1.0f - (float)f->lph * (1.0f / 4294967296.0f);                                 /* saw down */
+    case 2: return (float)f->lph * (1.0f / 4294967296.0f);                                        /* saw up */
+    case 3: return f->lph < 0x80000000u ? 1.0f : 0.0f;                                            /* square */
+    case 4: return 0.5f + 0.5f * sinf((float)f->lph * (6.28318531f / 4294967296.0f));            /* sine */
+    default:                                                                                      /* sample and hold */
+        if (f->lph < old)
+            f->lrand = (uint8_t)(f->lrand * 179 + 17);
+        return (float)f->lrand * (1.0f / 255.0f);
+    }
+}
+
+static int fm_sounding(const snd_t *s)
+{
+    int k = 0;
+    for (int i = 0; i < SND_FM_NV; i++)
+        k += s->fm.v[i].on;
+    return k;
+}
+
+static void fm_run(snd_t *s, float *lr, int n)  /* adds n frames */
+{
+    snd_fm_t *f = &s->fm;
+    const snd_dx7_t *p = &f->p;
+    const float vol = (float)s->fcc[7] * (1.0f / 100.0f), wheel = (float)s->fcc[SND_F_WHEEL] * 2.0f;
+    float pmd = (float)((fmcc(s, SND_F_LFOPITCH, p->lpmd) * 165) >> 6), pms = (float)FM_PMS[p->lpms];
+    const float amd = (float)((p->lamd * 165) >> 6);
+    if (wheel > pmd) {                           /* (the wheel: more pitch modulation, felt even if the program has
+                                                  *  no sensitivity) */
+        pmd = wheel;
+        if (pms < 33.0f)
+            pms = 33.0f;
+    }
+    for (int i = 0; i < n; i++) {
+        const float u = fm_lfo(f, p->lwave), d = f->ld >= 1.0f ? 1.0f : f->ld < 0.5f ? 0.0f : 2.0f * f->ld - 1.0f;
+        const float pm = pmd * pms * d * (u - 0.5f) * (1.0f / 32768.0f) + f->bend, am = amd * (1.0f / 255.0f) * d * u * 1024.0f;
+        float x = 0.0f;
+        f->ld += f->ldinc;
+        if (f->ld > 2.0f)
+            f->ld = 2.0f;
+        for (int j = 0; j < SND_FM_NV; j++)
+            if (f->v[j].on)
+                x += fm_voice(s, &f->v[j], pm, am);
+        f->dcy = x - f->dcx + 0.9987f * f->dcy;  /* (a high-pass near 10 Hz) */
+        f->dcx = x;
+        x = f->dcy * vol;
+        lr[2 * i] += x;
+        lr[2 * i + 1] += x;
+    }
+}
+
+static void fm_midi(snd_t *s, const uint8_t *m, int len)
+{
+    const int k = m[0] & 0xF0;
+    if (k == 0xC0 && len >= 2) {
+        if ((m[1] & 127) < SNDFM_NVOICE)         /* (0-31, as the Volca's programs; above, its patterns: none) */
+            fm_program(s, m[1] & 127);
+        return;
+    }
+    if (len < 3)
+        return;
+    if (k == 0x90 && m[2])
+        fm_on(s, m[1] & 127, m[2]);
+    else if (k == 0x80 || k == 0x90)
+        fm_off(s, m[1] & 127);
+    else if (k == 0xE0)
+        s->fm.bend = ((float)((m[1] & 127) | (m[2] & 127) << 7) / 8192.0f - 1.0f) * (2.0f / 12.0f);
+    else if (k == 0xB0) {
+        const int c = m[1] & 127;
+        if (c == 120 || c == 123) {
+            for (int i = 0; i < SND_FM_NV; i++)
+                if (s->fm.v[i].on) {
+                    fm_release(s, &s->fm.v[i]);
+                    if (c == 120)
+                        for (int j = 0; j < 6; j++)
+                            s->fm.v[i].rt[j] = s->fm.v[i].rt[j] < 6.0f ? 6.0f : s->fm.v[i].rt[j];
+                }
+        } else if (c != 121) {
+            s->fcc[c] = m[2] & 127;
+            if (c == SND_F_LFORATE)
+                fm_lfo_rate(s, fmcc(s, c, s->fm.p.lspeed), s->fm.p.ldelay);
+        }
+    }
+}
+
 /* ------------------------------------------------------------------------------------ the kick (0.11.0) --- */
 
 static float ck(const snd_t *s, int cc) { return (float)s->kcc[cc] * (1.0f / 127.0f); }
@@ -1220,6 +1650,9 @@ void snd_init(snd_t *s, int rate)
     bass_defaults(s);
     kick_defaults(s);
     lead_defaults(s);
+    for (int i = 0; i <= 1024; i++)
+        s->sint[i] = sinf((float)i * (6.28318531f / 1024.0f));
+    fm_defaults(s);
 }
 
 void snd_set_chan(snd_t *s, int ch, int kit)
@@ -1262,6 +1695,7 @@ void snd_midi(snd_t *s, const uint8_t *m, int len)
     case SND_BASS: bass_midi(s, m, len); break;
     case SND_KICK: kick_midi(s, m, len); break;
     case SND_LEAD: lead_midi(s, m, len); break;
+    case SND_FM: fm_midi(s, m, len); break;
     default: break;
     }
 }
@@ -1308,6 +1742,8 @@ void snd_run(snd_t *s, float *lr, int n)
             lr[2 * i + 1] += x;
         }
     }
+    if (fm_sounding(s))                          /* (0.13.0) the FM */
+        fm_run(s, lr, n);
     for (int i = 0; i < n && s->kick.on; i++) {
         const float x = kick_voice(s);
         lr[2 * i] += x;
@@ -1373,5 +1809,5 @@ int snd_sounding(const snd_t *s)
         k += s->v[d].on;
     for (int p = 0; p < SND_NPAD; p++)
         k += s->pv[p].on;
-    return k + bass_sounding(s) + s->kick.on + lead_sounding(s);
+    return k + bass_sounding(s) + s->kick.on + lead_sounding(s) + fm_sounding(s);
 }

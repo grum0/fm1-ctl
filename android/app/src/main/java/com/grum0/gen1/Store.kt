@@ -173,6 +173,7 @@ class Store(ctx: Context) {
         refreshAll()
         touch()
         val waits = (id == F.STYLE || id == F.ROOT || id == F.MINOR || id == F.SEED) && Native.nQuantWhen() > 0
+        if (id == F.STYLE) applyStylePrograms(if (waits) Native.nQuantWhen() else 0L)   // (0.13.0: the built-in FM's)
         if (waits) {                                        // 0.6.0: a change waiting for its bar line
             quantWaiting = true
             applyTanzSoundAtBar()
@@ -273,6 +274,7 @@ class Store(ctx: Context) {
     fun afterPreset() {
         refreshAll()
         touch()
+        applyStylePrograms(Native.nQuantWhen().coerceAtLeast(0L))
         if (Native.nQuantWhen() > 0) quantWaiting = true else {
             applyTanzSound()
             sendTempoAll()
@@ -329,6 +331,7 @@ class Store(ctx: Context) {
         Native.nSet(F.SEQ_CH, chan[seqTarget] - 1)
         Native.nSet(F.CHOP_CHAN, chan[chopTarget] - 1)   // (the chop part: its ST-224's, 0.10.0 or the built-in kits')
         applySound()
+        applyStylePrograms()
         refreshAll()
         touch()
     }
@@ -570,6 +573,34 @@ class Store(ctx: Context) {
         ccVals["${INSTRUMENTS[inst].key}:pc"] = v
         Native.nSend(0xC0 or (chan[inst] - 1), v.coerceIn(0, 127), 0)
         touch()
+    }
+
+    /** 0.13.0: a built-in instrument whose program follows the style (the FM: the Volca FM program the style guide
+     *  names for the part it plays), unless switched off on its page. */
+    fun followsStyleKind(inst: Int) = INSTRUMENTS[inst].out == F.SND_FM
+    fun progFollows(inst: Int) = followsStyleKind(inst) && ccVals["${INSTRUMENTS[inst].key}:follow"] != 0
+
+    fun setProgFollows(inst: Int, on: Boolean) {
+        ccVals["${INSTRUMENTS[inst].key}:follow"] = if (on) 1 else 0
+        touch()
+        if (on) applyStylePrograms()
+    }
+
+    /** The style's programs to the built-in instruments that follow it, for the parts they play (the parts playing
+     *  last, so theirs win): now, or timed just before the bar line a style change waits for. Only a program that
+     *  differs from the one chosen (a program change sets the unit's knobs back to the program's). Screen side. */
+    fun applyStylePrograms(at: Long = 0L) {
+        val parts = (0 until F.NPARTS).sortedBy { vals[F.part(it, F.PF_ON)] }
+        for (p in parts) {
+            val inst = target[p]
+            if (!progFollows(inst)) continue
+            val prog = Native.nStyleProg(vals[F.STYLE], p, INSTRUMENTS[inst].out)
+            if (prog < 0 || prog == pcValue(inst)) continue
+            ccVals["${INSTRUMENTS[inst].key}:pc"] = prog
+            if (at > 0L) Native.nSendAt(0xC0 or (chan[inst] - 1), prog, 0, at - 10_000_000L)
+            else Native.nSend(0xC0 or (chan[inst] - 1), prog, 0)
+            touch()
+        }
     }
 
     /** The unit's own tempo follows the app's (the ST-224's effect BPM), when switched on on its page. */
