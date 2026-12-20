@@ -297,6 +297,12 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.9.1** (Grumo, 2026-12-20: "the closed hats are playing a woodblock / rimshot-like sound"): the built-in hats
+hold full level for a fifth of their length (3 to 10 ms) before falling to -40 dB at the measured length (a plain
+exponential put nearly all of a short closed hat into its first few ms: a tick), their filters lower (band-pass
+8 kHz, high-pass 6 kHz, from 10 and 7.5: two thirds of the energy was above 10 kHz, where a phone speaker gives
+little), and louder in the mix. Nothing else changes.
+
 **0.9.0** (Grumo, 2026-12-20, with MPC plugin 0.7.7): **built-in drums**, the first of the standalone app's sounds.
 A new instrument at the end of the list, *GEN-1 drums (built in)*, channel 10: choose it as the drums' instrument
 (Parts) and the drums play on the phone (speaker, headphones or a USB audio interface) instead of going to MIDI out.

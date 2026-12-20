@@ -37,8 +37,9 @@ typedef struct {
     snd_svf_t f[2];
     float gain, pl, pr, drive;                   /* velocity and level, pan, the kick's drive */
     float last, click, cdec;                     /* the last output; a retrigger's step, faded out */
-    uint32_t t, next, sp;                        /* frames since the hit; the clap's next burst and spacing */
-    float tail;                                  /* the clap's tail factor */
+    uint32_t t, next, sp;                        /* frames since the hit; the clap's next burst (the hats' hold
+                                                  * end) and spacing */
+    float tail;                                  /* the clap's tail factor; the hats' decay after their hold */
     uint8_t on, rem;                             /* sounding; the clap's bursts still to come */
 } snd_voice_t;
 

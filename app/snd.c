@@ -10,7 +10,7 @@
 /* the Tanzbär Lite's notes (36 kick ... 47 cymbal), as voices; -1 none */
 static const int8_t NOTE_DRUM[12] = {SD_BD, SD_SD, SD_RS, SD_OH, SD_TT, SD_CP, -1, SD_HH, SD_CO, SD_CB, SD_CL, SD_CY};
 /* each voice's level in the mix, and its place (0 left, 1 right; the tom and conga have a pan controller) */
-static const float LEVEL[SND_NDRUM] = {1.00f, 0.80f, 0.50f, 0.80f, 0.80f, 0.70f, 0.45f, 0.45f, 0.60f, 0.60f, 0.50f};
+static const float LEVEL[SND_NDRUM] = {1.00f, 0.80f, 0.50f, 0.80f, 0.80f, 0.70f, 0.45f, 0.45f, 0.90f, 0.85f, 0.50f};
 static const float PLACE[SND_NDRUM] = {0.50f, 0.50f, 0.45f, 0.50f, 0.50f, 0.50f, 0.40f, 0.62f, 0.58f, 0.58f, 0.60f};
 /* the 808's six square waves for the hats, cymbal (Hz) */
 static const float METAL[6] = {205.3f, 304.4f, 369.6f, 522.7f, 540.0f, 800.0f};
@@ -225,15 +225,25 @@ static void hit(snd_t *s, int d, int vel)
         v->dec = fdec(s, decay_ms(87, s->cc[87]));
         break;
     case SD_HH:
-    case SD_OH:
+    case SD_OH: {
+        /* 0.9.1: full level for a fifth of the length (3 to 10 ms), then down to -40 dB at the measured length: a
+         * plain exponential put nearly all of a short closed hat in its first few ms, a tick more than a hat */
+        const float ms = decay_ms(d == SD_HH ? 91 : 90, s->cc[d == SD_HH ? 91 : 90]);
+        float hold = ms * 0.2f;
+        hold = hold < 3.0f ? 3.0f : hold > 10.0f ? 10.0f : hold;
         for (int i = 0; i < 6; i++)
             v->inc[i] = METAL[i] * s->inv;
-        v->dec = fdec(s, decay_ms(d == SD_HH ? 91 : 90, s->cc[d == SD_HH ? 91 : 90]));
-        svf_set(s, &v->f[0], 10000.0f, 0.9f);
-        svf_set(s, &v->f[1], 7500.0f, 0.7f);
-        if (d == SD_HH && s->v[SD_OH].on)
-            s->v[SD_OH].dec = fdec(s, 15.0f);    /* the closed hat chokes the open one */
+        v->next = (uint32_t)(hold * 0.001f * (float)s->rate);
+        v->dec = 1.0f;
+        v->tail = fdec(s, ms - hold);
+        svf_set(s, &v->f[0], 8000.0f, 1.0f);      /* (0.9.1: lower, 10 and 7.5 kHz were mostly above a phone's reach) */
+        svf_set(s, &v->f[1], 6000.0f, 0.7f);
+        if (d == SD_HH && s->v[SD_OH].on) {      /* the closed hat chokes the open one */
+            s->v[SD_OH].dec = s->v[SD_OH].tail = fdec(s, 15.0f);
+            s->v[SD_OH].next = 0;
+        }
         break;
+    }
     case SD_CY: {
         const float ms = decay_ms(88, s->cc[88]);
         v->dec = fdec(s, ms);
@@ -352,6 +362,8 @@ static float voice(snd_t *s, int d)              /* one frame of a sounding voic
     case SD_HH:
     case SD_OH: {
         const float m = metal(v) + 0.3f * white(s);
+        if (v->t == v->next)
+            v->dec = v->tail;                    /* (the hold's end) */
         svf_run(&v->f[1], 2.0f * svf_run(&v->f[0], m, 0, 0), 0, &hp);
         x = hp * v->amp;
         break;
