@@ -575,7 +575,9 @@ forgets after a replug or a lock: the app shows a red line when the cable is in 
   audition on the MPC before installing an APK. `render dump STYLE MODE` prints every message, for diffs.
 - `sh android/tools/gen_size.sh`: Flash and RAM of `app/gen.c` compiled for a 32-bit microcontroller (Cortex-M3;
   the FM-1's JieLi chip needs the firmware builder's toolchain, so this is an estimate; RAM carries over closely).
-- Versions are tagged in git (`v0.2.1`, `v0.2.2`, `v0.3.0`, `v0.3.1`, …; the CI `tag` job makes them, with the `TAG_TOKEN` repository secret): CI artifacts expire after 90 days. The build ID (version and
+- Versions are tagged in git (`v0.2.1`, `v0.2.2`, `v0.3.0`, … `v0.9.0`, then `app-v0.9.0`, `app-v0.9.1`, …: the
+  original CTL-1 firmware's repository already has `v0.9.1`, `v0.9.2` and `v1.0`-`v1.0.3`; the CI `tag` job makes
+  them, with the `TAG_TOKEN` repository secret): CI artifacts expire after 90 days. The build ID (version and
   commit) is on the launch screen and in Rig → About.
 - `android/tools/gen_fields.sh` rewrites `Fields.kt` after `gen1_engine.h` changes.
 - `python3 android/tools/tanzbar/make_tanz.py` rewrites `TanzData.kt` (the Tanzbär profile) after its `.tsv` files
