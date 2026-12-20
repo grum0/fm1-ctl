@@ -298,6 +298,25 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.15.0** (2026-12-20, standalone round 7, a scheduled run; with MPC plugin 0.7.13): **a built-in Hades**, *GEN-1
+Hades (built in)*, channel 9 (the Hades' own: none spare), in the Dreadbox Hades' place (`DV_HADES`: notes 24-84, no
+velocity, glide on legato, a 3-semitone bend, the core's moves and accents on the mod wheel). A dark mono bass: a
+saw-to-square oscillator with a square sub an octave down, a wavefolder, a resonant 4-pole low-pass swept by its
+envelope and by the mod wheel (CC 1, with a depth trim as on Grumo's Hades), drive after it; last-note priority.
+Its knobs are its own controllers (`own/gen1hades.csv`: waveform 70, sub 18, fold 76, glide 5, filter movement 1,
+wheel depth 2, cutoff 74, resonance 71, env amount 12, decay 75, attack 73, release 72, drive 17, volume 7). With it
+every unit of the rig has a built-in stand-in. Also:
+- **Cut-A-Dor's expansion** ("The Extra Crate", 48 more recorded hits, every one CC0: Karoryfer Gogodze Phu Vol. II,
+  Virtuosity Drums and VCSL, at the revisions the first 77 came from; checked against its manifest's hashes) in the
+  built-in sounds, and **three new kits** from its banks: Dusty Room, Velvet Cut and Break Pit (37 of the hits; the
+  other 11 wait in the library). The sampler's slots grew to 192 (the player's breaks now from slot 160; a saved
+  break choice is unchanged).
+- **The red "MIDI out is not connected" line is hidden when nothing needs MIDI out**: every part that is on (and the
+  chop part, the cowbell's and the Simmons' own channels when used) plays a built-in instrument, and the clock does
+  not follow the MPC.
+`snd_test`: the Hades-style bass in tune, its sub an octave down, the wheel opening the filter, no velocity, glide
+and last note, the bend, the same every time; the engine playing G-funk, Dilla and halftime on it; the three new kits.
+
 **0.14.0** (2026-12-20, standalone round 5, part 2; with MPC plugin 0.7.12): **a built-in JV**, two instruments
 for its two parts, *GEN-1 JV (built in)* on channel 13 and *GEN-1 JV, 2nd part (built in)* on 7 (the JV-1010's
 channels: no spare one was left, and a part plays the built-in JV or the unit, not both), in the JV-1010's place

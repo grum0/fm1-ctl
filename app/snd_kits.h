@@ -5,7 +5,7 @@
 #pragma once
 #include <stdint.h>
 
-#define SNDK_NSAMPLES 77
+#define SNDK_NSAMPLES 125
 /* each slot: its file, name, rate (as checked) and, for a break, its tempo (0 for a hit) */
 static const struct { const char *file, *name; uint16_t rate; uint8_t bpm; } SNDK_SAMPLE[SNDK_NSAMPLES] = {
     {"sp_bd_808.wav", "808 Round", 16000, 0},
@@ -85,9 +85,57 @@ static const struct { const char *file, *name; uint16_t rate; uint8_t bpm; } SND
     {"break_10.wav", "IRON BOOM", 16000, 80},
     {"break_11.wav", "FAST HANDS", 16000, 120},
     {"break_12.wav", "LAST TRAIN", 16000, 110},
+    {"x1_round_kick.wav", "Round Kick", 16000, 0},
+    {"x1_soft_front.wav", "Soft Front", 16000, 0},
+    {"x1_center_snap.wav", "Center Snap", 22050, 0},
+    {"x1_edge_crack.wav", "Edge Crack", 22050, 0},
+    {"x1_tight_tick.wav", "Tight Tick", 22050, 0},
+    {"x1_pedal_chick.wav", "Pedal Chick", 22050, 0},
+    {"x1_open_air.wav", "Open Air", 22050, 0},
+    {"x1_loose_air.wav", "Loose Air", 22050, 0},
+    {"x1_palm_crowd.wav", "Palm Crowd", 22050, 0},
+    {"x1_room_crowd.wav", "Room Crowd", 22050, 0},
+    {"x1_low_bongo.wav", "Low Bongo", 22050, 0},
+    {"x1_muted_bongo.wav", "Muted Bongo", 22050, 0},
+    {"x1_side_wood.wav", "Side Wood", 22050, 0},
+    {"x1_deep_clave.wav", "Deep Clave", 22050, 0},
+    {"x1_floor_thump.wav", "Floor Thump", 16000, 0},
+    {"x1_rack_knock.wav", "Rack Knock", 16000, 0},
+    {"x2_close_punch.wav", "Close Punch", 16000, 0},
+    {"x2_ribbon_bloom.wav", "Ribbon Bloom", 16000, 0},
+    {"x2_club_center.wav", "Club Center", 22050, 0},
+    {"x2_soft_mute.wav", "Soft Mute", 22050, 0},
+    {"x2_ribbon_tick.wav", "Ribbon Tick", 22050, 0},
+    {"x2_ribbon_pedal.wav", "Ribbon Pedal", 22050, 0},
+    {"x2_open_ribbon.wav", "Open Ribbon", 22050, 0},
+    {"x2_half_ribbon.wav", "Half Ribbon", 22050, 0},
+    {"x2_velvet_hands.wav", "Velvet Hands", 22050, 0},
+    {"x2_wide_hands.wav", "Wide Hands", 22050, 0},
+    {"x2_shaker_knock.wav", "Shaker Knock", 22050, 0},
+    {"x2_tambourine.wav", "Tambourine", 22050, 0},
+    {"x2_dry_xstick.wav", "Dry Xstick", 22050, 0},
+    {"x2_stick_pop.wav", "Stick Pop", 22050, 0},
+    {"x2_mid_low_tom.wav", "Mid Low Tom", 16000, 0},
+    {"x2_mid_high_tom.wav", "Mid High Tom", 16000, 0},
+    {"x3_pit_punch.wav", "Pit Punch", 16000, 0},
+    {"x3_lofi_knock.wav", "LoFi Knock", 16000, 0},
+    {"x3_retro_snap.wav", "Retro Snap", 22050, 0},
+    {"x3_lofi_rimshot.wav", "LoFi Rimshot", 22050, 0},
+    {"x3_retro_tick.wav", "Retro Tick", 22050, 0},
+    {"x3_lofi_closed.wav", "LoFi Closed", 22050, 0},
+    {"x3_retro_half.wav", "Retro Half", 22050, 0},
+    {"x3_lofi_wash.wav", "LoFi Wash", 22050, 0},
+    {"x3_pit_crowd.wav", "Pit Crowd", 22050, 0},
+    {"x3_solo_palm.wav", "Solo Palm", 22050, 0},
+    {"x3_conga_slap.wav", "Conga Slap", 22050, 0},
+    {"x3_cajon_slap.wav", "Cajon Slap", 22050, 0},
+    {"x3_retro_stick.wav", "Retro Stick", 22050, 0},
+    {"x3_wood_click.wav", "Wood Click", 22050, 0},
+    {"x3_lofi_floor.wav", "LoFi Floor", 16000, 0},
+    {"x3_lofi_rack.wav", "LoFi Rack", 16000, 0},
 };
-#define SNDK_NKITS 6
-static const char *const SNDK_KIT_NAME[SNDK_NKITS] = {"Dusty", "Studio", "Vintage", "Electro", "Club", "Heavy"};
+#define SNDK_NKITS 9
+static const char *const SNDK_KIT_NAME[SNDK_NKITS] = {"Dusty", "Studio", "Vintage", "Electro", "Club", "Heavy", "Dusty Room", "Velvet Cut", "Break Pit"};
 /* each kit's sound on pads 36..51 (the ST-224's order), by slot */
 static const uint8_t SNDK_KIT[SNDK_NKITS][16] = {
     {6, 19, 41, 42, 33, 29, 64, 18, 47, 49, 60, 59, 55, 61, 56, 2}, /* Dusty */
@@ -96,6 +144,9 @@ static const uint8_t SNDK_KIT[SNDK_NKITS][16] = {
     {0, 24, 40, 53, 37, 38, 64, 25, 51, 50, 62, 52, 54, 61, 56, 1}, /* Electro */
     {7, 21, 40, 44, 32, 29, 64, 26, 47, 49, 60, 59, 55, 61, 57, 3}, /* Club */
     {13, 27, 40, 44, 36, 38, 64, 20, 47, 48, 60, 59, 54, 61, 57, 10}, /* Heavy */
+    {77, 79, 85, 89, 81, 83, 64, 80, 91, 92, 87, 88, 55, 90, 56, 78}, /* Dusty Room */
+    {93, 95, 101, 105, 97, 99, 64, 96, 107, 108, 60, 59, 54, 106, 103, 94}, /* Velvet Cut */
+    {109, 111, 117, 112, 113, 115, 116, 22, 123, 124, 119, 59, 54, 122, 57, 110}, /* Break Pit */
 };
 #define SNDK_NBREAKS 12
 static const uint8_t SNDK_BREAK[SNDK_NBREAKS] = {65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76};   /* the breaks' slots, in order */

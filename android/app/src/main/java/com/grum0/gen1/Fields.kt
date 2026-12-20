@@ -149,7 +149,8 @@ object F {
     const val SND_LEAD = 5
     const val SND_FM = 6
     const val SND_JV = 7
-    const val SND_USER0 = 96
+    const val SND_HADES = 8
+    const val SND_USER0 = 160
     const val SND_CC_KIT = 20
     const val SND_CC_BREAK = 21
     const val PK_CC = 0

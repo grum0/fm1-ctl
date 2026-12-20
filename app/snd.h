@@ -42,6 +42,11 @@
  * rotary), or FM (its e-pianos, clav, vibes, piano and harp: DX7 voices in snd_fm.h), with drive, vibrato and
  * tremolo. On the JV-1010's controllers (snd.h SND_J_*), the bend range by RPN 0.
  *
+ * Kit 8, the Hades-style bass (app 0.15.0): a dark analogue-style mono bass standing in for the Dreadbox Hades: a
+ * saw-to-square oscillator with a square sub an octave down, a wavefolder, a resonant 4-pole low-pass swept by its
+ * envelope and by the mod wheel (CC 1, the core's accents and moves, as Grumo's Hades has it patched to the filter),
+ * drive; no velocity (the Hades has none), glide on legato, last-note priority, a 3-semitone bend.
+ *
  * Portable C, float. No allocation, no locks, no I/O: snd_render and snd_run are for the audio thread. Messages
  * reach it through a queue, stamped with the time they should sound (the caller's clock, ns): snd_push from one
  * writer at a time (the caller serialises its writers, e.g. under the engine's mutex), snd_render from the audio
@@ -51,8 +56,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { SND_MIDI, SND_DRUMS, SND_SAMPLER, SND_BASS, SND_KICK, SND_LEAD, SND_FM, SND_JV, SND_NKIT };   /* an instrument's output:
-                                                                                           * MIDI out, or a built-in kit */
+enum { SND_MIDI, SND_DRUMS, SND_SAMPLER, SND_BASS, SND_KICK, SND_LEAD, SND_FM, SND_JV, SND_HADES, SND_NKIT };   /* an instrument's
+                                                                                                      * output: MIDI out, or a built-in kit */
 /* the bass's controllers (0.11.0; 74 is also its filter for the core's macro) */
 enum { SND_B_ENV = 12, SND_B_ACCENT = 16, SND_B_DRIVE = 17, SND_B_WAVE = 70, SND_B_RES = 71, SND_B_CUTOFF = 74,
        SND_B_DECAY = 75 };
@@ -70,6 +75,11 @@ enum { SND_F_WHEEL = 1, SND_F_TRANSPOSE = 40, SND_F_MATTACK = 42, SND_F_MDECAY =
 enum { SND_J_WHEEL = 1, SND_J_PAN = 10, SND_J_EXPR = 11, SND_J_HOLD = 64, SND_J_RES = 71, SND_J_REL = 72, SND_J_ATT = 73,
        SND_J_CUTOFF = 74 };
 #define SND_JV_NV 16                             /* the JV's voices, for all its parts */
+/* the Hades-style bass's (0.15.0): the mod wheel moves the filter (as on Grumo's Hades, patched to it), by a depth
+ * trim; the rest controllers of its own, as the Hades has none over MIDI */
+enum { SND_H_WHEEL = 1, SND_H_DEPTH = 2, SND_H_GLIDE = 5, SND_H_ENV = 12, SND_H_DRIVE = 17, SND_H_SUB = 18,
+       SND_H_WAVE = 70, SND_H_RES = 71, SND_H_REL = 72, SND_H_ATTACK = 73, SND_H_CUTOFF = 74, SND_H_DECAY = 75,
+       SND_H_FOLD = 76 };
 
 /* the drums' voices, and the Tanzbär Lite's note for each (36 kick ... 47 cymbal; 42 plays nothing). 0.9.2: a
  * high tom and a high conga of the kit's own (a fourth and a fifth above the Tanzbär's one tom and one conga, on the
@@ -82,8 +92,8 @@ enum { SD_BD, SD_SD, SD_RS, SD_CP, SD_TT, SD_CO, SD_CB, SD_CL, SD_HH, SD_OH, SD_
 #define SND_NOTE_SIM2 1
 
 /* the sampler (0.10.0) */
-#define SND_NSLOT 128                            /* sample slots: the built-in sounds from 0 (snd_kits.h) */
-#define SND_USER0 96                             /* the player's breaks from here */
+#define SND_NSLOT 192                            /* sample slots: the built-in sounds from 0 (snd_kits.h) */
+#define SND_USER0 160                            /* the player's breaks from here (0.15.0: was 96; 128 slots before) */
 #define SND_NPAD 24                              /* pads, notes 36..59: 16 kit pads, then 8 slices */
 #define SND_CC_KIT 20                            /* the sampler's kit (0..) */
 #define SND_CC_BREAK 21                          /* its break: the built-in ones, then the player's (slot SND_USER0..) */
@@ -139,6 +149,11 @@ typedef struct {                                 /* the FM kit */
     float dcx, dcy;                              /* the DC blocker after it (feedback leaves some) */
     uint8_t prog, lrand, lsh;
 } snd_fm_t;
+typedef struct {                                 /* the Hades-style bass's voice (0.15.0) */
+    float ph, sph, lf, lt, glide, bend;          /* phases (the oscillator, the sub); log2 frequency and its target */
+    float fe, fdec, amp, att, rel, last, click, cdec, st[4];
+    uint8_t note, gate, held[8], nheld, rpn[2], brange;
+} snd_hades_t;
 typedef struct {                                 /* a JV voice (0.14.0) */
     snd_fmv_t fm;                                /* an FM program's operators */
     uint32_t oph[9];                             /* the organ's drawbars (sines) */
@@ -204,6 +219,8 @@ typedef struct {
     snd_jvv_t jv[SND_JV_NV];
     uint32_t jvage;
     float jdc[4];                                /* its DC blocker (in and out, left and right) */
+    uint8_t hcc[128];                            /* the Hades-style bass's controllers (0.15.0) */
+    snd_hades_t hades;
 } snd_t;
 
 void snd_init(snd_t *s, int rate);               /* not while the audio thread runs */

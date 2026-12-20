@@ -84,14 +84,15 @@ fun RigScreen(s: Store) {
                     "channel one of them uses plays here instead of going to MIDI out. GEN-1 drums: an analogue drum " +
                     "machine on the Tanzbär's notes and controls, tuned and timed from the Tanzbär's measurements, so " +
                     "the styles' sounds, the key and the cowbell lines work on it. GEN-1 kits: a sampler in the " +
-                    "ST-224's layout, six kits and twelve breaks of Cut-A-Dor's library (CC0), and your own breaks " +
+                    "ST-224's layout, nine kits and twelve breaks of Cut-A-Dor's library (CC0), and your own breaks " +
                     "for the chop part. GEN-1 bass: a 303-style bass in the MB-33's place (accents and slides as the " +
                     "core sends them; its knobs on the Control page). GEN-1 kick: a melodic kick in the MBase's place, " +
                     "on its controllers. GEN-1 lead: a monologue-style lead on the monologue's controllers, bending as far " +
                     "as the lead pitch bend range here. GEN-1 FM: a six-operator FM synth in the Volca FM's place, playing the " +
                     "GEN-1 Styles bank (the 32 programs of your Volca), its program following the style unless switched off " +
                     "on its page. GEN-1 JV: two parts on the JV-1010's channels, 25 programs (the GEN-1 Keys parts' sounds " +
-                    "first, then strings, pads, brass, vibes, choir, organ), following the JV suggestions. " +
+                    "first, then strings, pads, brass, vibes, choir, organ), following the JV suggestions. GEN-1 Hades: a dark mono " +
+                    "bass with a sub and a wavefolder in the Hades' place, the mod wheel on its filter. " +
                     "Choose them on Parts (the kits also under Drums → Chops).",
                 style = MaterialTheme.typography.bodySmall,
             )

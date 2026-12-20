@@ -378,8 +378,23 @@ class Store(ctx: Context) {
 
     /** 0.14.0: the built-in instruments in use (their channels play on the phone). One not in use gets nothing: its
      *  channel may be a unit's (the built-in JV shares the JV-1010's), so its page's values wait until it is. */
-    private var soundUsed = emptySet<Int>()
+    private var soundUsed by mutableStateOf(emptySet<Int>())   // (state: the MIDI-out warning follows it)
     private fun sends(inst: Int) = INSTRUMENTS[inst].out == F.SND_MIDI || inst in soundUsed
+
+    /** 0.15.0: something goes to MIDI out: a part that is on (or the chop part, the cowbell's or the Simmons' own
+     *  channel) on a channel no built-in instrument takes, or the clock follows the MPC's. Else the warning about
+     *  MIDI out is not shown: everything plays on the phone. */
+    fun midiOutNeeded(): Boolean {
+        val kitChans = soundUsed.map { chan[it] }.toSet()
+        val chans = mutableListOf<Int>()
+        for (p in 0 until F.NPARTS) if (vals[F.part(p, F.PF_ON)] == 1) chans += chan[target[p]]
+        if (vals[F.CHOPS] == 1) chans += chan[chopTarget]
+        if (vals[F.part(F.GP_DRUMS, F.PF_ON)] == 1) {
+            if (vals[F.COWB_CHAN] > 0) chans += vals[F.COWB_CHAN]
+            if (vals[F.SIM_CHAN] > 0) chans += vals[F.SIM_CHAN]
+        }
+        return vals[F.CLOCK] == F.CLK_EXT || chans.any { it !in kitChans }
+    }
 
     /** Each channel's kit (a built-in instrument in use takes its channel: what goes on it plays on the phone instead
      *  of going to MIDI out), and the audio out open while one is in use. Opened, the kit starts from its defaults:

@@ -48,8 +48,8 @@ def main():
             die('samples.tsv:%d: a break has its BPM, nothing else does' % n)
         ids[sid] = len(samples)
         samples.append((sid, f, name, kind, int(rate), int(bpm) if bpm != '-' else 0))
-    if len(samples) > 96:
-        die('more than 96 sounds (snd.h SND_USER0)')
+    if len(samples) > 160:
+        die('more than 160 sounds (snd.h SND_USER0)')
     kits = []
     for n, r in rows('kits.tsv'):
         if r[0] != 'kit' or len(r) != 2 + NPADS:

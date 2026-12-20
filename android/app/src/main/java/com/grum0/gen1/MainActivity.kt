@@ -235,10 +235,12 @@ private fun Header(s: Store) {
     }
 }
 
-/** A line across every page when no MIDI can go out, with what to do about it. */
+/** A line across every page when no MIDI can go out, with what to do about it (0.15.0: not when nothing needs it,
+ *  every part in use playing a built-in sound). */
 @Composable
 private fun UsbWarning(s: Store) {
     val hub = s.hub
+    if (!s.midiOutNeeded()) return
     val text = when {
         hub.usbNotMidi ->
             "USB is not in MIDI mode, so nothing reaches the MPC. Pull down the notifications, tap the USB one and " +

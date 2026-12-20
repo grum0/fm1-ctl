@@ -135,7 +135,7 @@ static int open_stream(void)                     /* (amu held) */
 /* ------------------------------------------------------------------ the sampler's sounds (0.10.0) --- *
  * A slot's sound is one allocation (the description, then the frames). A replaced one waits in `retired` until the
  * engine's epoch has moved on by 2 (no block can still hold it) or no stream is open, then is freed. */
-#define NRETIRED 96
+#define NRETIRED SND_NSLOT                       /* (every slot's sound replaced at once) */
 static pthread_mutex_t lmu = PTHREAD_MUTEX_INITIALIZER;   /* (the loaders; never the audio thread) */
 static struct { snd_sample_t *d; uint32_t epoch; } retired[NRETIRED];
 

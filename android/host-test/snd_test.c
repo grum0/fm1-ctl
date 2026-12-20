@@ -16,6 +16,8 @@
  * arp and the chords on it with the style's program. 0.14.0, the JV (every program sounds and ends, two parts at once
  * with their own programs, in tune, sixteen voices between them, the hold pedal, the bend range, the programs' names
  * as the instrument pages list them, the same every time, its cost); the engine playing chords and Marble on it.
+ * 0.15.0, the Hades-style bass (in tune, the sub an octave down, the mod wheel opening the filter, glide and last
+ * note, no velocity, the bend, the same every time); the engine playing bass styles on it; the expansion kits.
  *   run.sh builds it with every warning on and the sanitizers. */
 #define GEN_STANDALONE
 #include <stdio.h>
@@ -81,6 +83,7 @@ static void kit(void)
     snd_set_chan(&S, 5, SND_FM);
     snd_set_chan(&S, 12, SND_JV);                /* (its two parts, on the JV-1010's channels 13 and 7) */
     snd_set_chan(&S, 6, SND_JV);
+    snd_set_chan(&S, 8, SND_HADES);              /* (the Hades' channel 9) */
     for (int i = 0; i < snd_kits(0); i++)
         snd_slot_set(&S, i, PCM[i] ? &SMP[i] : 0);
 }
@@ -385,7 +388,7 @@ static void play_style(int style, const char *name, const char *dir, int skit, i
     bpm = eng_style_tempo(1);
     eng_set(F_TEMPO, bpm, vnow);
     /* (band: the built-in bass and kick too, on their channels; 2 the lead; 3 the arp on the FM, 4 the chords on it;
-     *  5 the chords and Marble on the JV's two parts) */
+     *  5 the chords and Marble on the JV's two parts; 6 the bass on the Hades-style bass) */
     const int fmpart = band == 3 ? GP_ARP : band == 4 ? GP_CHORD : -1;
     for (int p = 0; p < GEN_NPARTS; p++)
         eng_set(F_PART(p, PF_ON), p == GP_DRUMS || (band && (p == GP_BASS || p == GP_KICK)) || (band > 1 && p == GP_LEAD) ||
@@ -406,8 +409,8 @@ static void play_style(int style, const char *name, const char *dir, int skit, i
         eng_send_now(0xC5, (uint8_t)(prog < 0 ? 0 : prog), 0, vnow);
     }
     if (band) {
-        eng_set(F_PART(GP_BASS, PF_CHAN), 13, vnow);
-        eng_set(F_PART(GP_BASS, PF_DEV), DV_MB33, vnow);
+        eng_set(F_PART(GP_BASS, PF_CHAN), band == 6 ? 8 : 13, vnow);
+        eng_set(F_PART(GP_BASS, PF_DEV), band == 6 ? DV_HADES : DV_MB33, vnow);
         eng_set(F_PART(GP_KICK, PF_CHAN), 14, vnow);
         eng_set(F_PART(GP_KICK, PF_DEV), DV_MBASE, vnow);
         eng_set(F_PART(GP_LEAD, PF_CHAN), 4, vnow);
@@ -1116,6 +1119,83 @@ static void fm_programs_wav(const char *dir)    /* each program: a chord, then t
     wav(path, out, RATE * 2 * SNDFM_NVOICE);
 }
 
+static float hades_brightness(int wheel)        /* the share of the signal's change from sample to sample (brighter: more) */
+{
+    double e = 0.0, d = 0.0;
+    kit();
+    midi3(0xB8, SND_H_SUB, 0);
+    midi3(0xB8, SND_H_WHEEL, wheel);
+    midi3(0x98, 45, 100);
+    snd_run(&S, buf, RATE / 2);
+    for (int i = RATE / 4; i < RATE / 2; i++)
+        e += fabs(buf[2 * i]), d += fabs(buf[2 * i] - buf[2 * i - 2]);
+    return (float)(d / (e + 1e-12));
+}
+
+static void test_hades(void)
+{
+    double f;
+    float b0, b1, pk[2];
+    /* in tune (A2, no sub, the filter opened by the wheel), and the sub alone an octave down */
+    kit();
+    midi3(0xB8, SND_H_SUB, 0), midi3(0xB8, SND_H_FOLD, 0), midi3(0xB8, SND_H_WHEEL, 127), midi3(0xB8, SND_H_CUTOFF, 100);
+    midi3(0x98, 45, 100);
+    snd_run(&S, buf, RATE / 2);
+    f = acf_freq(buf, RATE / 5, RATE / 5 + 4800);
+    CHECK(fabs(f / 110.0 - 1.0) < 0.01, "Hades A2: %.2f Hz", f);
+    kit();
+    midi3(0xB8, SND_H_SUB, 127), midi3(0xB8, SND_H_WAVE, 0), midi3(0xB8, SND_H_FOLD, 0), midi3(0xB8, SND_H_CUTOFF, 0),
+        midi3(0xB8, SND_H_ENV, 0), midi3(0xB8, SND_H_RES, 0);
+    midi3(0x98, 45, 100);
+    snd_run(&S, buf, RATE);
+    f = acf_freq(buf, RATE / 5, RATE / 5 + 9600);
+    CHECK(fabs(f / 55.0 - 1.0) < 0.01, "Hades sub of A2, filter closed: %.2f Hz", f);
+    /* the mod wheel opens the filter (the core's moves and accents) */
+    b0 = hades_brightness(0);
+    b1 = hades_brightness(127);
+    CHECK(b1 > 1.5f * b0, "Hades: the wheel opens the filter (%.4f to %.4f)", b0, b1);
+    /* no velocity: a soft note as loud as a hard one */
+    for (int k = 0; k < 2; k++) {
+        kit();
+        midi3(0x98, 40, k ? 127 : 20);
+        snd_run(&S, buf, RATE / 4);
+        pk[k] = peak_of(buf, RATE / 4);
+    }
+    CHECK(fabsf(pk[0] - pk[1]) < 1e-6f, "Hades: velocity %.3f vs %.3f", pk[0], pk[1]);
+    /* glide on legato; let go, back to the held note; released, silent */
+    kit();
+    midi3(0x98, 36, 100);
+    snd_run(&S, buf, RATE / 10);
+    midi3(0x98, 48, 100);
+    snd_run(&S, buf, RATE / 200);
+    CHECK(S.hades.lf < S.hades.lt - 0.1f && S.hades.fe < 0.99f, "Hades glide: under way, the envelope not started again");
+    midi3(0x88, 48, 0);
+    CHECK(S.hades.note == 36 && S.hades.gate, "Hades: back to the note held");
+    midi3(0x88, 36, 0);
+    snd_run(&S, buf, RATE);
+    CHECK(!hades_sounding(&S), "Hades: silent after the release");
+    /* the bend: 3 semitones up at the top */
+    kit();
+    midi3(0xB8, SND_H_SUB, 0), midi3(0xB8, SND_H_FOLD, 0), midi3(0xB8, SND_H_WHEEL, 127), midi3(0xB8, SND_H_CUTOFF, 100);
+    midi3(0xE8, 127, 127);
+    midi3(0x98, 45, 100);
+    snd_run(&S, buf, RATE / 2);
+    f = acf_freq(buf, RATE / 5, RATE / 5 + 4800);
+    CHECK(fabs(f / (110.0 * pow(2.0, 3.0 / 12.0)) - 1.0) < 0.01, "Hades bent 3 up from A2: %.2f Hz", f);
+    {
+        static float x1[RATE], x2[RATE];
+        for (int k = 0; k < 2; k++) {
+            kit();
+            midi3(0xB8, SND_H_FOLD, 90);
+            midi3(0x98, 38, 100);
+            midi3(0xB8, SND_H_WHEEL, 70);
+            snd_run(&S, k ? x2 : x1, RATE / 2);
+        }
+        CHECK(memcmp(x1, x2, sizeof x1) == 0, "Hades: two renders differ");
+    }
+    printf("  hades: in tune, the sub, the wheel on the filter, no velocity, glide and last note, bend, the same every time\n");
+}
+
 static void jv_programs_wav(const char *dir)    /* each JV program: a chord held a second, then three notes up */
 {
     static float out[2 * RATE * 3 * 30];
@@ -1169,6 +1249,8 @@ int main(int argc, char **argv)
     test_fm();
     printf("snd: the JV\n");
     test_jv();
+    printf("snd: the Hades-style bass\n");
+    test_hades();
     printf("snd: the engine into the kit\n");
     play_style(GS_808, "808", dir, -1, -1, 0);
     play_style(GS_BOOMBAP, "boombap", dir, -1, -1, 0);
@@ -1195,11 +1277,18 @@ int main(int argc, char **argv)
     play_style(GS_BOMB, "bomb-jv", dir, -1, -1, 5);           /* (OrchestraHit, MKS-80 Brass) */
     play_style(GS_NPG, "npg-jv", dir, -1, -1, 5);             /* (B3 Sermon, Jazz Rhodes) */
     play_style(GS_DETROIT, "detroit-jv", dir, -1, -1, 5);     /* (Space Tron, House Chord) */
+    printf("snd: the engine into the Hades-style bass\n");
+    play_style(GS_GFUNK, "gfunk-hades", dir, -1, -1, 6);
+    play_style(GS_DILLA, "dilla-hades", dir, -1, -1, 6);
+    play_style(GS_HALFTIME, "halftime-hades", dir, -1, -1, 6);
     printf("snd: the engine into the sampler (the ST-224's part, chops)\n");
     play_style(GS_BOOMBAP, "boombap-dusty", dir, 0, 3, 0);     /* (Dusty, SOUL POCKET) */
     play_style(GS_DILLA, "dilla-vintage", dir, 2, 0, 0);       /* (Vintage, DOJO DUST) */
     play_style(GS_ELECTRO, "electro-electro", dir, 3, -1, 0);  /* (Electro, no chops) */
     play_style(GS_BIGBEAT, "bigbeat-heavy", dir, 5, 10, 0);    /* (Heavy, FAST HANDS) */
+    play_style(GS_BOOMBAP, "boombap-dustyroom", dir, 6, 3, 0); /* (0.15.0: the expansion's Dusty Room, Velvet Cut, */
+    play_style(GS_DILLA, "dilla-velvet", dir, 7, -1, 0);       /*  Break Pit) */
+    play_style(GS_PFUNK, "pfunk-breakpit", dir, 8, 1, 0);
     if (fails) {
         printf("snd_test: %d failed\n", fails);
         return 1;

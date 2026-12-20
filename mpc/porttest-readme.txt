@@ -413,7 +413,8 @@ more, GEN-1 kits (the app's built-in sampler, app 0.10.0): here, for now, the ST
 0.7.9 two more, GEN-1 bass and GEN-1 kick (app 0.11.0): here the MB-33's and the MBase's MIDI on 14 and 15;
 0.7.10 one more, GEN-1 lead (app 0.12.0): here the monologue's MIDI on channel 5;
 0.7.11 one more, GEN-1 FM (app 0.13.0): here the Volca FM's MIDI on channel 6;
-0.7.12 two more, GEN-1 JV and GEN-1 JV pt2 (app 0.14.0): here the JV-1010's MIDI on 13 and 7.
+0.7.12 two more, GEN-1 JV and GEN-1 JV pt2 (app 0.14.0): here the JV-1010's MIDI on 13 and 7;
+0.7.13 one more, GEN-1 Hades (app 0.15.0): here the Hades' MIDI on 9.
 
 Remove
 ------

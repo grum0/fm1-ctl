@@ -2005,6 +2005,163 @@ static void jv_midi(snd_t *s, const uint8_t *m, int len)
     }
 }
 
+/* -------------------------------------------------------------------------------- the Hades (0.15.0) --- */
+
+#define HADES_GAIN 0.32f
+static float ch_(const snd_t *s, int cc) { return (float)s->hcc[cc] * (1.0f / 127.0f); }
+
+static void hades_defaults(snd_t *s)             /* a starting sound: dark, a strong sub, a little fold and drive */
+{
+    memset(s->hcc, 0, sizeof s->hcc);
+    s->hcc[7] = 100;
+    s->hcc[SND_H_DEPTH] = 80;
+    s->hcc[SND_H_CUTOFF] = 48;
+    s->hcc[SND_H_RES] = 45;
+    s->hcc[SND_H_ENV] = 55;
+    s->hcc[SND_H_DECAY] = 50;
+    s->hcc[SND_H_WAVE] = 30;
+    s->hcc[SND_H_SUB] = 90;
+    s->hcc[SND_H_FOLD] = 20;
+    s->hcc[SND_H_DRIVE] = 30;
+    s->hcc[SND_H_GLIDE] = 30;
+    s->hcc[SND_H_REL] = 20;
+    s->hades.brange = 3;                         /* (the Hades' bend, as the core sends it) */
+}
+
+static void hades_go(snd_t *s, int note, int retrig)
+{
+    snd_hades_t *h = &s->hades;
+    h->note = (uint8_t)note;
+    h->lt = ((float)note - 69.0f) / 12.0f + 8.78136f;
+    h->glide = 1.0f - expf(-1.0f / ((0.005f + 0.4f * ch_(s, SND_H_GLIDE) * ch_(s, SND_H_GLIDE)) * (float)s->rate));
+    if (retrig) {                                /* a new note: the envelopes start again (legato glides on) */
+        h->click = h->amp > 1e-4f ? h->last : 0.0f;
+        h->cdec = fdec(s, 6.0f);
+        h->lf = h->lt;
+        h->fe = 1.0f;
+        h->fdec = fdec(s, 60.0f + 2500.0f * ch_(s, SND_H_DECAY) * ch_(s, SND_H_DECAY));
+        h->att = 1.0f / ((0.002f + 0.5f * ch_(s, SND_H_ATTACK) * ch_(s, SND_H_ATTACK)) * (float)s->rate);
+    }
+}
+
+static void hades_on(snd_t *s, int note)        /* (no velocity: the Hades has none; accents come on CC 1) */
+{
+    snd_hades_t *h = &s->hades;
+    const int legato = h->gate && h->nheld > 0;
+    if (h->nheld < 8)
+        h->held[h->nheld++] = (uint8_t)note;
+    hades_go(s, note, !legato);
+    h->rel = 0.0f;
+    h->gate = 1;
+}
+
+static void hades_off(snd_t *s, int note)
+{
+    snd_hades_t *h = &s->hades;
+    int j = 0;
+    for (int i = 0; i < h->nheld; i++)
+        if (h->held[i] != note)
+            h->held[j++] = h->held[i];
+    h->nheld = (uint8_t)j;
+    if (note != h->note || !h->gate)
+        return;
+    if (h->nheld)                                /* last-note priority, gliding back */
+        hades_go(s, h->held[h->nheld - 1], 0);
+    else {
+        h->gate = 0;
+        h->rel = fdec(s, 10.0f + 1500.0f * ch_(s, SND_H_REL) * ch_(s, SND_H_REL));
+    }
+}
+
+static float hades_voice(snd_t *s)               /* one frame, mono */
+{
+    snd_hades_t *h = &s->hades;
+    float f, dt, x, sub, fc, g, G, G2, G4, k, sig, y4, u, w = ch_(s, SND_H_WAVE), fold = ch_(s, SND_H_FOLD);
+    h->lf += (h->lt - h->lf) * h->glide;
+    f = exp2f(h->lf + h->bend * (1.0f / 12.0f));
+    dt = f * s->inv;
+    h->ph += dt;
+    if (h->ph >= 1.0f)
+        h->ph -= 1.0f;
+    h->sph += 0.5f * dt;                         /* (the sub: a square an octave down) */
+    if (h->sph >= 1.0f)
+        h->sph -= 1.0f;
+    x = (1.0f - w) * (2.0f * h->ph - 1.0f - blep(h->ph, dt)) + w * sq_bl(h->ph, dt);
+    sub = sq_bl(h->sph, 0.5f * dt);
+    x = 0.7f * x + 0.8f * ch_(s, SND_H_SUB) * sub;
+    if (fold > 0.0f) {                           /* the wavefolder: folded back over itself as it is pushed */
+        const float d = 1.0f + 5.0f * fold;
+        x = (1.0f - fold) * x + fold * sinf(1.5707963f * x * d);
+    }
+    if (h->rel > 0.0f) {                         /* the amp: attack, held, released */
+        h->amp *= h->rel;
+        if (h->amp < 1e-5f)
+            h->amp = 0.0f, h->rel = 0.0f;
+    } else if (h->gate && h->amp < 1.0f) {
+        h->amp += h->att;
+        if (h->amp > 1.0f)
+            h->amp = 1.0f;
+    }
+    /* the cutoff: its knob, the envelope, the mod wheel (patched to it, scaled by the depth trim), half key follow */
+    fc = 30.0f * exp2f(7.5f * ch_(s, SND_H_CUTOFF) + 5.0f * ch_(s, SND_H_ENV) * h->fe +
+                       4.5f * ch_(s, SND_H_WHEEL) * ch_(s, SND_H_DEPTH) + 0.5f * (h->lf - 7.0f));
+    h->fe *= h->fdec;
+    if (fc > 0.45f * (float)s->rate)
+        fc = 0.45f * (float)s->rate;
+    g = tanf(3.14159265f * fc * s->inv);         /* a 4-pole ladder, zero-delay feedback, the input saturating */
+    G = g / (1.0f + g);
+    G2 = G * G;
+    G4 = G2 * G2;
+    k = 3.8f * ch_(s, SND_H_RES);
+    sig = (G2 * G * h->st[0] + G2 * h->st[1] + G * h->st[2] + h->st[3]) / (1.0f + g);
+    y4 = (G4 * x + sig) / (1.0f + k * G4);
+    u = soft(x - k * y4);
+    for (int i = 0; i < 4; i++) {
+        const float v = (u - h->st[i]) * G, y = v + h->st[i];
+        h->st[i] = y + v;
+        u = y;
+    }
+    {
+        const float dr = 1.0f + 6.0f * ch_(s, SND_H_DRIVE);
+        x = soft(u * (1.0f + 0.5f * k) * dr) / soft(dr);
+    }
+    x = x * h->amp * HADES_GAIN + h->click;
+    h->click *= h->cdec;
+    h->last = x;
+    return x;
+}
+
+static int hades_sounding(const snd_t *s) { return s->hades.gate || s->hades.amp > 0.0f || fabsf(s->hades.click) > 1e-5f; }
+
+static void hades_midi(snd_t *s, const uint8_t *m, int len)
+{
+    snd_hades_t *h = &s->hades;
+    const int k = m[0] & 0xF0;
+    if (len < 3)
+        return;
+    if (k == 0x90 && m[2])
+        hades_on(s, m[1] & 127);
+    else if (k == 0x80 || k == 0x90)
+        hades_off(s, m[1] & 127);
+    else if (k == 0xE0)
+        h->bend = ((float)((m[1] & 127) | (m[2] & 127) << 7) / 8192.0f - 1.0f) * (float)h->brange;
+    else if (k == 0xB0) {
+        const int c = m[1] & 127;
+        if (c == 120 || c == 123) {
+            h->nheld = 0;
+            if (h->gate || h->amp > 0.0f)
+                h->gate = 0, h->rel = fdec(s, 10.0f);
+        } else if (c == 101 || c == 100)
+            h->rpn[c == 100] = m[2] & 127;
+        else if (c == 6 && !h->rpn[0] && !h->rpn[1])   /* RPN 0: the bend range */
+            h->brange = (uint8_t)(m[2] < 1 ? 1 : m[2] > 24 ? 24 : m[2]);
+        else if (c == 121)
+            h->bend = 0.0f, s->hcc[SND_H_WHEEL] = 0;
+        else if (c != 38)
+            s->hcc[c] = m[2] & 127;
+    }
+}
+
 /* ------------------------------------------------------------------------------------ the kick (0.11.0) --- */
 
 static float ck(const snd_t *s, int cc) { return (float)s->kcc[cc] * (1.0f / 127.0f); }
@@ -2104,6 +2261,7 @@ void snd_init(snd_t *s, int rate)
         s->sint[i] = sinf((float)i * (6.28318531f / 1024.0f));
     fm_defaults(s);
     jv_defaults(s);
+    hades_defaults(s);
 }
 
 void snd_set_chan(snd_t *s, int ch, int kit)
@@ -2148,6 +2306,7 @@ void snd_midi(snd_t *s, const uint8_t *m, int len)
     case SND_LEAD: lead_midi(s, m, len); break;
     case SND_FM: fm_midi(s, m, len); break;
     case SND_JV: jv_midi(s, m, len); break;
+    case SND_HADES: hades_midi(s, m, len); break;
     default: break;
     }
 }
@@ -2198,6 +2357,14 @@ void snd_run(snd_t *s, float *lr, int n)
         fm_run(s, lr, n);
     if (jv_sounding(s))                          /* (0.14.0) the JV */
         jv_run(s, lr, n);
+    if (hades_sounding(s)) {                     /* (0.15.0) the Hades-style bass, in the middle */
+        const float hv = (float)s->hcc[7] * (1.0f / 100.0f);
+        for (int i = 0; i < n; i++) {
+            const float x = hades_voice(s) * hv;
+            lr[2 * i] += x;
+            lr[2 * i + 1] += x;
+        }
+    }
     for (int i = 0; i < n && s->kick.on; i++) {
         const float x = kick_voice(s);
         lr[2 * i] += x;
@@ -2263,5 +2430,5 @@ int snd_sounding(const snd_t *s)
         k += s->v[d].on;
     for (int p = 0; p < SND_NPAD; p++)
         k += s->pv[p].on;
-    return k + bass_sounding(s) + s->kick.on + lead_sounding(s) + fm_sounding(s) + jv_sounding(s);
+    return k + bass_sounding(s) + s->kick.on + lead_sounding(s) + fm_sounding(s) + jv_sounding(s) + hades_sounding(s);
 }

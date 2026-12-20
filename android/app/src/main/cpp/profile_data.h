@@ -229,6 +229,20 @@ static const prof_cc_t PROF_CC[] = {
     {"Pan", "Mix", "", PK_CC, 10, 0, 127, 64},
     {"Expression", "Mix", "", PK_CC, 11, 0, 127, 127},
     {"Volume", "Mix", "", PK_CC, 7, 0, 127, 100},
+    {"Waveform", "Oscillator", "", PK_CC, 70, 0, 127, 30},
+    {"Sub", "Oscillator", "", PK_CC, 18, 0, 127, 90},
+    {"Fold", "Oscillator", "", PK_CC, 76, 0, 127, 20},
+    {"Glide", "Oscillator", "", PK_CC, 5, 0, 127, 30},
+    {"Filter movement", "Filter", "", PK_CC, 1, 0, 127, 0},
+    {"Wheel depth", "Filter", "", PK_CC, 2, 0, 127, 80},
+    {"Cutoff", "Filter", "", PK_CC, 74, 0, 127, 48},
+    {"Resonance", "Filter", "", PK_CC, 71, 0, 127, 45},
+    {"Env amount", "Filter", "", PK_CC, 12, 0, 127, 55},
+    {"Decay", "Filter", "", PK_CC, 75, 0, 127, 50},
+    {"Attack", "Amp", "", PK_CC, 73, 0, 127, 0},
+    {"Release", "Amp", "", PK_CC, 72, 0, 127, 20},
+    {"Drive", "Amp", "", PK_CC, 17, 0, 127, 30},
+    {"Volume", "Mix", "", PK_CC, 7, 0, 127, 100},
 };
 static const prof_drum_t PROF_DRUM[] = {
     {"Kick", 36},
@@ -324,8 +338,9 @@ static const prof_t PROF[] = {
     {"gen1fm", "GEN-1 FM (built in)", "own/gen1fm.csv", 6, PV_POLY, 1, -1, 196, 11, 74, 0},
     {"gen1jv", "GEN-1 JV (built in)", "own/gen1jv.csv", 13, PV_POLY, 16, 74, 207, 9, 74, 0},
     {"gen1jvb", "GEN-1 JV, 2nd part (built in)", "own/gen1jv.csv", 7, PV_POLY, 16, 74, 216, 9, 74, 0},
+    {"gen1hades", "GEN-1 Hades (built in)", "own/gen1hades.csv", 9, PV_MONO, 1, 1, 225, 14, 74, 0},
 };
-#define PROF_N 17
+#define PROF_N 18
 
 /* The instrument list: key, name, short name (the plugin page), device, default channel, profile (-1 none),
  * output (SND_MIDI, or a built-in kit). */
@@ -348,8 +363,9 @@ static const inst_t INST_DATA[] = {
     {"gen1fm", "GEN-1 FM (built in)", "GEN-1 FM", DV_VOLCAFM, 6, 14, SND_FM},
     {"gen1jv", "GEN-1 JV (built in)", "GEN-1 JV", DV_JV1010, 13, 15, SND_JV},
     {"gen1jvb", "GEN-1 JV, 2nd part (built in)", "GEN-1 JV pt2", DV_JV1010, 7, 16, SND_JV},
+    {"gen1hades", "GEN-1 Hades (built in)", "GEN-1 Hades", DV_HADES, 9, 17, SND_HADES},
 };
-#define INST_N 18
+#define INST_N 19
 /* Each part's instrument in a new setup, in the engine's part order (an index into INST_DATA). */
 static const uint8_t INST_PART_DEFAULT[] = {0, 5, 7, 2, 4, 1, 6};
 
