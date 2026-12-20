@@ -6,7 +6,9 @@
  * channel taken by the kit, the style's Tanzbär sound sent first): `snd_test wav DIR` also writes them as WAV files
  * to listen to. 0.10.0, the sampler: the app's sound files (assets/kits) all decode as listed, every kit's pads sound,
  * levels by pressure, the gate, a break's slices at the song's tempo, a sound replaced while it plays, the WAV
- * decoder on every format and on junk; the engine playing the ST-224's part with chops into it.
+ * decoder on every format and on junk; the engine playing the ST-224's part with chops into it. 0.11.0, the bass
+ * (in tune, the slide glides without starting the envelopes again, the accent louder, the gate, the same every
+ * time) and the kick (its pitch follows the note, the fine tune, the decay); the engine playing bass styles.
  *   run.sh builds it with every warning on and the sanitizers. */
 #define GEN_STANDALONE
 #include <stdio.h>
@@ -65,6 +67,8 @@ static void kit(void)
     snd_init(&S, RATE);
     snd_set_chan(&S, 9, SND_DRUMS);
     snd_set_chan(&S, 10, SND_SAMPLER);
+    snd_set_chan(&S, 13, SND_BASS);
+    snd_set_chan(&S, 14, SND_KICK);
     for (int i = 0; i < snd_kits(0); i++)
         snd_slot_set(&S, i, PCM[i] ? &SMP[i] : 0);
 }
@@ -353,7 +357,7 @@ static void wav(const char *path, const float *x, int frames)
 
 /* skit: -1 the built-in drums; else the sampler with that kit, the ST-224's part (ghost snares and levels by
  * pressure) and the chop part on break sbreak, all on the sampler's channel */
-static void play_style(int style, const char *name, const char *dir, int skit, int sbreak)
+static void play_style(int style, const char *name, const char *dir, int skit, int sbreak, int band)
 {
     static float out[2 * RATE * 20];
     const int frames_per = RATE * 4 / 1000;      /* (4 ms, the app's clock period) */
@@ -368,8 +372,14 @@ static void play_style(int style, const char *name, const char *dir, int skit, i
     eng_set(F_STYLE, style, vnow);
     bpm = eng_style_tempo(1);
     eng_set(F_TEMPO, bpm, vnow);
-    for (int p = 0; p < GEN_NPARTS; p++)
-        eng_set(F_PART(p, PF_ON), p == GP_DRUMS, vnow);
+    for (int p = 0; p < GEN_NPARTS; p++)          /* (band: the built-in bass and kick too, on their channels) */
+        eng_set(F_PART(p, PF_ON), p == GP_DRUMS || (band && (p == GP_BASS || p == GP_KICK)), vnow);
+    if (band) {
+        eng_set(F_PART(GP_BASS, PF_CHAN), 13, vnow);
+        eng_set(F_PART(GP_BASS, PF_DEV), DV_MB33, vnow);
+        eng_set(F_PART(GP_KICK, PF_CHAN), 14, vnow);
+        eng_set(F_PART(GP_KICK, PF_DEV), DV_MBASE, vnow);
+    }
     if (skit < 0) {
         eng_set(F_PART(GP_DRUMS, PF_CHAN), 9, vnow);
         eng_set(F_PART(GP_DRUMS, PF_DEV), DV_TANZBAR, vnow);
@@ -610,6 +620,96 @@ static void test_wav(void)
     printf("  WAV decoder: 8 / 16 / 24 / 32-bit, float 32 / 64, stereo and more, extensible; junk refused\n");
 }
 
+/* ------------------------------------------------------------------------------------- the bass, the kick --- */
+
+static void test_bass(void)
+{
+    double f;
+    float a, b;
+    /* in tune: note 45 (A2) is 110 Hz, the square through an open filter */
+    kit();
+    midi3(0xBD, SND_B_WAVE, 127);
+    midi3(0xBD, SND_B_CUTOFF, 127);
+    midi3(0xBD, SND_B_RES, 0);
+    midi3(0x9D, 45, 100);
+    snd_run(&S, buf, RATE / 2);
+    f = freq(buf, RATE / 10, RATE / 2);
+    CHECK(fabs(f / 110.0 - 1.0) < 0.01, "bass A2: %.2f Hz, want 110", f);
+    /* the slide: a note while one is held glides there (not there at once, there after 300 ms) and doesn't start the
+     * filter envelope again */
+    kit();
+    midi3(0x9D, 36, 100);
+    snd_run(&S, buf, RATE / 10);
+    {
+        const float fe = S.bass.fe, start = S.bass.lf;
+        midi3(0x9D, 48, 100);                    /* (overlapping: the core's slide) */
+        midi3(0x8D, 36, 0);
+        snd_run(&S, buf, RATE / 100);
+        CHECK(S.bass.lf > start + 0.05f && S.bass.lf < S.bass.lt - 0.05f, "slide: under way after 10 ms");
+        CHECK(S.bass.fe < fe && S.bass.gate, "slide: the filter envelope goes on, the note held");
+        snd_run(&S, buf, RATE * 3 / 10);
+        CHECK(fabsf(S.bass.lf - S.bass.lt) < 0.01f, "slide: there after 300 ms");
+    }
+    /* the accent (velocity above 120): louder */
+    kit();
+    midi3(0x9D, 36, 100);
+    snd_run(&S, buf, RATE / 5);
+    a = peak_of(buf, RATE / 5);
+    kit();
+    midi3(0x9D, 36, 127);
+    snd_run(&S, buf, RATE / 5);
+    b = peak_of(buf, RATE / 5);
+    CHECK(b > a * 1.25f && b <= 1.0f, "accent: %.3f against %.3f", b, a);
+    /* the gate: let go, silent within 40 ms; and an earlier note let go after a slide leaves the new one sounding */
+    kit();
+    midi3(0x9D, 40, 100);
+    snd_run(&S, buf, 480);
+    midi3(0x8D, 40, 0);
+    snd_run(&S, buf, RATE * 40 / 1000);
+    CHECK(!bass_sounding(&S), "bass: let go, silent");
+    /* the same every time */
+    {
+        static float x1[2 * RATE / 2], x2[2 * RATE / 2];
+        for (int k = 0; k < 2; k++) {
+            kit();
+            midi3(0x9D, 36, 127);
+            snd_run(&S, k ? x2 : x1, RATE / 4);
+            midi3(0x9D, 43, 100);
+            snd_run(&S, (k ? x2 : x1) + RATE / 2, RATE / 4);
+        }
+        CHECK(memcmp(x1, x2, sizeof x1) == 0, "bass: two renders differ");
+    }
+    printf("  bass: in tune, slide, accent, gate, the same every time\n");
+}
+
+static void test_kick(void)
+{
+    double f1, f2;
+    kit();
+    midi3(0xBE, 102, 127);                       /* (long, to count) */
+    midi3(0xBE, 103, 0);
+    midi3(0xBE, 105, 0);
+    midi3(0x9E, 36, 127);                        /* C2: 65.4 Hz */
+    snd_run(&S, buf, RATE);
+    f1 = freq(buf, RATE / 4, RATE);
+    CHECK(fabs(f1 / 65.406 - 1.0) < 0.015, "kick C2: %.2f Hz, want 65.41", f1);
+    kit();
+    midi3(0xBE, 102, 127);
+    midi3(0xBE, 103, 0);
+    midi3(0xBE, 105, 0);
+    midi3(0xBE, 101, 127);                       /* (Pitch at the top: about a semitone up) */
+    midi3(0x9E, 36, 127);
+    snd_run(&S, buf, RATE);
+    f2 = freq(buf, RATE / 4, RATE);
+    CHECK(f2 / f1 > 1.04 && f2 / f1 < 1.07, "kick fine tune: %.3f of the note", f2 / f1);
+    kit();
+    midi3(0xBE, 102, 0);                         /* (Decay at 0: short) */
+    midi3(0x9E, 36, 127);
+    snd_run(&S, buf, RATE / 4);
+    CHECK(!S.kick.on, "kick decay 0: done within 250 ms");
+    printf("  kick: pitch from the note, fine tune, decay\n");
+}
+
 int main(int argc, char **argv)
 {
     const char *dir = argc > 2 && !strcmp(argv[1], "wav") ? argv[2] : 0;
@@ -627,20 +727,28 @@ int main(int argc, char **argv)
     printf("snd: the sampler\n");
     test_sampler();
     test_wav();
+    printf("snd: the bass and the kick\n");
+    test_bass();
+    test_kick();
     printf("snd: the engine into the kit\n");
-    play_style(GS_808, "808", dir, -1, -1);
-    play_style(GS_BOOMBAP, "boombap", dir, -1, -1);
-    play_style(GS_ELECTRO, "electro", dir, -1, -1);
-    play_style(GS_DILLA, "dilla", dir, -1, -1);
-    play_style(GS_MIAMIBELL, "miamibell", dir, -1, -1);
-    play_style(GS_NEP_MIN, "neptunes", dir, -1, -1);
-    play_style(GS_NEP_SYNTH, "synthfunk", dir, -1, -1);
-    play_style(GS_DUB, "dub", dir, -1, -1);
+    play_style(GS_808, "808", dir, -1, -1, 0);
+    play_style(GS_BOOMBAP, "boombap", dir, -1, -1, 0);
+    play_style(GS_ELECTRO, "electro", dir, -1, -1, 0);
+    play_style(GS_DILLA, "dilla", dir, -1, -1, 0);
+    play_style(GS_MIAMIBELL, "miamibell", dir, -1, -1, 0);
+    play_style(GS_NEP_MIN, "neptunes", dir, -1, -1, 0);
+    play_style(GS_NEP_SYNTH, "synthfunk", dir, -1, -1, 0);
+    play_style(GS_DUB, "dub", dir, -1, -1, 0);
+    printf("snd: the engine into the drums, bass and kick\n");
+    play_style(GS_ACIDTECH, "acid", dir, -1, -1, 1);
+    play_style(GS_ELECTRO, "electro-band", dir, -1, -1, 1);
+    play_style(GS_GFUNK, "gfunk-band", dir, -1, -1, 1);
+    play_style(GS_NEP_SYNTH, "synthfunk-band", dir, -1, -1, 1);
     printf("snd: the engine into the sampler (the ST-224's part, chops)\n");
-    play_style(GS_BOOMBAP, "boombap-dusty", dir, 0, 3);     /* (Dusty, SOUL POCKET) */
-    play_style(GS_DILLA, "dilla-vintage", dir, 2, 0);       /* (Vintage, DOJO DUST) */
-    play_style(GS_ELECTRO, "electro-electro", dir, 3, -1);  /* (Electro, no chops) */
-    play_style(GS_BIGBEAT, "bigbeat-heavy", dir, 5, 10);    /* (Heavy, FAST HANDS) */
+    play_style(GS_BOOMBAP, "boombap-dusty", dir, 0, 3, 0);     /* (Dusty, SOUL POCKET) */
+    play_style(GS_DILLA, "dilla-vintage", dir, 2, 0, 0);       /* (Vintage, DOJO DUST) */
+    play_style(GS_ELECTRO, "electro-electro", dir, 3, -1, 0);  /* (Electro, no chops) */
+    play_style(GS_BIGBEAT, "bigbeat-heavy", dir, 5, 10, 0);    /* (Heavy, FAST HANDS) */
     if (fails) {
         printf("snd_test: %d failed\n", fails);
         return 1;

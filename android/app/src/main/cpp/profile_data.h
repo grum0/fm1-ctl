@@ -160,6 +160,22 @@ static const prof_cc_t PROF_CC[] = {
     {"Closed hi hat decay", "Closed hi hat", "", PK_CC, 91, 0, 127, -1},
     {"Volume", "Mix", "", PK_CC, 7, 0, 127, 100},
     {"Breaks follow the tempo", "Breaks", "", PK_TEMPO, 14, 0, 1, 1},
+    {"Cutoff", "Filter", "", PK_CC, 74, 0, 127, 40},
+    {"Resonance", "Filter", "", PK_CC, 71, 0, 127, 85},
+    {"Env mod", "Filter", "", PK_CC, 12, 0, 127, 70},
+    {"Decay", "Filter", "", PK_CC, 75, 0, 127, 45},
+    {"Accent", "Voice", "", PK_CC, 16, 0, 127, 80},
+    {"Drive", "Voice", "", PK_CC, 17, 0, 127, 25},
+    {"Waveform", "Voice", "", PK_CC, 70, 0, 127, 0},
+    {"Volume", "Mix", "", PK_CC, 7, 0, 127, 100},
+    {"Tune", "Sound", "", PK_CC, 100, 0, 127, 64},
+    {"Pitch", "Sound", "", PK_CC, 101, 0, 127, 64},
+    {"Decay", "Sound", "", PK_CC, 102, 0, 127, 64},
+    {"Harmonics", "Sound", "", PK_CC, 103, 0, 127, 30},
+    {"Pulse", "Sound", "", PK_CC, 104, 0, 127, 60},
+    {"Noise", "Sound", "", PK_CC, 105, 0, 127, 20},
+    {"Attack", "Sound", "", PK_CC, 106, 0, 127, 64},
+    {"Volume", "Sound", "", PK_CC, 117, 0, 127, 110},
 };
 static const prof_drum_t PROF_DRUM[] = {
     {"Kick", 36},
@@ -249,8 +265,10 @@ static const prof_t PROF[] = {
     {"st224", "Zoom ST-224", "own/st224.csv", 1, PV_DRUM, 1, -1, 123, 6, 11, 24},
     {"gen1drums", "GEN-1 drums (built in)", "midiguide/Tanzbar Lite.csv", 10, PV_DRUM, 1, -1, 129, 25, 35, 15},
     {"gen1kits", "GEN-1 kits (built in)", "own/gen1kits.csv", 11, PV_DRUM, 1, -1, 154, 2, 50, 24},
+    {"gen1bass", "GEN-1 bass (built in)", "own/gen1bass.csv", 14, PV_MONO, 1, 74, 156, 8, 74, 0},
+    {"gen1kick", "GEN-1 kick (built in)", "own/gen1kick.csv", 15, PV_MONO, 1, -1, 164, 8, 74, 0},
 };
-#define PROF_N 11
+#define PROF_N 13
 
 /* The instrument list: key, name, short name (the plugin page), device, default channel, profile (-1 none),
  * output (SND_MIDI, or a built-in kit). */
@@ -267,8 +285,10 @@ static const inst_t INST_DATA[] = {
     {"st224", "Zoom ST-224", "ST-224", DV_ST224, 1, 8, SND_MIDI},
     {"gen1drums", "GEN-1 drums (built in)", "GEN-1 drums", DV_TANZBAR, 10, 9, SND_DRUMS},
     {"gen1kits", "GEN-1 kits (built in)", "GEN-1 kits", DV_ST224, 11, 10, SND_SAMPLER},
+    {"gen1bass", "GEN-1 bass (built in)", "GEN-1 bass", DV_MB33, 14, 11, SND_BASS},
+    {"gen1kick", "GEN-1 kick (built in)", "GEN-1 kick", DV_MBASE, 15, 12, SND_KICK},
 };
-#define INST_N 12
+#define INST_N 14
 /* Each part's instrument in a new setup, in the engine's part order (an index into INST_DATA). */
 static const uint8_t INST_PART_DEFAULT[] = {0, 5, 7, 2, 4, 1, 6};
 

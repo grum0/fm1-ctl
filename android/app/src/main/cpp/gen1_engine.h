@@ -135,7 +135,7 @@ enum { PC_KIND, PC_NUM, PC_LO, PC_HI, PC_DEF, PC_DRUM_NOTE };
  * plugin): in its order, by key, never reordered; each with a name, a short name (the plugin page), its device
  * (DV_*), default channel and profile (-1 none), and each part's instrument in a new setup. 0.9.0: its output,
  * SND_MIDI or a built-in kit (app/snd.h; the device it stands in for is its DV_*, so the core treats it as that). */
-#define ENG_NINST 12                                      /* (checked against the list when the core builds) */
+#define ENG_NINST 14                                      /* (checked against the list when the core builds) */
 enum { II_DEV, II_CHAN, II_PROF, II_OUT };
 enum { IS_KEY, IS_NAME, IS_SHORT };
 int eng_inst_count(void);

@@ -16,6 +16,8 @@ val INSTRUMENTS = listOf(
     Instrument("st224", "Zoom ST-224", F.DV_ST224, 1),
     Instrument("gen1drums", "GEN-1 drums (built in)", F.DV_TANZBAR, 10, F.SND_DRUMS),
     Instrument("gen1kits", "GEN-1 kits (built in)", F.DV_ST224, 11, F.SND_SAMPLER),
+    Instrument("gen1bass", "GEN-1 bass (built in)", F.DV_MB33, 14, F.SND_BASS),
+    Instrument("gen1kick", "GEN-1 kick (built in)", F.DV_MBASE, 15, F.SND_KICK),
 )
 
 /** Each part's instrument in a new setup (drums, chords, arp, bass, lead, kick, Marble): the firmware's own pairing. */

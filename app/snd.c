@@ -753,6 +753,215 @@ static void sampler_midi(snd_t *s, const uint8_t *m, int len)
     }
 }
 
+/* ------------------------------------------------------------------------------------ the bass (0.11.0) --- */
+
+#define BASS_GAIN 0.40f
+static float cb(const snd_t *s, int cc) { return (float)s->bcc[cc] * (1.0f / 127.0f); }
+
+static void bass_defaults(snd_t *s)
+{
+    memset(s->bcc, 0, sizeof s->bcc);
+    s->bcc[7] = 100;
+    s->bcc[SND_B_CUTOFF] = 40;
+    s->bcc[SND_B_RES] = 85;
+    s->bcc[SND_B_ENV] = 70;
+    s->bcc[SND_B_DECAY] = 45;
+    s->bcc[SND_B_ACCENT] = 80;
+    s->bcc[SND_B_DRIVE] = 25;
+}
+
+static void bass_on(snd_t *s, int note, int vel)
+{
+    snd_bass_t *b = &s->bass;
+    const int slide = b->gate && b->nheld > 0, acc = vel > 120;   /* (a note still held: the 303's slide) */
+    if (b->nheld < 8)
+        b->held[b->nheld++] = (uint8_t)note;
+    b->note = (uint8_t)note;
+    b->lt = ((float)note - 69.0f) / 12.0f + 8.78136f;   /* (log2 of the frequency: log2 440 = 8.78136) */
+    b->glide = 1.0f - expf(-1.0f / (0.045f * (float)s->rate));
+    b->acc = (uint8_t)acc;
+    b->gain = BASS_GAIN * (acc ? 1.0f + 0.8f * cb(s, SND_B_ACCENT) : 1.0f);
+    if (acc)                                     /* the accent's sweep: it builds over accents in a row */
+        b->accsw = fminf(b->accsw + 0.6f * cb(s, SND_B_ACCENT), 2.0f);
+    if (!slide) {                                /* a new note: the envelopes start again (a slide keeps them) */
+        b->click = b->ae > 1e-4f ? b->last : 0.0f;
+        b->cdec = fdec(s, 6.0f);
+        b->lf = b->lt;
+        b->fe = acc ? 1.0f + 0.5f * cb(s, SND_B_ACCENT) : 1.0f;
+        b->fdec = fdec(s, acc ? 200.0f : 200.0f + 2300.0f * cb(s, SND_B_DECAY));
+        b->ae = 0.0f;
+        b->att = 1.0f / (0.003f * (float)s->rate);
+        b->adec = fdec(s, 3000.0f);
+    }
+    b->rel = 0.0f;
+    b->gate = 1;
+}
+
+static void bass_off(snd_t *s, int note)
+{
+    snd_bass_t *b = &s->bass;
+    int j = 0;
+    for (int i = 0; i < b->nheld; i++)
+        if (b->held[i] != note)
+            b->held[j++] = b->held[i];
+    b->nheld = (uint8_t)j;
+    if (note == b->note && b->gate) {            /* (the note sounding let go: released; an earlier one, nothing) */
+        b->gate = 0;
+        b->rel = fdec(s, 8.0f);
+    }
+}
+
+static float bass_voice(snd_t *s)                /* one frame, mono */
+{
+    snd_bass_t *b = &s->bass;
+    float f, dt, x, fc, g, G, G2, G4, k, sig, y4, u;
+    b->lf += (b->lt - b->lf) * b->glide;
+    f = exp2f(b->lf);
+    dt = f * s->inv;
+    b->ph += dt;
+    if (b->ph >= 1.0f)
+        b->ph -= 1.0f;
+    if (s->bcc[SND_B_WAVE] >= 64)
+        x = 0.8f * sq_bl(b->ph, dt);
+    else
+        x = 2.0f * b->ph - 1.0f - blep(b->ph, dt);
+    if (b->rel > 0.0f)                           /* the amp: attack, a slow fall while held, a quick release */
+        b->ae *= b->rel;
+    else if (b->att > 0.0f) {
+        b->ae += b->att;
+        if (b->ae >= 1.0f)
+            b->ae = 1.0f, b->att = 0.0f;
+    } else
+        b->ae *= b->adec;
+    fc = 80.0f * exp2f(5.5f * cb(s, SND_B_CUTOFF) + 4.5f * cb(s, SND_B_ENV) * b->fe + 1.5f * b->accsw);
+    b->fe *= b->fdec;
+    b->accsw *= 0.99986f;                        /* (about 150 ms at 48 kHz) */
+    if (fc > 0.45f * (float)s->rate)
+        fc = 0.45f * (float)s->rate;
+    g = tanf(3.14159265f * fc * s->inv);         /* a 4-pole ladder, zero-delay feedback, the input saturating */
+    G = g / (1.0f + g);
+    G2 = G * G;
+    G4 = G2 * G2;
+    k = 3.9f * cb(s, SND_B_RES);
+    sig = (G2 * G * b->st[0] + G2 * b->st[1] + G * b->st[2] + b->st[3]) / (1.0f + g);
+    y4 = (G4 * x + sig) / (1.0f + k * G4);
+    u = soft(x - k * y4);
+    for (int i = 0; i < 4; i++) {
+        const float v = (u - b->st[i]) * G, y = v + b->st[i];
+        b->st[i] = y + v;
+        u = y;
+    }
+    {
+        const float dr = 1.0f + 4.0f * cb(s, SND_B_DRIVE);
+        x = soft(u * (1.0f + 0.5f * k) * dr) / soft(dr);
+    }
+    x = x * b->ae * b->gain + b->click;
+    b->click *= b->cdec;
+    b->last = x;
+    return x;
+}
+
+static int bass_sounding(const snd_t *s) { return s->bass.gate || s->bass.ae > 1e-4f || s->bass.att > 0.0f; }
+
+static void bass_midi(snd_t *s, const uint8_t *m, int len)
+{
+    const int k = m[0] & 0xF0;
+    if (len < 3)
+        return;
+    if (k == 0x90 && m[2])
+        bass_on(s, m[1] & 127, m[2]);
+    else if (k == 0x80 || k == 0x90)
+        bass_off(s, m[1] & 127);
+    else if (k == 0xB0) {
+        const int c = m[1] & 127;
+        if (c == 120 || c == 123) {
+            s->bass.nheld = 0;
+            s->bass.gate = 0;
+            s->bass.att = 0.0f;
+            s->bass.rel = fdec(s, 8.0f);
+        } else if (c == 121)
+            ;                                    /* (its knobs stay, as a hardware synth's would) */
+        else
+            s->bcc[c] = m[2] & 127;
+    }
+}
+
+/* ------------------------------------------------------------------------------------ the kick (0.11.0) --- */
+
+static float ck(const snd_t *s, int cc) { return (float)s->kcc[cc] * (1.0f / 127.0f); }
+
+static void kick_defaults(snd_t *s)
+{
+    memset(s->kcc, 0, sizeof s->kcc);
+    s->kcc[100] = 64;                            /* Tune: the sweep */
+    s->kcc[101] = 64;                            /* Pitch: a fine tune, ±1 semitone (64: the note's own) */
+    s->kcc[102] = 64;                            /* Decay */
+    s->kcc[103] = 30;                            /* Harmonics */
+    s->kcc[104] = 60;                            /* Pulse */
+    s->kcc[105] = 20;                            /* Noise */
+    s->kcc[106] = 64;                            /* Attack (scales the pulse and noise) */
+    s->kcc[117] = 110;                           /* Volume (velocity scales up to it) */
+}
+
+static void kick_on(snd_t *s, int note, int vel)
+{
+    snd_kick_t *k = &s->kick;
+    const float a = 2.0f * ck(s, 106), d = ck(s, 102);
+    k->click = k->on ? k->last : 0.0f;
+    k->cdec = fdec(s, 6.0f);
+    k->f = 440.0f * exp2f(((float)note - 69.0f) / 12.0f + ((float)s->kcc[101] - 64.0f) / (64.0f * 12.0f));
+    k->sweep = 0.5f + 6.0f * ck(s, 100);
+    k->sdec = expf(-1.0f / (0.012f * (float)s->rate));
+    k->ph = 0.0f;
+    k->amp = 1.0f;
+    k->dec = fdec(s, 80.0f + 2400.0f * d * d);
+    k->pulse = 6.0f * ck(s, 104) * a;            /* (an impulse into a band-pass: its ring is the click) */
+    k->nz = ck(s, 105) * a;
+    k->ndec = fdec(s, 25.0f);
+    k->drive = 1.0f + 5.0f * ck(s, 103);
+    k->gain = 0.7f * ((float)s->kcc[117] / 127.0f) * ((float)vel / 127.0f);
+    svf_set(s, &k->lp, 5000.0f, 0.7f);
+    svf_set(s, &k->bp, 3000.0f, 1.5f);
+    k->on = 1;
+}
+
+static float kick_voice(snd_t *s)
+{
+    snd_kick_t *k = &s->kick;
+    const float f = k->f * (1.0f + k->sweep);
+    float x, lp;
+    k->sweep *= k->sdec;
+    x = soft(k->drive * sinf(TWO_PI * step(&k->ph, f * s->inv))) / soft(k->drive) * k->amp;
+    x += svf_run(&k->bp, k->pulse, 0, 0);
+    k->pulse = 0.0f;
+    svf_run(&k->lp, white(s), &lp, 0);
+    x += lp * k->nz;
+    k->amp *= k->dec;
+    k->nz *= k->ndec;
+    x = x * k->gain + k->click;
+    k->click *= k->cdec;
+    k->last = x;
+    if (k->amp < 1e-4f && k->nz < 1e-4f && k->click * k->click < 1e-10f)
+        k->on = 0;
+    return x;
+}
+
+static void kick_midi(snd_t *s, const uint8_t *m, int len)
+{
+    const int c = m[0] & 0xF0;
+    if (len < 3)
+        return;
+    if (c == 0x90 && m[2])
+        kick_on(s, m[1] & 127, m[2]);
+    else if (c == 0xB0) {
+        if (m[1] == 120 || m[1] == 123) {
+            if (s->kick.on)
+                s->kick.dec = s->kick.ndec = fdec(s, 10.0f);
+        } else if (m[1] != 121)
+            s->kcc[m[1] & 127] = m[2] & 127;
+    }
+}
+
 /* ------------------------------------------------------------------------------------------------ the API --- */
 
 void snd_set_rate(snd_t *s, int rate)
@@ -769,6 +978,8 @@ void snd_init(snd_t *s, int rate)
     drums_defaults(s);
     s->scc[7] = 100;                             /* the sampler's volume */
     sampler_defaults(s);
+    bass_defaults(s);
+    kick_defaults(s);
 }
 
 void snd_set_chan(snd_t *s, int ch, int kit)
@@ -808,6 +1019,8 @@ void snd_midi(snd_t *s, const uint8_t *m, int len)
     switch (snd_chan(s, m[0] & 15)) {
     case SND_DRUMS: drums_midi(s, m, len); break;
     case SND_SAMPLER: sampler_midi(s, m, len); break;
+    case SND_BASS: bass_midi(s, m, len); break;
+    case SND_KICK: kick_midi(s, m, len); break;
     default: break;
     }
 }
@@ -837,6 +1050,19 @@ void snd_run(snd_t *s, float *lr, int n)
             lr[2 * i] += x * l;
             lr[2 * i + 1] += x * r;
         }
+    }
+    if (bass_sounding(s)) {                      /* (0.11.0) the bass and the kick, in the middle */
+        const float bv = (float)s->bcc[7] * (1.0f / 100.0f);
+        for (int i = 0; i < n; i++) {
+            const float x = bass_voice(s) * bv;
+            lr[2 * i] += x;
+            lr[2 * i + 1] += x;
+        }
+    }
+    for (int i = 0; i < n && s->kick.on; i++) {
+        const float x = kick_voice(s);
+        lr[2 * i] += x;
+        lr[2 * i + 1] += x;
     }
     for (int i = 0; i < 2 * n; i++)
         lr[i] = soft(lr[i] * 0.8f);
@@ -898,5 +1124,5 @@ int snd_sounding(const snd_t *s)
         k += s->v[d].on;
     for (int p = 0; p < SND_NPAD; p++)
         k += s->pv[p].on;
-    return k;
+    return k + bass_sounding(s) + s->kick.on;
 }

@@ -85,7 +85,9 @@ fun RigScreen(s: Store) {
                     "machine on the Tanzbär's notes and controls, tuned and timed from the Tanzbär's measurements, so " +
                     "the styles' sounds, the key and the cowbell lines work on it. GEN-1 kits: a sampler in the " +
                     "ST-224's layout, six kits and twelve breaks of Cut-A-Dor's library (CC0), and your own breaks " +
-                    "for the chop part. Choose them as the drums' instrument (Parts), or the kits under Drums → Chops.",
+                    "for the chop part. GEN-1 bass: a 303-style bass in the MB-33's place (accents and slides as the " +
+                    "core sends them; its knobs on the Control page). GEN-1 kick: a melodic kick in the MBase's place, " +
+                    "on its controllers. Choose them on Parts (the kits also under Drums → Chops).",
                 style = MaterialTheme.typography.bodySmall,
             )
             val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { u ->

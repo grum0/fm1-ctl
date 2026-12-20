@@ -1,0 +1,9 @@
+manufacturer,device,section,parameter_name,parameter_description,cc_msb,cc_lsb,cc_min_value,cc_max_value,cc_default_value,nrpn_msb,nrpn_lsb,nrpn_min_value,nrpn_max_value,nrpn_default_value,orientation,notes,usage,kind,options
+GEN-1,GEN-1 bass (built in),Filter,Cutoff,The low-pass filter's frequency (the core's macro moves it),74,,0,127,40,,,,,,0-based,app 0.11.0 (app/snd.c),,cc,
+GEN-1,GEN-1 bass (built in),Filter,Resonance,The filter's peak,71,,0,127,85,,,,,,0-based,,,cc,
+GEN-1,GEN-1 bass (built in),Filter,Env mod,How far the envelope opens the filter,12,,0,127,70,,,,,,0-based,,,cc,
+GEN-1,GEN-1 bass (built in),Filter,Decay,The filter envelope's length (an accent's is always short),75,,0,127,45,,,,,,0-based,,,cc,
+GEN-1,GEN-1 bass (built in),Voice,Accent,How much louder and brighter an accent is (velocity above 120),16,,0,127,80,,,,,,0-based,,,cc,
+GEN-1,GEN-1 bass (built in),Voice,Drive,Overdrive after the filter,17,,0,127,25,,,,,,0-based,,,cc,
+GEN-1,GEN-1 bass (built in),Voice,Waveform,Saw below 64; square from 64,70,,0,127,0,,,,,,0-based,,,cc,
+GEN-1,GEN-1 bass (built in),Mix,Volume,The bass's level,7,,0,127,100,,,,,,0-based,,,cc,

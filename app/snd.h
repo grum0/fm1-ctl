@@ -15,6 +15,13 @@
  * The samples themselves are the caller's: decoded off the audio thread (snd_wav_decode) and published into a slot
  * (snd_slot_set); the player's own breaks take the slots from SND_USER0.
  *
+ * Kit 3, the bass (app 0.11.0): a 303-style mono synth standing in for the MB-33 (the core sends it as one: velocity
+ * above 120 an accent, overlapping notes a slide): a saw or square, a resonant 4-pole low-pass swept by its envelope,
+ * the accent's louder, brighter, shorter note and its sweep that builds up over accents in a row. Its knobs are
+ * controllers of its own (snd.h SND_B_*), since the MB-33 has none.
+ * Kit 4, the kick (app 0.11.0): a melodic kick standing in for the Jomox MBase 11, on its controllers (Tune the
+ * sweep, Pitch a fine tune, Decay, Harmonics, Pulse, Noise, Attack, Volume), each note its pitch.
+ *
  * Portable C, float. No allocation, no locks, no I/O: snd_render and snd_run are for the audio thread. Messages
  * reach it through a queue, stamped with the time they should sound (the caller's clock, ns): snd_push from one
  * writer at a time (the caller serialises its writers, e.g. under the engine's mutex), snd_render from the audio
@@ -24,7 +31,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { SND_MIDI, SND_DRUMS, SND_SAMPLER, SND_NKIT };   /* an instrument's output: MIDI out, or a built-in kit */
+enum { SND_MIDI, SND_DRUMS, SND_SAMPLER, SND_BASS, SND_KICK, SND_NKIT };   /* an instrument's output: MIDI out, or a
+                                                                          * built-in kit */
+/* the bass's controllers (0.11.0; 74 is also its filter for the core's macro) */
+enum { SND_B_ENV = 12, SND_B_ACCENT = 16, SND_B_DRIVE = 17, SND_B_WAVE = 70, SND_B_RES = 71, SND_B_CUTOFF = 74,
+       SND_B_DECAY = 75 };
 
 /* the drums' voices, and the Tanzbär Lite's note for each (36 kick ... 47 cymbal; 42 plays nothing). 0.9.2: a
  * high tom and a high conga of the kit's own (a fourth and a fifth above the Tanzbär's one tom and one conga, on the
@@ -56,6 +67,17 @@ typedef struct {
 
 typedef struct { int64_t when; uint8_t len, now, m[3]; } snd_ev_t;
 typedef struct { float ic1, ic2, a1, a2, a3, k; } snd_svf_t;
+typedef struct {                                 /* the bass's voice (0.11.0) */
+    float ph, lf, lt, glide;                     /* phase; log2 frequency now and the target; the slide's factor */
+    float fe, fdec, ae, adec, att, rel, accsw;   /* filter and amp envelopes; the accent's sweep */
+    float st[4], gain, last, click, cdec;        /* the ladder's states */
+    uint8_t note, gate, acc, held[8], nheld;
+} snd_bass_t;
+typedef struct {                                 /* the kick's voice (0.11.0) */
+    float ph, f, sweep, sdec, amp, dec, nz, ndec, pulse, pdec, drive, gain, last, click, cdec;
+    snd_svf_t lp, bp;
+    uint8_t on;
+} snd_kick_t;
 
 typedef struct {
     float amp, dec;                              /* the main envelope and its factor per frame */
@@ -89,6 +111,9 @@ typedef struct {
     float tempo;                                 /* the song's tempo (CC 14 / 15), 0 until sent */
     snd_pv_t pv[SND_NPAD];
     uint32_t epoch;                              /* (atomic) +1 after every snd_run */
+    uint8_t bcc[128], kcc[128];                  /* the bass's and the kick's controllers (0.11.0) */
+    snd_bass_t bass;
+    snd_kick_t kick;
 } snd_t;
 
 void snd_init(snd_t *s, int rate);               /* not while the audio thread runs */

@@ -7,7 +7,7 @@ Lite controllers and a touch keyboard.
 
 What differs from the firmware: a touch screen instead of four knobs; **a MIDI channel for each instrument**
 (Rig page) instead of one per part; no Bluetooth MIDI; no MIDI thru. From 0.9.0 it has built-in sounds too (the
-drums first), so it can play on its own, with no MIDI gear.
+drums first, then the kits and breaks, the bass and the kick), so it can play on its own, with no MIDI gear.
 
 **On this branch `app/gen.c` is ahead of the firmware's** (branch `gen-1`, which is untouched until the FM-1 has
 been tried). Version 0.2.0 adds:
@@ -296,6 +296,22 @@ each part's instrument in a new setup now come from `tools/profiles/instruments.
 the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing the list in `Store.kt`) and the C
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
+
+**0.11.0** (2026-12-20, standalone round 3, a scheduled run while Grumo slept; with MPC plugin 0.7.9): **a built-in
+bass and kick**. Two new instruments at the end of the list:
+- *GEN-1 bass (built in)*, channel 14, in the MB-33's place (`DV_MB33`, so the core sends it as one: velocity above
+  120 an accent, overlapping notes a slide). A 303-style voice: a saw or square (PolyBLEP), a resonant 4-pole
+  ladder (zero-delay feedback, saturating) swept by its envelope, the accent louder, brighter and shorter with a
+  sweep that builds over accents in a row, a 45 ms slide that keeps the envelopes going, a drive after the filter.
+  Its knobs are controllers of its own, on the Control page (`own/gen1bass.csv`: Cutoff 74, Resonance 71, Env mod
+  12, Decay 75, Accent 16, Drive 17, Waveform 70, Volume 7); Cutoff is the profile's filter, so the macro moves it.
+- *GEN-1 kick (built in)*, channel 15, in the MBase 11's place (`DV_MBASE`): each note its pitch, on the MBase's
+  controllers (`own/gen1kick.csv`: Tune the sweep 100, Pitch a fine tune of up to a semitone 101, Decay 102,
+  Harmonics 103, Pulse 104, Noise 105, Attack 106, Volume 117).
+- Channels 14 and 15 are spare ones, so the built-ins don't take the MB-33's or the MBase's channel.
+- `snd_test`: the bass in tune, its slide (gliding, the envelope going on), accent, gate, the same every time; the
+  kick's pitch from the note, its fine tune and decay; the engine playing acid techno, electro, G-funk and
+  Neptunes synth-funk with the built-in drums, bass and kick (`wav` mode writes them).
 
 **0.10.0** (Grumo, 2026-12-20, standalone round 2, with MPC plugin 0.7.8): **built-in kits and breaks**. A new
 instrument at the end of the list, *GEN-1 kits (built in)*, channel 11: a sampler laid out as the Zoom ST-224, so
