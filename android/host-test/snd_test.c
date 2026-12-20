@@ -333,6 +333,8 @@ static void play_style(int style, const char *name, const char *dir)
         eng_set(F_PART(p, PF_ON), p == GP_DRUMS, vnow);
     eng_set(F_PART(GP_DRUMS, PF_CHAN), 9, vnow);
     eng_set(F_PART(GP_DRUMS, PF_DEV), DV_TANZBAR, vnow);
+    for (int l = 0; l < GEN_NLANES; l++)          /* (the built-in drums' lanes, as the app sets them) */
+        eng_set(F_LANE0 + l, eng_inst_lane(10, l), vnow);
     eng_set(F_BELL, eng_bell_melodic(BELL_STYLE), vnow);
     n = eng_tanz_sound(0, eng_bell_melodic(BELL_STYLE), cc, val);   /* (the app's applyTanzSound) */
     for (int k = 0; k < n; k++)
@@ -396,6 +398,7 @@ int main(int argc, char **argv)
     play_style(GS_DILLA, "dilla", dir);
     play_style(GS_MIAMIBELL, "miamibell", dir);
     play_style(GS_NEP_MIN, "neptunes", dir);
+    play_style(GS_NEP_SYNTH, "synthfunk", dir);
     play_style(GS_DUB, "dub", dir);
     if (fails) {
         printf("snd_test: %d failed\n", fails);
