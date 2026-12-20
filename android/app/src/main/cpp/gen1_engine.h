@@ -142,6 +142,9 @@ int eng_inst_count(void);
 int eng_inst_info(int i, int what);                       /* II_*; -1 if out of range */
 const char *eng_inst_str(int i, int what);                /* IS_*; "" if out of range */
 int eng_inst_part(int part);                              /* a part's instrument in a new setup, or -1 */
+/* 0.9.2: a drum lane's note in a new setup when an instrument plays the drums: the Tanzbär's (the defaults), but
+ * the built-in drums' own high tom and high conga (snd.h); -1 for a lane out of range */
+int eng_inst_lane(int inst, int lane);
 int eng_prof_count(void);
 int eng_prof_find(const char *key);                       /* the profile of an instrument key, or -1 */
 int eng_prof_info(int p, int what);                       /* PI_*; -1 if none (no cutoff CC) */

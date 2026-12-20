@@ -640,6 +640,14 @@ int eng_inst_info(int i, int what)
     default: return -1;
     }
 }
+int eng_inst_lane(int inst, int lane)
+{
+    if (lane < 0 || lane >= GEN_NLANES)
+        return -1;
+    if (inst >= 0 && inst < INST_N && INST_DATA[inst].out == SND_DRUMS && (lane == L_TOMH || lane == L_CONGH))
+        return lane == L_TOMH ? SND_NOTE_TOMH : SND_NOTE_CONGH;
+    return eng_default(F_LANE0 + lane);
+}
 const char *eng_inst_str(int i, int what)
 {
     if (i < 0 || i >= INST_N)

@@ -199,13 +199,17 @@ static const prof_drum_t PROF_DRUM[] = {
     {"Snare", 37},
     {"Rim", 38},
     {"Open hat", 39},
-    {"Tom", 40},
+    {"Low tom", 40},
     {"Clap", 41},
     {"Closed hat", 43},
-    {"Conga", 44},
+    {"Low conga", 44},
     {"Cowbell", 45},
     {"Clave", 46},
     {"Cymbal", 47},
+    {"High tom", 48},
+    {"High conga", 49},
+    {"Simmons zap", 0},
+    {"Simmons snare", 1},
 };
 static const prof_t PROF[] = {
     {"tanzbar", "Tanzbär Lite", "midiguide/Tanzbar Lite.csv", 4, PV_DRUM, 1, -1, 0, 25, 0, 11},
@@ -217,7 +221,7 @@ static const prof_t PROF[] = {
     {"jv1010b", "Roland JV-1010, 2nd part", "midiguide/JV-1010.csv", 7, PV_POLY, 16, 74, 88, 24, 11, 0},
     {"volca", "Volca FM", "midiguide/volca fm.csv", 2, PV_POLY, 1, -1, 112, 11, 11, 0},
     {"st224", "Zoom ST-224", "own/st224.csv", 1, PV_DRUM, 1, -1, 123, 6, 11, 24},
-    {"gen1drums", "GEN-1 drums (built in)", "midiguide/Tanzbar Lite.csv", 10, PV_DRUM, 1, -1, 129, 25, 35, 11},
+    {"gen1drums", "GEN-1 drums (built in)", "midiguide/Tanzbar Lite.csv", 10, PV_DRUM, 1, -1, 129, 25, 35, 15},
 };
 #define PROF_N 10
 

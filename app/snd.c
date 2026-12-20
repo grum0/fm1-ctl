@@ -10,8 +10,10 @@
 /* the Tanzbär Lite's notes (36 kick ... 47 cymbal), as voices; -1 none */
 static const int8_t NOTE_DRUM[12] = {SD_BD, SD_SD, SD_RS, SD_OH, SD_TT, SD_CP, -1, SD_HH, SD_CO, SD_CB, SD_CL, SD_CY};
 /* each voice's level in the mix, and its place (0 left, 1 right; the tom and conga have a pan controller) */
-static const float LEVEL[SND_NDRUM] = {1.00f, 0.80f, 0.50f, 0.80f, 0.80f, 0.70f, 0.45f, 0.45f, 0.90f, 0.85f, 0.50f};
-static const float PLACE[SND_NDRUM] = {0.50f, 0.50f, 0.45f, 0.50f, 0.50f, 0.50f, 0.40f, 0.62f, 0.58f, 0.58f, 0.60f};
+static const float LEVEL[SND_NDRUM] = {1.00f, 0.80f, 0.50f, 0.80f, 0.80f, 0.70f, 0.45f, 0.45f, 0.90f, 0.85f, 0.50f,
+                                       0.75f, 0.65f, 0.70f, 0.75f};
+static const float PLACE[SND_NDRUM] = {0.50f, 0.50f, 0.45f, 0.50f, 0.50f, 0.50f, 0.40f, 0.62f, 0.58f, 0.58f, 0.60f,
+                                       0.50f, 0.50f, 0.42f, 0.56f};
 /* the 808's six square waves for the hats, cymbal (Hz) */
 static const float METAL[6] = {205.3f, 304.4f, 369.6f, 522.7f, 540.0f, 800.0f};
 
@@ -116,6 +118,8 @@ static void retune(snd_t *s, int d)              /* a voice's pitch from its tun
     case SD_BD: v->base = tune_hz(3, s->cc[3]); break;
     case SD_TT: v->base = tune_hz(19, s->cc[19]); break;
     case SD_CO: v->base = tune_hz(79, s->cc[79]); break;
+    case SD_TH: v->base = tune_hz(19, s->cc[19]) * 1.33484f; break;   /* (a fourth up: in any key the tom is in) */
+    case SD_CH: v->base = tune_hz(79, s->cc[79]) * 1.49831f; break;   /* (a fifth up) */
     case SD_CL: v->base = tune_hz(86, s->cc[86]); break;
     case SD_CB:
         v->base = tune_hz(84, s->cc[84]);
@@ -197,6 +201,7 @@ static void hit(snd_t *s, int d, int vel)
         break;
     }
     case SD_TT:
+    case SD_TH:                                  /* (the pan controller places the two a little apart) */
         v->ph[0] = 0.0f;
         v->sweep = 0.35f;
         v->sdec = expf(-1.0f / (0.025f * (float)s->rate));
@@ -204,16 +209,38 @@ static void hit(snd_t *s, int d, int vel)
         v->amp2 = 0.15f;
         v->dec2 = fdec(s, 25.0f);
         svf_set(s, &v->f[0], 4000.0f, 0.7f);
-        place(v, c01(s, 73));
+        place(v, fminf(1.0f, fmaxf(0.0f, c01(s, 73) + (d == SD_TH ? 0.1f : -0.1f))));
         break;
     case SD_CO:
+    case SD_CH:
         v->ph[0] = 0.0f;
         v->sweep = 0.12f;
         v->sdec = expf(-1.0f / (0.006f * (float)s->rate));
         v->dec = fdec(s, decay_ms(78, s->cc[78]));
         v->amp2 = 1.0f;
         v->dec2 = fdec(s, 40.0f);
-        place(v, c01(s, 82));
+        place(v, fminf(1.0f, fmaxf(0.0f, c01(s, 82) + (d == SD_CH ? 0.1f : -0.1f))));
+        break;
+    case SD_S1:                                  /* the zap: a sine bent down from 1.2 kHz to 110 Hz */
+        v->ph[0] = 0.0f;
+        v->base = 110.0f;
+        v->sweep = 1200.0f / 110.0f - 1.0f;
+        v->sdec = expf(-1.0f / (0.045f * (float)s->rate));
+        v->dec = fdec(s, 450.0f);
+        v->amp2 = 0.2f;
+        v->dec2 = fdec(s, 30.0f);
+        v->drive = 2.0f;
+        svf_set(s, &v->f[0], 3000.0f, 0.7f);
+        break;
+    case SD_S2:                                  /* the noisy snare: a short bent body under a long noise */
+        v->ph[0] = 0.0f;
+        v->base = 200.0f;
+        v->sweep = 0.6f;
+        v->sdec = expf(-1.0f / (0.015f * (float)s->rate));
+        v->dec = fdec(s, 150.0f);
+        v->amp2 = 1.0f;
+        v->dec2 = fdec(s, 320.0f);
+        svf_set(s, &v->f[0], 2200.0f, 0.7f);
         break;
     case SD_CB:
         v->dec = fdec(s, decay_ms(85, s->cc[85]));
@@ -335,14 +362,29 @@ static float voice(snd_t *s, int d)              /* one frame of a sounding voic
         }
         x = svf_run(&v->f[0], white(s), 0, 0) * v->amp * 2.2f;
         break;
-    case SD_TT: {
+    case SD_TT:
+    case SD_TH: {
         const float f = v->base * (1.0f + v->sweep);
         v->sweep *= v->sdec;
         svf_run(&v->f[0], white(s), &lp, 0);
         x = sinf(TWO_PI * step(&v->ph[0], f * s->inv)) * v->amp + lp * v->amp2;
         break;
     }
-    case SD_CO: {
+    case SD_S1: {
+        const float f = v->base * (1.0f + v->sweep);
+        v->sweep *= v->sdec;
+        svf_run(&v->f[0], white(s), &lp, 0);
+        x = soft(v->drive * sinf(TWO_PI * step(&v->ph[0], f * s->inv))) / soft(v->drive) * v->amp + lp * v->amp2;
+        break;
+    }
+    case SD_S2: {
+        const float f = v->base * (1.0f + v->sweep);
+        v->sweep *= v->sdec;
+        x = 0.5f * sinf(TWO_PI * step(&v->ph[0], f * s->inv)) * v->amp + 1.4f * svf_run(&v->f[0], white(s), 0, 0) * v->amp2;
+        break;
+    }
+    case SD_CO:
+    case SD_CH: {
         const float f = v->base * (1.0f + v->sweep);
         float p;
         v->sweep *= v->sdec;
@@ -412,6 +454,8 @@ static void drums_midi(snd_t *s, const uint8_t *m, int len)
         const int n = m[1] - 36;
         if (n >= 0 && n < 12 && NOTE_DRUM[n] >= 0)
             hit(s, NOTE_DRUM[n], m[2]);
+        else if (m[1] == SND_NOTE_TOMH || m[1] == SND_NOTE_CONGH || m[1] == SND_NOTE_SIM1 || m[1] == SND_NOTE_SIM2)
+            hit(s, m[1] == SND_NOTE_TOMH ? SD_TH : m[1] == SND_NOTE_CONGH ? SD_CH : m[1] == SND_NOTE_SIM1 ? SD_S1 : SD_S2, m[2]);
     } else if (k == 0xB0 && len >= 3) {
         const int c = m[1] & 127;
         if (c == 120 || c == 123)

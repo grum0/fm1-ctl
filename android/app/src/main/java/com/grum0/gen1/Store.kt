@@ -28,7 +28,6 @@ const val RIG_VERSION = 3
 const val OLD_JV_CHAN = 6
 
 
-val LANE_DEFAULT = listOf(36, 37, 38, 41, 43, 39, 40, 40, 44, 44, 45, 46, 47, 0, 1)
 
 /** The Tanzbär Lite's controllers, voice by voice (the FM-1 firmware's banks E to L). */
 const val BELL_STYLE = 0   // Cowbell pitch: as the style has it (a line in the melodic-cowbell styles, else fixed)
@@ -391,6 +390,13 @@ class Store(ctx: Context) {
     }
 
     fun setTarget(part: Int, inst: Int) {
+        if (part == F.GP_DRUMS && inst != target[part]) {   // 0.9.2: lanes left at the old kit's notes move to the new one's
+            val was = target[part]
+            for (l in 0 until F.NLANES) {
+                val old = Native.nInstLane(was, l)
+                if (vals[F.LANE0 + l] == old) Native.nSet(F.LANE0 + l, Native.nInstLane(inst, l))
+            }
+        }
         target[part] = inst
         applyRig()
     }
@@ -407,8 +413,9 @@ class Store(ctx: Context) {
 
     fun newSeed() = set(F.SEED, (0..999).random())
 
+    /** The lane notes for the drums' instrument: the Tanzbär's, or the built-in drums' (their own high tom and conga). */
     fun resetLaneNotes() {
-        for (l in 0 until F.NLANES) Native.nSet(F.LANE0 + l, LANE_DEFAULT[l])
+        for (l in 0 until F.NLANES) Native.nSet(F.LANE0 + l, Native.nInstLane(target[F.GP_DRUMS], l))
         refreshAll()
         touch()
     }

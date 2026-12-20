@@ -297,6 +297,15 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.9.2** (Grumo, 2026-12-20): four more sounds in the built-in drums. **A high tom and a high conga** of the kit's
+own, on notes 48 and 49: a fourth above the tom and a fifth above the conga (in key wherever the style tunes them),
+on the same tune, decay and pan controllers (the pan sets the pair a little apart). **The Simmons lanes' sounds**
+on notes 0 and 1, as the SDS-200 on the MPC: a zap tom bent down from 1.2 kHz to 110 Hz, and a noisy snare. The core
+gives each instrument its lane notes (`eng_inst_lane`: the Tanzbär's, but 48 / 49 for the high tom and conga of the
+built-in drums); changing the drums' instrument moves the lanes still on the old one's notes to the new one's, and
+the Drums page's reset button gives the drums' instrument's ("Reset lane notes to the built-in drums'"). Set before
+0.9.2 with the built-in drums already chosen: press that button once.
+
 **0.9.1** (Grumo, 2026-12-20: "the closed hats are playing a woodblock / rimshot-like sound"): the built-in hats
 hold full level for a fifth of their length (3 to 10 ms) before falling to -40 dB at the measured length (a plain
 exponential put nearly all of a short closed hat into its first few ms: a tick), their filters lower (band-pass

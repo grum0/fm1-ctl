@@ -166,7 +166,8 @@ fun DrumsScreen(s: Store) {
         Section("This bar, lane by lane") {
             if (s.drumsOnSt224()) Text("On the ST-224 the kit lanes play its pads (the numbers shown); the Simmons lanes keep theirs.", style = MaterialTheme.typography.bodySmall)
             for (l in 0 until F.NLANES) LaneRow(s, l)
-            SmallButton("Reset lane notes to the Tanzbär's") { s.resetLaneNotes() }
+            val builtIn = INSTRUMENTS[s.target[F.GP_DRUMS]].out != F.SND_MIDI
+            SmallButton(if (builtIn) "Reset lane notes to the built-in drums'" else "Reset lane notes to the Tanzbär's") { s.resetLaneNotes() }
         }
     }
 }

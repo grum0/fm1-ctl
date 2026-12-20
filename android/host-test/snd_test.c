@@ -21,9 +21,10 @@ static snd_t S;
 
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); fails++; } } while (0)
 
-static const uint8_t NOTE[SND_NDRUM] = {36, 37, 38, 41, 40, 44, 45, 46, 43, 39, 47};
+static const uint8_t NOTE[SND_NDRUM] = {36, 37, 38, 41, 40, 44, 45, 46, 43, 39, 47, 48, 49, 0, 1};
 static const char *const NAME[SND_NDRUM] = {"kick", "snare", "rim", "clap", "tom", "conga", "cowbell", "claves",
-                                             "closed hat", "open hat", "cymbal"};
+                                             "closed hat", "open hat", "cymbal", "high tom", "high conga",
+                                             "zap", "sim snare"};
 
 static void kit(void)
 {
@@ -122,6 +123,33 @@ static void test_tune(void)
         }
     CHECK(bad == 0, "%d of %d tunings off by more than 2%%", bad, n);
     printf("  tunings: %d measured points within 2%%\n", n);
+    /* 0.9.2: the high tom a fourth above the tom, the high conga a fifth above the conga, on their controllers */
+    for (int k = 0; k < 2; k++) {
+        const int cc = k ? 79 : 19, lo = k ? SD_CO : SD_TT, hi = k ? SD_CH : SD_TH;
+        const double ratio = k ? 1.4983 : 1.3348;
+        double a, b;
+        kit();
+        midi3(0xB9, cc, 60);
+        midi3(0xB9, k ? 78 : 20, 127);
+        midi3(0x99, NOTE[lo], 127);
+        snd_run(&S, buf, RATE / 2);
+        a = freq(buf, RATE / 10, RATE / 2);
+        kit();
+        midi3(0xB9, cc, 60);
+        midi3(0xB9, k ? 78 : 20, 127);
+        midi3(0x99, NOTE[hi], 127);
+        snd_run(&S, buf, RATE / 2);
+        b = freq(buf, RATE / 10, RATE / 2);
+        CHECK(a > 0 && fabs(b / a / ratio - 1.0) < 0.02, "%s %.1f Hz over %s %.1f Hz", NAME[hi], b, NAME[lo], a);
+    }
+    /* the zap bends down: high at the hit, near 110 Hz by its end */
+    kit();
+    midi3(0x99, NOTE[SD_S1], 127);
+    snd_run(&S, buf, RATE / 2);
+    {
+        const double early = freq(buf, 48, 480), late = freq(buf, RATE / 4, RATE / 2);
+        CHECK(early > 700.0 && late > 95.0 && late < 135.0, "zap: %.0f Hz at the hit, %.0f Hz at the end", early, late);
+    }
 }
 
 static void test_decay(void)

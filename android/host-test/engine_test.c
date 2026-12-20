@@ -3305,7 +3305,15 @@ static void test_inst_077(void)
         CHECK(eng_inst_part(p) == part[p], "part %d's instrument %d", p, eng_inst_part(p));
     CHECK(eng_inst_info(11, II_DEV) == -1 && eng_inst_info(0, II_OUT + 1) == -1 && !strcmp(eng_inst_str(-1, IS_KEY), "") &&
               eng_inst_part(GEN_NPARTS) == -1, "ranges");
-    printf("0.7.7: the instrument list ok (0.9.0: with the built-in drums)\n");
+    /* 0.9.2: the lanes' notes for an instrument on the drums: the defaults, but the built-in drums' own high tom
+     * (48) and high conga (49) */
+    for (int l = 0; l < GEN_NLANES; l++) {
+        CHECK(eng_inst_lane(0, l) == eng_default(F_LANE0 + l), "Tanzbär lane %d: %d", l, eng_inst_lane(0, l));
+        CHECK(eng_inst_lane(10, l) == (l == L_TOMH ? 48 : l == L_CONGH ? 49 : eng_default(F_LANE0 + l)), "built-in lane %d: %d",
+              l, eng_inst_lane(10, l));
+    }
+    CHECK(eng_inst_lane(10, GEN_NLANES) == -1 && eng_inst_lane(-1, L_TOMH) == 40, "lane ranges");
+    printf("0.7.7: the instrument list ok (0.9.0: with the built-in drums; 0.9.2: their lanes)\n");
 }
 
 /* 0.7.8: note-ons of status st (0: any) and note (-1: any) in bar `bar`, sixteenths s0..s1 */

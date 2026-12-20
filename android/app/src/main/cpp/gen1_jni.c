@@ -811,6 +811,16 @@ JNIEXPORT jint JNICALL J(nModeCount)(JNIEnv *env, jobject self, jint part)
 
 /* 0.9.0: the built-in sounds. Which kit plays a channel (0 none: the channel goes to MIDI out), the output opened
  * or closed (0, or an AAudio error), and its state for the screen (gen1_audio_info). */
+JNIEXPORT jint JNICALL J(nInstLane)(JNIEnv *env, jobject self, jint inst, jint lane)   /* 0.9.2 */
+{
+    int v;
+    (void)env, (void)self;
+    pthread_mutex_lock(&mu);
+    v = eng_inst_lane(inst, lane);
+    pthread_mutex_unlock(&mu);
+    return v;
+}
+
 JNIEXPORT void JNICALL J(nSndChan)(JNIEnv *env, jobject self, jint ch, jint kit)
 {
     (void)env, (void)self;

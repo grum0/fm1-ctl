@@ -59,6 +59,9 @@ object Native {
     // closed (0, or an AAudio error), its state ([0] open, [1] rate, [2] burst, [3] buffer, [4] delay ms,
     // [5] underruns, [6] dropped, [7] last error)
     external fun nSndChan(ch: Int, kit: Int)
+
+    // 0.9.2: a drum lane's note in a new setup for the instrument playing the drums (the built-in drums' own toms)
+    external fun nInstLane(inst: Int, lane: Int): Int
     external fun nAudio(on: Boolean): Int
     external fun nAudioInfo(out: IntArray)
 }

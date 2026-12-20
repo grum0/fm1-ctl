@@ -18,8 +18,15 @@
 
 enum { SND_MIDI, SND_DRUMS, SND_NKIT };          /* an instrument's output: MIDI out, or a built-in kit */
 
-/* the drums' voices, and the Tanzbär Lite's note for each (36 kick ... 47 cymbal; 42 plays nothing) */
-enum { SD_BD, SD_SD, SD_RS, SD_CP, SD_TT, SD_CO, SD_CB, SD_CL, SD_HH, SD_OH, SD_CY, SND_NDRUM };
+/* the drums' voices, and the Tanzbär Lite's note for each (36 kick ... 47 cymbal; 42 plays nothing). 0.9.2: a
+ * high tom and a high conga of the kit's own (a fourth and a fifth above the Tanzbär's one tom and one conga, on the
+ * same controllers), and the Simmons lanes' two sounds (an SDS-200's zap tom and noisy snare) */
+enum { SD_BD, SD_SD, SD_RS, SD_CP, SD_TT, SD_CO, SD_CB, SD_CL, SD_HH, SD_OH, SD_CY, SD_TH, SD_CH, SD_S1, SD_S2,
+       SND_NDRUM };
+#define SND_NOTE_TOMH 48                         /* the high tom and conga (the core's lane defaults for this kit) */
+#define SND_NOTE_CONGH 49
+#define SND_NOTE_SIM1 0                          /* the Simmons lanes' notes (as for the SDS-200 on the MPC) */
+#define SND_NOTE_SIM2 1
 
 #define SND_QN 1024u                             /* the queue, messages (a power of two) */
 #define SND_PN 256                               /* messages taken from it, waiting for their frame */
