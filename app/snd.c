@@ -1418,51 +1418,56 @@ static float fm_voice(snd_t *s, snd_fmv_t *v, float pm, float am)
     return x;
 }
 
-static void fm_lfo_rate(snd_t *s, int speed, int delay)
+static void fm_lfo_rate(snd_t *s, int c, int speed, int delay)
 {
+    snd_fmp_t *f = &s->fm.pt[c];
     int r = speed == 0 ? 1 : (165 * speed) >> 6, a = 99 - delay;
     r *= r < 160 ? 11 : 11 + ((r - 160) >> 4);
-    s->fm.linc = (uint32_t)(25190424.0f * (float)r * s->inv);
+    f->linc = (uint32_t)(25190424.0f * (float)r * s->inv);
     if (a >= 99)
-        s->fm.ldinc = 2.0f;
+        f->ldinc = 2.0f;
     else {
         a = (16 + (a & 15)) << (1 + (a >> 4));
-        s->fm.ldinc = 25190424.0f * (float)a * s->inv * (1.0f / 4294967296.0f);
+        f->ldinc = 25190424.0f * (float)a * s->inv * (1.0f / 4294967296.0f);
     }
 }
 
-static int fmcc(const snd_t *s, int cc, int own)  /* a knob sent (0-127 to 0-99), else the program's own value */
+static int fmcc(const snd_t *s, int c, int cc, int own)   /* a part's knob sent (0-127 to 0-99), else the program's own */
 {
-    return s->fcc[cc] == 255 ? own : s->fcc[cc] * 99 / 127;
+    return s->fcc[c][cc] == 255 ? own : s->fcc[c][cc] * 99 / 127;
 }
 
-static void fm_program(snd_t *s, int prog)        /* (the knobs that replace a program's values: its own again) */
+static void fm_program(snd_t *s, int c, int prog)   /* (the knobs that replace a program's values: its own again) */
 {
-    s->fcc[SND_F_LFORATE] = s->fcc[SND_F_LFOPITCH] = s->fcc[SND_F_ALGO] = 255;
-    s->fm.prog = (uint8_t)(prog % SNDFM_NVOICE);
-    snd_dx7_unpack(&s->fm.p, SNDFM_BANK[s->fm.prog]);
-    fm_lfo_rate(s, fmcc(s, SND_F_LFORATE, s->fm.p.lspeed), s->fm.p.ldelay);
+    snd_fmp_t *f = &s->fm.pt[c];
+    s->fcc[c][SND_F_LFORATE] = s->fcc[c][SND_F_LFOPITCH] = s->fcc[c][SND_F_ALGO] = 255;
+    f->prog = (uint8_t)(prog % SNDFM_NVOICE);
+    snd_dx7_unpack(&f->p, SNDFM_BANK[f->prog]);
+    fm_lfo_rate(s, c, fmcc(s, c, SND_F_LFORATE, f->p.lspeed), f->p.ldelay);
 }
 
 static void fm_defaults(snd_t *s)
 {
     memset(s->fcc, 255, sizeof s->fcc);
-    s->fcc[7] = 100;
-    s->fcc[SND_F_WHEEL] = 0;
-    s->fcc[SND_F_TRANSPOSE] = s->fcc[SND_F_MATTACK] = s->fcc[SND_F_MDECAY] = 64;
-    s->fcc[SND_F_CATTACK] = s->fcc[SND_F_CDECAY] = 64;
-    s->fm.lrand = 0x55;
-    fm_program(s, 0);
+    for (int c = 0; c < 16; c++) {
+        uint8_t *k = s->fcc[c];
+        k[7] = 100;
+        k[SND_F_WHEEL] = 0;
+        k[SND_F_TRANSPOSE] = k[SND_F_MATTACK] = k[SND_F_MDECAY] = k[SND_F_CATTACK] = k[SND_F_CDECAY] = 64;
+        s->fm.pt[c].lrand = 0x55;
+        fm_program(s, c, 0);
+    }
 }
 
-static void fm_on(snd_t *s, int note, int vel)
+static void fm_on(snd_t *s, int c, int note, int vel)
 {
     snd_fm_t *f = &s->fm;
+    snd_fmp_t *pt = &f->pt[c];
     snd_fmv_t *v = NULL;
-    const uint8_t ad[4] = {s->fcc[SND_F_MATTACK], s->fcc[SND_F_MDECAY], s->fcc[SND_F_CATTACK], s->fcc[SND_F_CDECAY]};
-    int tr = ((int)s->fcc[SND_F_TRANSPOSE] - 64) * 36 / 63, alg = s->fcc[SND_F_ALGO] == 255 ? f->p.alg : s->fcc[SND_F_ALGO] / 4;
-    for (int i = 0; i < SND_FM_NV && !v; i++)   /* the same note again, else a free voice, else the quietest let */
-        if (f->v[i].on && f->v[i].note == note)  /* go, else the oldest */
+    const uint8_t *k = s->fcc[c], ad[4] = {k[SND_F_MATTACK], k[SND_F_MDECAY], k[SND_F_CATTACK], k[SND_F_CDECAY]};
+    int tr = ((int)k[SND_F_TRANSPOSE] - 64) * 36 / 63, alg = k[SND_F_ALGO] == 255 ? pt->p.alg : k[SND_F_ALGO] / 4;
+    for (int i = 0; i < SND_FM_NV && !v; i++)   /* the part's same note again, else a free voice, else the quietest */
+        if (f->v[i].on && f->v[i].ch == c && f->v[i].note == note)   /* let go, else the oldest */
             v = &f->v[i];
     for (int i = 0; i < SND_FM_NV && !v; i++)
         if (!f->v[i].on)
@@ -1471,9 +1476,9 @@ static void fm_on(snd_t *s, int note, int vel)
         float q = 1e9f;
         for (int i = 0; i < SND_FM_NV; i++) {
             float l = 0.0f;
-            for (int k = 0; k < 6; k++)
-                if ((f->v[i].car >> k) & 1 && f->v[i].lv[k] > l)
-                    l = f->v[i].lv[k];
+            for (int o = 0; o < 6; o++)
+                if ((f->v[i].car >> o) & 1 && f->v[i].lv[o] > l)
+                    l = f->v[i].lv[o];
             if (!f->v[i].down && l < q)
                 q = l, v = &f->v[i];
         }
@@ -1485,21 +1490,22 @@ static void fm_on(snd_t *s, int note, int vel)
                 v = &f->v[i];
     }
     tr = tr < -36 ? -36 : tr > 36 ? 36 : tr;
-    fm_start(s, v, &f->p, note, vel, tr, ad, alg);
+    fm_start(s, v, &pt->p, note, vel, tr, ad, alg);
+    v->ch = (uint8_t)c;
     v->age = ++f->age;
-    f->ld = 0.0f;                                /* (the LFO's delay starts again; its phase too when synced) */
-    if (f->p.lsync)
-        f->lph = 0x7FFFFFFFu;
+    pt->ld = 0.0f;                               /* (the LFO's delay starts again; its phase too when synced) */
+    if (pt->p.lsync)
+        pt->lph = 0x7FFFFFFFu;
 }
 
-static void fm_off(snd_t *s, int note)
+static void fm_off(snd_t *s, int c, int note)
 {
     for (int i = 0; i < SND_FM_NV; i++)
-        if (s->fm.v[i].on && s->fm.v[i].down && s->fm.v[i].note == note)
+        if (s->fm.v[i].on && s->fm.v[i].ch == c && s->fm.v[i].down && s->fm.v[i].note == note)
             fm_release(s, &s->fm.v[i]);
 }
 
-static float fm_lfo(snd_fm_t *f, int wave)       /* the LFO, 0..1 */
+static float fm_lfo(snd_fmp_t *f, int wave)      /* a part's LFO, 0..1 */
 {
     const uint32_t old = f->lph;
     f->lph += f->linc;
@@ -1527,66 +1533,86 @@ static int fm_sounding(const snd_t *s)
 static void fm_run(snd_t *s, float *lr, int n)  /* adds n frames */
 {
     snd_fm_t *f = &s->fm;
-    const snd_dx7_t *p = &f->p;
-    const float vol = (float)s->fcc[7] * (1.0f / 100.0f), wheel = (float)s->fcc[SND_F_WHEEL] * 2.0f;
-    float pmd = (float)((fmcc(s, SND_F_LFOPITCH, p->lpmd) * 165) >> 6), pms = (float)FM_PMS[p->lpms];
-    const float amd = (float)((p->lamd * 165) >> 6);
-    if (wheel > pmd) {                           /* (the wheel: more pitch modulation, felt even if the program has
+    uint8_t cs[16];
+    float pmd[16], pms[16], amd[16], vol[16], pm[16], am[16];
+    int nc = 0;
+    uint32_t used = 0;
+    for (int j = 0; j < SND_FM_NV; j++)         /* (the parts with a voice on: their LFOs run) */
+        if (f->v[j].on)
+            used |= 1u << (f->v[j].ch & 15);
+    for (int c = 0; c < 16; c++) {
+        const snd_dx7_t *p = &f->pt[c].p;
+        const float wheel = (float)s->fcc[c][SND_F_WHEEL] * 2.0f;
+        if (!(used >> c & 1u))
+            continue;
+        cs[nc++] = (uint8_t)c;
+        vol[c] = (float)s->fcc[c][7] * (1.0f / 100.0f);
+        pmd[c] = (float)((fmcc(s, c, SND_F_LFOPITCH, p->lpmd) * 165) >> 6);
+        pms[c] = (float)FM_PMS[p->lpms];
+        amd[c] = (float)((p->lamd * 165) >> 6);
+        if (wheel > pmd[c]) {                    /* (the wheel: more pitch modulation, felt even if the program has
                                                   *  no sensitivity) */
-        pmd = wheel;
-        if (pms < 33.0f)
-            pms = 33.0f;
+            pmd[c] = wheel;
+            if (pms[c] < 33.0f)
+                pms[c] = 33.0f;
+        }
     }
     for (int i = 0; i < n; i++) {
-        const float u = fm_lfo(f, p->lwave), d = f->ld >= 1.0f ? 1.0f : f->ld < 0.5f ? 0.0f : 2.0f * f->ld - 1.0f;
-        const float pm = pmd * pms * d * (u - 0.5f) * (1.0f / 32768.0f) + f->bend, am = amd * (1.0f / 255.0f) * d * u * 1024.0f;
         float x = 0.0f;
-        f->ld += f->ldinc;
-        if (f->ld > 2.0f)
-            f->ld = 2.0f;
+        for (int k = 0; k < nc; k++) {
+            const int c = cs[k];
+            snd_fmp_t *pt = &f->pt[c];
+            const float u = fm_lfo(pt, pt->p.lwave), d = pt->ld >= 1.0f ? 1.0f : pt->ld < 0.5f ? 0.0f : 2.0f * pt->ld - 1.0f;
+            pm[c] = pmd[c] * pms[c] * d * (u - 0.5f) * (1.0f / 32768.0f) + pt->bend;
+            am[c] = amd[c] * (1.0f / 255.0f) * d * u * 1024.0f;
+            pt->ld += pt->ldinc;
+            if (pt->ld > 2.0f)
+                pt->ld = 2.0f;
+        }
         for (int j = 0; j < SND_FM_NV; j++)
-            if (f->v[j].on)
-                x += fm_voice(s, &f->v[j], pm, am);
+            if (f->v[j].on) {
+                const int c = f->v[j].ch & 15;
+                x += fm_voice(s, &f->v[j], pm[c], am[c]) * vol[c];
+            }
         f->dcy = x - f->dcx + 0.9987f * f->dcy;  /* (a high-pass near 10 Hz; kept off denormal numbers) */
         f->dcx = x;
         if (fabsf(f->dcy) < 1e-20f)
             f->dcy = 0.0f;
-        x = f->dcy * vol;
-        lr[2 * i] += x;
-        lr[2 * i + 1] += x;
+        lr[2 * i] += f->dcy;
+        lr[2 * i + 1] += f->dcy;
     }
 }
 
 static void fm_midi(snd_t *s, const uint8_t *m, int len)
 {
-    const int k = m[0] & 0xF0;
+    const int k = m[0] & 0xF0, c = m[0] & 15;
     if (k == 0xC0 && len >= 2) {
         if ((m[1] & 127) < SNDFM_NVOICE)         /* (0-31, as the Volca's programs; above, its patterns: none) */
-            fm_program(s, m[1] & 127);
+            fm_program(s, c, m[1] & 127);
         return;
     }
     if (len < 3)
         return;
     if (k == 0x90 && m[2])
-        fm_on(s, m[1] & 127, m[2]);
+        fm_on(s, c, m[1] & 127, m[2]);
     else if (k == 0x80 || k == 0x90)
-        fm_off(s, m[1] & 127);
+        fm_off(s, c, m[1] & 127);
     else if (k == 0xE0)
-        s->fm.bend = ((float)((m[1] & 127) | (m[2] & 127) << 7) / 8192.0f - 1.0f) * (2.0f / 12.0f);
+        s->fm.pt[c].bend = ((float)((m[1] & 127) | (m[2] & 127) << 7) / 8192.0f - 1.0f) * (2.0f / 12.0f);
     else if (k == 0xB0) {
-        const int c = m[1] & 127;
-        if (c == 120 || c == 123) {
+        const int cc = m[1] & 127;
+        if (cc == 120 || cc == 123) {
             for (int i = 0; i < SND_FM_NV; i++)
-                if (s->fm.v[i].on) {
+                if (s->fm.v[i].on && s->fm.v[i].ch == c) {
                     fm_release(s, &s->fm.v[i]);
-                    if (c == 120)
+                    if (cc == 120)
                         for (int j = 0; j < 6; j++)
                             s->fm.v[i].rt[j] = s->fm.v[i].rt[j] < 6.0f ? 6.0f : s->fm.v[i].rt[j];
                 }
-        } else if (c != 121) {
-            s->fcc[c] = m[2] & 127;
-            if (c == SND_F_LFORATE)
-                fm_lfo_rate(s, fmcc(s, c, s->fm.p.lspeed), s->fm.p.ldelay);
+        } else if (cc != 121) {
+            s->fcc[c][cc] = m[2] & 127;
+            if (cc == SND_F_LFORATE)
+                fm_lfo_rate(s, c, fmcc(s, c, cc, s->fm.pt[c].p.lspeed), s->fm.pt[c].p.ldelay);
         }
     }
 }

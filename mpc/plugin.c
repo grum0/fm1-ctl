@@ -369,7 +369,7 @@ static const char *const GENRE_TXT[GEN_NCATS] = {
 /* 0.5.7: the app's instruments: a short name for the page, the profile (PF_DEV) and the default channel, in the
  * app's order (instrument parameters are saved by position). 0.6.6: from the core's list (instruments.tsv, the one
  * list for the app, the core and the plugin), copied once at load like the controls below. */
-#define NINST ENG_NINST
+#define NINST ENG_NINST_PLUGIN                   /* (0.8.1: the core's list less the app's own instruments, II_APP) */
 static struct { const char *key, *name; uint8_t dev, chan; } INST[NINST];
 static uint8_t INST_DEFAULT[GEN_NPARTS];        /* (each part's instrument in a new setup) */
 /* 0.5.8: each instrument's controls from the core's profiles (eng_prof_*), copied once at load so the audio thread
@@ -2367,14 +2367,20 @@ __attribute__((visibility("default"))) AEffect *VSTPluginMain(audioMasterCallbac
         g_steps[P_GENRE] = GEN_NCATS;
         for (int c = 0; c < GEN_NCATS; c++)
             g_steps[P_GSTYLE0 + c] = g_cat_n[c] + 1;
-        for (int i = 0; i < NINST; i++) {       /* (0.6.6: the core's instrument list) */
-            INST[i].key = eng_inst_str(i, IS_KEY);
-            INST[i].name = eng_inst_str(i, IS_SHORT);
-            INST[i].dev = (uint8_t)eng_inst_info(i, II_DEV);
-            INST[i].chan = (uint8_t)eng_inst_info(i, II_CHAN);
+        int ours[ENG_NINST], n = 0;              /* (each of the core's instruments' place here, -1 the app's own) */
+        for (int j = 0; j < ENG_NINST; j++) {   /* (0.6.6: the core's instrument list; 0.8.1: the app's own left out) */
+            ours[j] = -1;
+            if (eng_inst_info(j, II_APP) || n >= NINST)
+                continue;
+            INST[n].key = eng_inst_str(j, IS_KEY);
+            INST[n].name = eng_inst_str(j, IS_SHORT);
+            INST[n].dev = (uint8_t)eng_inst_info(j, II_DEV);
+            INST[n].chan = (uint8_t)eng_inst_info(j, II_CHAN);
+            ours[j] = n++;
         }
         for (int p = 0; p < GEN_NPARTS; p++) {
-            INST_DEFAULT[p] = (uint8_t)eng_inst_part(p);
+            const int d = eng_inst_part(p);
+            INST_DEFAULT[p] = (uint8_t)(d >= 0 && d < ENG_NINST && ours[d] >= 0 ? ours[d] : 0);
             g_steps[P_INST0 + p] = NINST;
         }
         g_steps[P_SND_INST] = NINST;            /* (0.5.8: the controls of each instrument, from its profile) */

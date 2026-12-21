@@ -23,7 +23,11 @@ val INSTRUMENTS = listOf(
     Instrument("gen1jv", "GEN-1 JV (built in)", F.DV_JV1010, 13, F.SND_JV),
     Instrument("gen1jvb", "GEN-1 JV, 2nd part (built in)", F.DV_JV1010, 7, F.SND_JV),
     Instrument("gen1hades", "GEN-1 Hades (built in)", F.DV_HADES, 9, F.SND_HADES),
+    Instrument("gen1fm2", "GEN-1 FM, 2nd part (built in)", F.DV_VOLCAFM, 2, F.SND_FM),
 )
 
 /** Each part's instrument in a new setup (drums, chords, arp, bass, lead, kick, Marble): the firmware's own pairing. */
 val DEFAULT_TARGET = listOf(0, 5, 7, 2, 4, 1, 6)
+
+/** 0.17.0: the app's own new setups: every part on its built-in instrument. */
+val NEW_SETUP_TARGET = listOf(10, 16, 15, 12, 14, 13, 17)

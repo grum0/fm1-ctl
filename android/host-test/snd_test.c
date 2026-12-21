@@ -884,7 +884,7 @@ static void fm_sine(int alg, int ratio, int fixed)   /* one operator (OP1), a si
     b[111] = 1 << 3;                             /* (key sync) */
     b[112] = 35;
     b[117] = 24;
-    snd_dx7_unpack(&S.fm.p, b);
+    snd_dx7_unpack(&S.fm.pt[5].p, b);
 }
 
 static void test_fm(void)
@@ -896,7 +896,7 @@ static void test_fm(void)
         int finite = 1;
         kit();
         midi3(0xC5, p, 0);
-        CHECK(S.fm.prog == p, "program %d", p);
+        CHECK(S.fm.pt[5].prog == p, "program %d", p);
         midi3(0x95, 60, 100), midi3(0x95, 64, 100), midi3(0x95, 67, 100);
         snd_run(&S, buf, RATE / 2);
         for (int i = 0; i < RATE; i++) {
@@ -948,10 +948,10 @@ static void test_fm(void)
         }
         CHECK(pk[0] < 0.5f * pk[1], "FM velocity: %.3f at 30, %.3f at 127", pk[0], pk[1]);
     }
-    /* six voices at most; a seventh note takes one */
+    /* SND_FM_NV voices at most (8 from 0.17.0); more notes take them */
     kit();
     midi3(0xC5, 17, 0);                          /* (Madlib Org: it holds) */
-    for (int n = 0; n < 8; n++)
+    for (int n = 0; n < SND_FM_NV + 2; n++)
         midi3(0x95, 48 + 3 * n, 100);
     snd_run(&S, buf, RATE / 4);
     CHECK(fm_sounding(&S) == SND_FM_NV && isfinite(buf[0]), "FM voices: %d", fm_sounding(&S));
@@ -963,7 +963,49 @@ static void test_fm(void)
     midi3(0xC5, 2, 0);
     midi3(0xC5, 40, 0);
     midi3(0x95, 62, 100);
-    CHECK(S.fm.prog == 2 && S.fm.v[1].alg == S.fm.p.alg && S.fm.p.alg == 2, "a program change: its own algorithm (%d)", S.fm.v[1].alg);
+    CHECK(S.fm.pt[5].prog == 2 && S.fm.v[1].alg == S.fm.pt[5].p.alg && S.fm.pt[5].p.alg == 2, "a program change: its own algorithm (%d)",
+          S.fm.v[1].alg);
+    /* 0.17.0, two parts (channels 6 and 2, the built-in FM's and its 2nd part's): each its own program, knobs and
+     * bend; the voices shared; a part's notes off, all notes off and program changes touch only its own */
+    {
+        static float a[2 * RATE], b2[2 * RATE];
+        double f1, f2;
+        kit();
+        snd_set_chan(&S, 1, SND_FM);
+        midi3(0xC5, 4, 0), midi3(0xC1, 11, 0);
+        CHECK(S.fm.pt[5].prog == 4 && S.fm.pt[1].prog == 11, "two FM parts' programs: %d and %d", S.fm.pt[5].prog,
+              S.fm.pt[1].prog);
+        midi3(0xB1, SND_F_TRANSPOSE, 127);       /* (the 2nd part 36 up; the first as it was) */
+        CHECK(S.fcc[1][SND_F_TRANSPOSE] == 127 && S.fcc[5][SND_F_TRANSPOSE] == 64, "an FM part's knob moved the other's");
+        midi3(0x95, 60, 100), midi3(0x91, 60, 100);
+        CHECK(fm_sounding(&S) == 2 && S.fm.v[0].ch == 5 && S.fm.v[1].ch == 1, "two FM parts' notes: %d voices", fm_sounding(&S));
+        midi3(0x81, 60, 0);                      /* (the 2nd part's note off: the first's still held) */
+        CHECK(S.fm.v[0].down && !S.fm.v[1].down, "a part's note off let go of the other's");
+        midi3(0xB5, 123, 0);
+        CHECK(!S.fm.v[0].down, "all notes off on the first part");
+        kit();
+        snd_set_chan(&S, 1, SND_FM);
+        fm_sine(31, 1, 0);                       /* (the first part a sine; the 2nd part a sine too, transposed) */
+        memcpy(&S.fm.pt[1].p, &S.fm.pt[5].p, sizeof S.fm.pt[1].p);
+        midi3(0xB1, SND_F_TRANSPOSE, 127);
+        midi3(0x95, 57, 100);
+        snd_run(&S, a, RATE / 2);
+        f1 = freq(a, RATE / 10, RATE / 2);
+        midi3(0x85, 57, 0);
+        for (int k = 0; k < 8; k++)
+            snd_run(&S, a, RATE / 2);
+        midi3(0x91, 21, 100);                    /* (A0, 36 up: A3) */
+        snd_run(&S, b2, RATE / 2);
+        f2 = freq(b2, RATE / 10, RATE / 2);
+        CHECK(fabs(f1 / 220.0 - 1.0) < 0.003 && fabs(f2 / 220.0 - 1.0) < 0.003, "two FM parts in tune: %.2f and %.2f Hz", f1, f2);
+        midi3(0xE1, 127, 127);                   /* (the 2nd part bent: the first not) */
+        CHECK(S.fm.pt[1].bend > 0.15f && S.fm.pt[5].bend == 0.0f, "a part's bend: %.3f, the other's %.3f", S.fm.pt[1].bend,
+              S.fm.pt[5].bend);
+        midi3(0xC1, 3, 0);
+        CHECK(S.fm.pt[1].prog == 3 && S.fm.pt[5].prog == 0, "a part's program change moved the other's");
+        snd_set_chan(&S, 1, SND_MIDI);
+        printf("  fm, two parts: their own programs, knobs, notes, bend; in tune; the voices shared\n");
+    }
     /* the same every time; and what six voices cost */
     {
         static float x1[RATE], x2[RATE];

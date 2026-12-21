@@ -606,6 +606,21 @@ JNIEXPORT jint JNICALL J(nStyleProg)(JNIEnv *env, jobject self, jint style, jint
     (void)env, (void)self;
     return eng_style_prog(style, part, kit);
 }
+/* 0.17.0: "Instruments follow the style": a part's built-in instrument for a style; the style coming in */
+JNIEXPORT jint JNICALL J(nStyleInst)(JNIEnv *env, jobject self, jint style, jint part)
+{
+    (void)env, (void)self;
+    return eng_style_inst(style, part);
+}
+JNIEXPORT jint JNICALL J(nNextStyle)(JNIEnv *env, jobject self)
+{
+    int v;
+    (void)env, (void)self;
+    pthread_mutex_lock(&mu);
+    v = eng_next_style();
+    pthread_mutex_unlock(&mu);
+    return v;
+}
 JNIEXPORT jint JNICALL J(nProfCc)(JNIEnv *env, jobject self, jint p, jint i, jint what)
 {
     (void)env, (void)self;

@@ -243,6 +243,17 @@ static const prof_cc_t PROF_CC[] = {
     {"Release", "Amp", "", PK_CC, 72, 0, 127, 20},
     {"Drive", "Amp", "", PK_CC, 17, 0, 127, 30},
     {"Volume", "Mix", "", PK_CC, 7, 0, 127, 100},
+    {"Program", "Program", "Dilla EP|NJS EP|Funk Clav|Muted Clav|Blaxp Wah|BombSq Brs|BoomBp Brs|NeptClubBr|GoGo Brass|Mpls Stab|GFunk Bell|Dark Bell|Trap Pluck|Detrt Bell|Sonar Ping|Dusty Bell|Glitch FM|Madlib Org|WuTang Pno|Horror Pno|ElectroStb|Rave Stab|DubTch Chd|Vox Chop|Kraftw Arp|Italo Arp|Chip Sqr|Warp Arp|Timb Koto|LA Harp|Cold Glass|Melodica", PK_PC, 0, 0, 31, 0},
+    {"Transpose", "Program", "", PK_CC, 40, 0, 127, 64},
+    {"Modulator attack", "Envelopes", "", PK_CC, 42, 0, 127, 64},
+    {"Modulator decay", "Envelopes", "", PK_CC, 43, 0, 127, 64},
+    {"Carrier attack", "Envelopes", "", PK_CC, 44, 0, 127, 64},
+    {"Carrier decay", "Envelopes", "", PK_CC, 45, 0, 127, 64},
+    {"Algorithm", "Program", "", PK_CC, 48, 0, 127, 0},
+    {"LFO rate", "LFO", "", PK_CC, 46, 0, 127, 48},
+    {"LFO pitch depth", "LFO", "", PK_CC, 47, 0, 127, 0},
+    {"Mod wheel", "LFO", "", PK_CC, 1, 0, 127, 0},
+    {"Volume", "Mix", "", PK_CC, 7, 0, 127, 100},
 };
 static const prof_drum_t PROF_DRUM[] = {
     {"Kick", 36},
@@ -339,33 +350,36 @@ static const prof_t PROF[] = {
     {"gen1jv", "GEN-1 JV (built in)", "own/gen1jv.csv", 13, PV_POLY, 16, 74, 207, 9, 74, 0},
     {"gen1jvb", "GEN-1 JV, 2nd part (built in)", "own/gen1jv.csv", 7, PV_POLY, 16, 74, 216, 9, 74, 0},
     {"gen1hades", "GEN-1 Hades (built in)", "own/gen1hades.csv", 9, PV_MONO, 1, 1, 225, 14, 74, 0},
+    {"gen1fm2", "GEN-1 FM, 2nd part (built in)", "own/gen1fm.csv", 2, PV_POLY, 1, -1, 239, 11, 74, 0},
 };
-#define PROF_N 18
+#define PROF_N 19
 
 /* The instrument list: key, name, short name (the plugin page), device, default channel, profile (-1 none),
- * output (SND_MIDI, or a built-in kit). */
+ * output (SND_MIDI, or a built-in kit), only the app's (0.17.0: the MPC plugin leaves it out). */
 static const inst_t INST_DATA[] = {
-    {"tanzbar", "Tanzbär Lite", "Tanzbaer", DV_TANZBAR, 4, 0, SND_MIDI},
-    {"mbase", "Jomox MBase 11", "MBase 11", DV_MBASE, 8, 1, SND_MIDI},
-    {"mb33", "MAM MB-33", "MB-33", DV_MB33, 12, 2, SND_MIDI},
-    {"hades", "Dreadbox Hades", "Hades", DV_HADES, 9, 3, SND_MIDI},
-    {"monologue", "Korg Monologue", "Monologue", DV_MONOLOGUE, 3, 4, SND_MIDI},
-    {"jv1010", "Roland JV-1010", "JV-1010", DV_JV1010, 13, 5, SND_MIDI},
-    {"jv1010b", "Roland JV-1010, 2nd part", "JV-1010 pt 2", DV_JV1010, 7, 6, SND_MIDI},
-    {"volca", "Volca FM", "Volca FM", DV_VOLCAFM, 2, 7, SND_MIDI},
-    {"other", "Other (generic)", "Other", DV_GENERIC, 16, -1, SND_MIDI},
-    {"st224", "Zoom ST-224", "ST-224", DV_ST224, 1, 8, SND_MIDI},
-    {"gen1drums", "GEN-1 drums (built in)", "GEN-1 drums", DV_TANZBAR, 10, 9, SND_DRUMS},
-    {"gen1kits", "GEN-1 kits (built in)", "GEN-1 kits", DV_ST224, 11, 10, SND_SAMPLER},
-    {"gen1bass", "GEN-1 bass (built in)", "GEN-1 bass", DV_MB33, 14, 11, SND_BASS},
-    {"gen1kick", "GEN-1 kick (built in)", "GEN-1 kick", DV_MBASE, 15, 12, SND_KICK},
-    {"gen1lead", "GEN-1 lead (built in)", "GEN-1 lead", DV_MONOLOGUE, 5, 13, SND_LEAD},
-    {"gen1fm", "GEN-1 FM (built in)", "GEN-1 FM", DV_VOLCAFM, 6, 14, SND_FM},
-    {"gen1jv", "GEN-1 JV (built in)", "GEN-1 JV", DV_JV1010, 13, 15, SND_JV},
-    {"gen1jvb", "GEN-1 JV, 2nd part (built in)", "GEN-1 JV pt2", DV_JV1010, 7, 16, SND_JV},
-    {"gen1hades", "GEN-1 Hades (built in)", "GEN-1 Hades", DV_HADES, 9, 17, SND_HADES},
+    {"tanzbar", "Tanzbär Lite", "Tanzbaer", DV_TANZBAR, 4, 0, SND_MIDI, 0},
+    {"mbase", "Jomox MBase 11", "MBase 11", DV_MBASE, 8, 1, SND_MIDI, 0},
+    {"mb33", "MAM MB-33", "MB-33", DV_MB33, 12, 2, SND_MIDI, 0},
+    {"hades", "Dreadbox Hades", "Hades", DV_HADES, 9, 3, SND_MIDI, 0},
+    {"monologue", "Korg Monologue", "Monologue", DV_MONOLOGUE, 3, 4, SND_MIDI, 0},
+    {"jv1010", "Roland JV-1010", "JV-1010", DV_JV1010, 13, 5, SND_MIDI, 0},
+    {"jv1010b", "Roland JV-1010, 2nd part", "JV-1010 pt 2", DV_JV1010, 7, 6, SND_MIDI, 0},
+    {"volca", "Volca FM", "Volca FM", DV_VOLCAFM, 2, 7, SND_MIDI, 0},
+    {"other", "Other (generic)", "Other", DV_GENERIC, 16, -1, SND_MIDI, 0},
+    {"st224", "Zoom ST-224", "ST-224", DV_ST224, 1, 8, SND_MIDI, 0},
+    {"gen1drums", "GEN-1 drums (built in)", "GEN-1 drums", DV_TANZBAR, 10, 9, SND_DRUMS, 0},
+    {"gen1kits", "GEN-1 kits (built in)", "GEN-1 kits", DV_ST224, 11, 10, SND_SAMPLER, 0},
+    {"gen1bass", "GEN-1 bass (built in)", "GEN-1 bass", DV_MB33, 14, 11, SND_BASS, 0},
+    {"gen1kick", "GEN-1 kick (built in)", "GEN-1 kick", DV_MBASE, 15, 12, SND_KICK, 0},
+    {"gen1lead", "GEN-1 lead (built in)", "GEN-1 lead", DV_MONOLOGUE, 5, 13, SND_LEAD, 0},
+    {"gen1fm", "GEN-1 FM (built in)", "GEN-1 FM", DV_VOLCAFM, 6, 14, SND_FM, 0},
+    {"gen1jv", "GEN-1 JV (built in)", "GEN-1 JV", DV_JV1010, 13, 15, SND_JV, 0},
+    {"gen1jvb", "GEN-1 JV, 2nd part (built in)", "GEN-1 JV pt2", DV_JV1010, 7, 16, SND_JV, 0},
+    {"gen1hades", "GEN-1 Hades (built in)", "GEN-1 Hades", DV_HADES, 9, 17, SND_HADES, 0},
+    {"gen1fm2", "GEN-1 FM, 2nd part (built in)", "GEN-1 FM pt2", DV_VOLCAFM, 2, 18, SND_FM, 1},
 };
-#define INST_N 19
+#define INST_N 20
+#define INST_N_PLUGIN 19
 /* Each part's instrument in a new setup, in the engine's part order (an index into INST_DATA). */
 static const uint8_t INST_PART_DEFAULT[] = {0, 5, 7, 2, 4, 1, 6};
 

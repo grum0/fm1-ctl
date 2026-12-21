@@ -2600,11 +2600,12 @@ static void test_profiles_057(void)
         {"gen1lead", 5, DV_MONOLOGUE},                             /* (0.12.0: the built-in lead) */
         {"gen1fm", 6, DV_VOLCAFM},                                 /* (0.13.0: the built-in FM) */
         {"gen1jv", 13, DV_JV1010}, {"gen1jvb", 7, DV_JV1010},      /* (0.14.0: the built-in JV's two parts) */
-        {"gen1hades", 9, DV_HADES}};                               /* (0.15.0: the built-in Hades-style bass) */
+        {"gen1hades", 9, DV_HADES},                                /* (0.15.0: the built-in Hades-style bass) */
+        {"gen1fm2", 2, DV_VOLCAFM}};                               /* (0.17.0: the built-in FM's 2nd part) */
     int i, k, p, t[8], n;
     fresh();
-    CHECK(eng_prof_count() == 18 && eng_prof_find("other") < 0 && eng_prof_find(0) < 0, "profiles: %d", eng_prof_count());
-    for (i = 0; i < 18; i++) {
+    CHECK(eng_prof_count() == 19 && eng_prof_find("other") < 0 && eng_prof_find(0) < 0, "profiles: %d", eng_prof_count());
+    for (i = 0; i < 19; i++) {
         p = eng_prof_find(APP[i].key);
         CHECK(p >= 0 && eng_prof_info(p, PI_CHAN) == APP[i].chan, "profile %s", APP[i].key);
         for (k = 0; k < eng_prof_info(p, PI_NCC); k++) {
@@ -3287,16 +3288,18 @@ static void test_inst_077(void)
 {
     static const char *keys[] = { "tanzbar", "mbase", "mb33", "hades", "monologue", "jv1010", "jv1010b", "volca", "other", "st224",
                                   "gen1drums", "gen1kits", "gen1bass", "gen1kick", "gen1lead", "gen1fm",
-                                  "gen1jv", "gen1jvb", "gen1hades" };
+                                  "gen1jv", "gen1jvb", "gen1hades", "gen1fm2" };
     static const int devs[] = { DV_TANZBAR, DV_MBASE, DV_MB33, DV_HADES, DV_MONOLOGUE, DV_JV1010, DV_JV1010, DV_VOLCAFM, DV_GENERIC, DV_ST224,
                                 DV_TANZBAR, DV_ST224, DV_MB33, DV_MBASE, DV_MONOLOGUE, DV_VOLCAFM, DV_JV1010, DV_JV1010,
-                                DV_HADES };
-    static const int chans[] = { 4, 8, 12, 9, 3, 13, 7, 2, 16, 1, 10, 11, 14, 15, 5, 6, 13, 7, 9 };
+                                DV_HADES, DV_VOLCAFM };
+    static const int chans[] = { 4, 8, 12, 9, 3, 13, 7, 2, 16, 1, 10, 11, 14, 15, 5, 6, 13, 7, 9, 2 };
     static const int part[GEN_NPARTS] = { 0, 5, 7, 2, 4, 1, 6 };
-    CHECK(eng_inst_count() == 19 && ENG_NINST == 19, "instruments: %d", eng_inst_count());
-    for (int i = 0; i < eng_inst_count() && i < 19; i++) {
-        /* (0.9.0: every one MIDI out but the built-in ones, kits of app/snd.c) */
-        static const int outs[] = { SND_DRUMS, SND_SAMPLER, SND_BASS, SND_KICK, SND_LEAD, SND_FM, SND_JV, SND_JV, SND_HADES };
+    CHECK(eng_inst_count() == 20 && ENG_NINST == 20 && ENG_NINST_PLUGIN == 19, "instruments: %d", eng_inst_count());
+    for (int i = 0; i < eng_inst_count() && i < 20; i++) {
+        /* (0.9.0: every one MIDI out but the built-in ones, kits of app/snd.c; 0.17.0: the last only the app's) */
+        static const int outs[] = { SND_DRUMS, SND_SAMPLER, SND_BASS, SND_KICK, SND_LEAD, SND_FM, SND_JV, SND_JV, SND_HADES,
+                                    SND_FM };
+        CHECK(eng_inst_info(i, II_APP) == (i == 19), "%s: only the app's %d", keys[i], eng_inst_info(i, II_APP));
         CHECK(eng_inst_info(i, II_OUT) == (i >= 10 ? outs[i - 10] : SND_MIDI), "%s: output %d", keys[i],
               eng_inst_info(i, II_OUT));
         const int pr = eng_inst_info(i, II_PROF);
@@ -3313,7 +3316,7 @@ static void test_inst_077(void)
     }
     for (int p = 0; p < GEN_NPARTS; p++)
         CHECK(eng_inst_part(p) == part[p], "part %d's instrument %d", p, eng_inst_part(p));
-    CHECK(eng_inst_info(19, II_DEV) == -1 && eng_inst_info(0, II_OUT + 1) == -1 && !strcmp(eng_inst_str(-1, IS_KEY), "") &&
+    CHECK(eng_inst_info(20, II_DEV) == -1 && eng_inst_info(0, II_APP + 1) == -1 && !strcmp(eng_inst_str(-1, IS_KEY), "") &&
               eng_inst_part(GEN_NPARTS) == -1, "ranges");
     /* 0.13.0: the built-in FM's program for a style's part: the Volca FM program the style guide names (#n - 1) */
     CHECK(eng_style_prog(GS_GFUNK, GP_ARP, SND_FM) == 10 && eng_style_prog(GS_NJS, GP_CHORD, SND_FM) == 1 &&
@@ -3335,6 +3338,57 @@ static void test_inst_077(void)
     }
     CHECK(eng_inst_lane(10, GEN_NLANES) == -1 && eng_inst_lane(-1, L_TOMH) == 40, "lane ranges");
     printf("0.7.7: the instrument list ok (0.9.0: with the built-in drums; 0.9.2: their lanes)\n");
+}
+
+/* 0.17.0, "Instruments follow the style": every style gives each part a built-in instrument, each once; the drums a
+ * drum one, the kick the kick; the guide's units where it names them (G-funk: the Tanzbär's, the Hades', the JV's,
+ * the monologue's, the Volca FM's on the arp and its 2nd part on the Marble), the parts it leaves open on their
+ * defaults; the style waiting for its bar line */
+static void test_style_inst_089(void)
+{
+    static const char *const want_gfunk[GEN_NPARTS] = { "gen1drums", "gen1jv", "gen1fm", "gen1hades", "gen1lead", "gen1kick",
+                                                        "gen1fm2" };
+    static const char *const want_dilla[GEN_NPARTS] = { "gen1kits", "gen1jv", "gen1fm2", "gen1hades", "gen1fm", "gen1kick",
+                                                        "gen1jvb" };
+    int bad = 0, fm2 = 0, kits = 0;
+    for (int st = 0; st < GEN_NSTYLES; st++) {
+        int seen[ENG_NINST] = { 0 };
+        for (int p = 0; p < GEN_NPARTS; p++) {
+            const int i = eng_style_inst(st, p), out = eng_inst_info(i, II_OUT);
+            if (i < 0 || i >= ENG_NINST || out == SND_MIDI || seen[i]++ ||
+                (p == GP_DRUMS) != (out == SND_DRUMS || out == SND_SAMPLER) || (p == GP_KICK) != (out == SND_KICK)) {
+                if (bad++ < 5)
+                    printf("  style %d part %d: instrument %d (%s)\n", st, p, i, eng_inst_str(i, IS_KEY));
+            }
+            fm2 += !strcmp(eng_inst_str(i, IS_KEY), "gen1fm2");
+            kits += p == GP_DRUMS && out == SND_SAMPLER;
+        }
+    }
+    CHECK(!bad, "style instruments: %d parts off the rules", bad);
+    for (int p = 0; p < GEN_NPARTS; p++)
+        CHECK(!strcmp(eng_inst_str(eng_style_inst(GS_GFUNK, p), IS_KEY), want_gfunk[p]) &&
+                  !strcmp(eng_inst_str(eng_style_inst(GS_DILLA, p), IS_KEY), want_dilla[p]),
+              "part %d: G-funk %s, Dilla %s", p, eng_inst_str(eng_style_inst(GS_GFUNK, p), IS_KEY),
+              eng_inst_str(eng_style_inst(GS_DILLA, p), IS_KEY));
+    CHECK(!strcmp(eng_inst_str(eng_style_inst(GS_ELECTRO2, GP_BASS), IS_KEY), "gen1bass") &&
+              !strcmp(eng_inst_str(eng_style_inst(GS_DUBSTEP, GP_BASS), IS_KEY), "gen1lead") &&
+              !strcmp(eng_inst_str(eng_style_inst(GS_808, GP_BASS), IS_KEY), "gen1bass"),
+          "the bass: the MB-33's, the monologue's, the guide's MBase alone leaves it on its default");
+    CHECK(eng_style_inst(-1, 0) == -1 && eng_style_inst(GEN_NSTYLES, 0) == -1 && eng_style_inst(0, GEN_NPARTS) == -1,
+          "style instrument ranges");
+    /* the style a change waits to bring in, else the one playing */
+    eng_init(sink, NULL);
+    eng_set(F_STYLE, GS_DILLA, 0);
+    CHECK(eng_next_style() == GS_DILLA, "the next style, stopped: %d", eng_next_style());
+    eng_set(F_QUANT, 1, 0);
+    eng_play(1, 0);
+    eng_pump(5000000);
+    eng_set(F_STYLE, GS_GFUNK, 5000000);
+    CHECK(eng_get(F_STYLE) == GS_DILLA && eng_next_style() == GS_GFUNK, "the next style, waiting: %d (playing %d)",
+          eng_next_style(), eng_get(F_STYLE));
+    eng_play(0, 6000000);
+    printf("0.17.0: instruments follow the style ok (%d styles: every part a built-in, each once; %d on the kits, %d on "
+           "the FM's 2nd part); the style coming in\n", GEN_NSTYLES, kits, fm2);
 }
 
 /* 0.7.8: note-ons of status st (0: any) and note (-1: any) in bar `bar`, sixteenths s0..s1 */
@@ -3593,6 +3647,7 @@ int main(void)
     test_fill_078();
     test_sounds_079();
     test_cowb_080();
+    test_style_inst_089();
     test_panic();
     printf(fails ? "FAILED (%d)\n" : "ok\n", fails);
     free(log_);

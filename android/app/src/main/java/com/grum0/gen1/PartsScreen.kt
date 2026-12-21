@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -14,6 +16,12 @@ private val COUPLES = listOf("as the style has it", "free", "follows the kick", 
 @Composable
 fun PartsScreen(s: Store) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) {
+        if (s.instFollows) Text(                            // 0.17.0
+            "Instruments follow the style (Rig): a style change picks them again. Switch it off on Rig to keep yours.",
+            Modifier.padding(top = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = valueColor(),
+        )
         for (p in 0 until F.NPARTS) PartCard(s, p)
     }
 }

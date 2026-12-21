@@ -90,10 +90,21 @@ fun RigScreen(s: Store) {
                     "on its controllers. GEN-1 lead: a monologue-style lead on the monologue's controllers, bending as far " +
                     "as the lead pitch bend range here. GEN-1 FM: a six-operator FM synth in the Volca FM's place, playing the " +
                     "GEN-1 Styles bank (the 32 programs of your Volca), its program following the style unless switched off " +
-                    "on its page. GEN-1 JV: two parts on the JV-1010's channels, 25 programs (the GEN-1 Keys parts' sounds " +
+                    "on its page; GEN-1 FM, 2nd part, the same on the Volca's channel 2, so two parts can play FM. GEN-1 JV: two parts on the JV-1010's channels, 25 programs (the GEN-1 Keys parts' sounds " +
                     "first, then strings, pads, brass, vibes, choir, organ), following the JV suggestions. GEN-1 Hades: a dark mono " +
                     "bass with a sub and a wavefolder in the Hades' place, the mod wheel on its filter. " +
                     "Choose them on Parts (the kits also under Drums → Chops).",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            SwitchRow("Instruments follow the style", s.instFollows) { s.setInstFollows(it) }   // 0.17.0
+            Text(
+                if (s.instFollows) "At each style change (at its bar line when changes wait), after a preset slot and now, " +
+                    "each part plays the built-in instrument standing in for the gear the style guide suggests (the " +
+                    "Suggested sounds on Play): its drums on GEN-1 drums or kits, its bass on GEN-1 bass or Hades, " +
+                    "the keys on the JV's and the FM's two parts, the lead, the kick. Parts it leaves open keep their " +
+                    "built-in ones. A choice on Parts lasts until the next style. Off: your own choices on Parts, MIDI " +
+                    "gear included."
+                else "Off: each part plays what you chose on Parts, MIDI gear included.",
                 style = MaterialTheme.typography.bodySmall,
             )
             val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { u ->

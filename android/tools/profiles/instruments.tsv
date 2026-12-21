@@ -19,6 +19,7 @@ gen1fm	GEN-1 FM (built in)	6	poly	1	own/gen1fm.csv	-	-
 gen1jv	GEN-1 JV (built in)	13	poly	16	own/gen1jv.csv	74	-
 gen1jvb	GEN-1 JV, 2nd part (built in)	7	poly	16	own/gen1jv.csv	74	-
 gen1hades	GEN-1 Hades (built in)	9	mono	1	own/gen1hades.csv	1	-
+gen1fm2	GEN-1 FM, 2nd part (built in)	2	poly	1	own/gen1fm.csv	-	-
 rename	hades	1	Filter movement (mod wheel to a CV; depth on the trim knob)
 # The instrument list (0.6.6 / app 0.7.7: the one list for the app's Rig, the core and the MPC plugin; make_profiles.py
 # writes it into profile_data.h and the app's InstrumentData.kt). The app saves by key and the plugin its instrument
@@ -44,6 +45,7 @@ inst	gen1fm	GEN-1 FM	DV_VOLCAFM
 inst	gen1jv	GEN-1 JV	DV_JV1010
 inst	gen1jvb	GEN-1 JV pt2	DV_JV1010
 inst	gen1hades	GEN-1 Hades	DV_HADES
+inst	gen1fm2	GEN-1 FM pt2	DV_VOLCAFM
 # 0.9.0: the built-in instruments, each a kit of the app's sound engine (app/snd.c, SND_* in snd.h) instead of
 # MIDI out: the part plays on the phone (its channel no longer goes to MIDI out).
 # out	key	kit
@@ -56,6 +58,12 @@ out	gen1fm	SND_FM
 out	gen1jv	SND_JV
 out	gen1jvb	SND_JV
 out	gen1hades	SND_HADES
+out	gen1fm2	SND_FM
+# 0.17.0: instruments only the app lists (the MPC plugin leaves them out, so its choices stay as they were).
+# app	key
+app	gen1fm2
 # Each part's instrument in a new setup, by key, in the engine's part order (gen.h GP_*: drums, chords, arp, bass,
 # lead, kick, Marble): the firmware's own pairing.
 parts	tanzbar	jv1010	volca	mb33	monologue	mbase	jv1010b
+# 0.17.0: the app's own new setups (the plugin keeps the line above): every part on its built-in instrument.
+appparts	gen1drums	gen1jv	gen1fm	gen1bass	gen1lead	gen1kick	gen1jvb

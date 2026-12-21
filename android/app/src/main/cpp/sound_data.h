@@ -193,3 +193,98 @@ static const uint8_t SOUND_FMPROG[SOUND_NSTYLES][3] = {
     /* ACIDTECH */ {0, 0, 0},
     /* DISCO */ {0, 0, 0},
 };
+
+/* (0.17.0) each part's built-in instrument when instruments follow the style (an index into the instrument
+ * list, instruments.tsv), in the part order: drums, chords, arp, bass, lead, kick, Marble */
+#define SOUND_NINST 20
+static const uint8_t SOUND_INST[SOUND_NSTYLES][7] = {
+    /* DILLA */ {11, 16, 19, 18, 15, 13, 17},   /* gen1kits gen1jv gen1fm2 gen1hades gen1fm gen1kick gen1jvb */
+    /* SOULQ */ {11, 16, 15, 18, 14, 13, 17},   /* gen1kits gen1jv gen1fm gen1hades gen1lead gen1kick gen1jvb */
+    /* GFUNK */ {10, 16, 15, 18, 14, 13, 19},   /* gen1drums gen1jv gen1fm gen1hades gen1lead gen1kick gen1fm2 */
+    /* BOMB */ {11, 16, 15, 18, 14, 13, 19},   /* gen1kits gen1jv gen1fm gen1hades gen1lead gen1kick gen1fm2 */
+    /* QUINCY */ {10, 16, 15, 18, 14, 13, 17},   /* gen1drums gen1jv gen1fm gen1hades gen1lead gen1kick gen1jvb */
+    /* JUSTIFIED */ {10, 15, 16, 18, 14, 13, 17},   /* gen1drums gen1fm gen1jv gen1hades gen1lead gen1kick gen1jvb */
+    /* MPLS */ {10, 15, 16, 18, 14, 13, 17},   /* gen1drums gen1fm gen1jv gen1hades gen1lead gen1kick gen1jvb */
+    /* NPG */ {11, 16, 15, 18, 14, 13, 19},   /* gen1kits gen1jv gen1fm gen1hades gen1lead gen1kick gen1fm2 */
+    /* NJS */ {10, 15, 16, 18, 14, 13, 17},   /* gen1drums gen1fm gen1jv gen1hades gen1lead gen1kick gen1jvb */
+    /* BOOGIE */ {10, 16, 15, 18, 14, 13, 19},   /* gen1drums gen1jv gen1fm gen1hades gen1lead gen1kick gen1fm2 */
+    /* PFUNK */ {11, 16, 15, 18, 14, 13, 17},   /* gen1kits gen1jv gen1fm gen1hades gen1lead gen1kick gen1jvb */
+    /* JAZZFUNK */ {10, 15, 16, 18, 14, 13, 17},   /* gen1drums gen1fm gen1jv gen1hades gen1lead gen1kick gen1jvb */
+    /* ELECTRO */ {10, 15, 16, 18, 14, 13, 17},   /* gen1drums gen1fm gen1jv gen1hades gen1lead gen1kick gen1jvb */
+    /* ELECTRO2 */ {10, 16, 15, 12, 14, 13, 19},   /* gen1drums gen1jv gen1fm gen1bass gen1lead gen1kick gen1fm2 */
+    /* WONKY */ {10, 16, 15, 18, 14, 13, 19},   /* gen1drums gen1jv gen1fm gen1hades gen1lead gen1kick gen1fm2 */
+    /* BIGBEAT */ {11, 16, 14, 18, 12, 13, 17},   /* gen1kits gen1jv gen1lead gen1hades gen1bass gen1kick gen1jvb */
+    /* BRAINDANCE */ {11, 16, 15, 18, 14, 13, 19},   /* gen1kits gen1jv gen1fm gen1hades gen1lead gen1kick gen1fm2 */
+    /* DETROIT */ {10, 16, 15, 18, 14, 13, 19},   /* gen1drums gen1jv gen1fm gen1hades gen1lead gen1kick gen1fm2 */
+    /* 808 */ {10, 15, 19, 12, 14, 13, 17},   /* gen1drums gen1fm gen1fm2 gen1bass gen1lead gen1kick gen1jvb */
+    /* GLITCH */ {11, 16, 15, 18, 14, 13, 19},   /* gen1kits gen1jv gen1fm gen1hades gen1lead gen1kick gen1fm2 */
+    /* HALFTIME */ {10, 16, 15, 18, 14, 13, 17},   /* gen1drums gen1jv gen1fm gen1hades gen1lead gen1kick gen1jvb */
+    /* FLAT */ {10, 16, 15, 18, 14, 13, 17},   /* gen1drums gen1jv gen1fm gen1hades gen1lead gen1kick gen1jvb */
+    /* RAVE */ {11, 16, 15, 18, 14, 13, 19},   /* gen1kits gen1jv gen1fm gen1hades gen1lead gen1kick gen1fm2 */
+    /* ACIDDREAM */ {10, 16, 15, 12, 14, 13, 19},   /* gen1drums gen1jv gen1fm gen1bass gen1lead gen1kick gen1fm2 */
+    /* BOOMBAP */ {11, 16, 19, 18, 15, 13, 17},   /* gen1kits gen1jv gen1fm2 gen1hades gen1fm gen1kick gen1jvb */
+    /* NEP_MIN */ {10, 15, 19, 12, 14, 13, 17},   /* gen1drums gen1fm gen1fm2 gen1bass gen1lead gen1kick gen1jvb */
+    /* NEP_CLICK */ {10, 16, 19, 18, 15, 13, 17},   /* gen1drums gen1jv gen1fm2 gen1hades gen1fm gen1kick gen1jvb */
+    /* NEP_CLUB */ {10, 15, 16, 18, 14, 13, 17},   /* gen1drums gen1fm gen1jv gen1hades gen1lead gen1kick gen1jvb */
+    /* NEP_SYNTH */ {10, 15, 16, 18, 14, 13, 17},   /* gen1drums gen1fm gen1jv gen1hades gen1lead gen1kick gen1jvb */
+    /* NEP_DARK */ {10, 16, 15, 18, 14, 13, 19},   /* gen1drums gen1jv gen1fm gen1hades gen1lead gen1kick gen1fm2 */
+    /* NEP_STOMP */ {10, 16, 15, 12, 14, 13, 17},   /* gen1drums gen1jv gen1fm gen1bass gen1lead gen1kick gen1jvb */
+    /* NERD */ {11, 16, 15, 18, 14, 13, 17},   /* gen1kits gen1jv gen1fm gen1hades gen1lead gen1kick gen1jvb */
+    /* DUB */ {10, 16, 19, 18, 15, 13, 17},   /* gen1drums gen1jv gen1fm2 gen1hades gen1fm gen1kick gen1jvb */
+    /* MEMPHIS */ {10, 16, 19, 18, 15, 13, 17},   /* gen1drums gen1jv gen1fm2 gen1hades gen1fm gen1kick gen1jvb */
+    /* TRAP */ {10, 16, 19, 18, 15, 13, 17},   /* gen1drums gen1jv gen1fm2 gen1hades gen1fm gen1kick gen1jvb */
+    /* NATIVE */ {11, 16, 19, 18, 15, 13, 17},   /* gen1kits gen1jv gen1fm2 gen1hades gen1fm gen1kick gen1jvb */
+    /* WUTANG */ {11, 16, 19, 18, 15, 13, 17},   /* gen1kits gen1jv gen1fm2 gen1hades gen1fm gen1kick gen1jvb */
+    /* MADLIB */ {11, 16, 15, 18, 17, 13, 19},   /* gen1kits gen1jv gen1fm gen1hades gen1jvb gen1kick gen1fm2 */
+    /* ABSTRACT */ {11, 16, 15, 18, 14, 13, 19},   /* gen1kits gen1jv gen1fm gen1hades gen1lead gen1kick gen1fm2 */
+    /* OLDSCHOOL */ {10, 16, 15, 12, 14, 13, 17},   /* gen1drums gen1jv gen1fm gen1bass gen1lead gen1kick gen1jvb */
+    /* BOUNCE */ {10, 16, 19, 12, 15, 13, 17},   /* gen1drums gen1jv gen1fm2 gen1bass gen1fm gen1kick gen1jvb */
+    /* CHOPPED */ {10, 16, 15, 18, 14, 13, 17},   /* gen1drums gen1jv gen1fm gen1hades gen1lead gen1kick gen1jvb */
+    /* BELLFUNK */ {10, 15, 19, 18, 14, 13, 17},   /* gen1drums gen1fm gen1fm2 gen1hades gen1lead gen1kick gen1jvb */
+    /* MIAMIBELL */ {10, 16, 15, 12, 14, 13, 17},   /* gen1drums gen1jv gen1fm gen1bass gen1lead gen1kick gen1jvb */
+    /* DETBELL */ {10, 16, 15, 18, 14, 13, 19},   /* gen1drums gen1jv gen1fm gen1hades gen1lead gen1kick gen1fm2 */
+    /* AFROBELL */ {10, 16, 19, 18, 15, 13, 17},   /* gen1drums gen1jv gen1fm2 gen1hades gen1fm gen1kick gen1jvb */
+    /* TALKBOX */ {10, 15, 19, 18, 14, 13, 17},   /* gen1drums gen1fm gen1fm2 gen1hades gen1lead gen1kick gen1jvb */
+    /* MODBOOGIE */ {10, 16, 15, 18, 14, 13, 19},   /* gen1drums gen1jv gen1fm gen1hades gen1lead gen1kick gen1fm2 */
+    /* GOGO */ {10, 16, 19, 18, 15, 13, 17},   /* gen1drums gen1jv gen1fm2 gen1hades gen1fm gen1kick gen1jvb */
+    /* BLAX */ {11, 16, 15, 18, 17, 13, 19},   /* gen1kits gen1jv gen1fm gen1hades gen1jvb gen1kick gen1fm2 */
+    /* TIMBALAND */ {10, 16, 19, 18, 15, 13, 17},   /* gen1drums gen1jv gen1fm2 gen1hades gen1fm gen1kick gen1jvb */
+    /* GATED */ {10, 16, 15, 18, 14, 13, 19},   /* gen1drums gen1jv gen1fm gen1hades gen1lead gen1kick gen1fm2 */
+    /* KRAFTWERK */ {10, 16, 15, 18, 14, 13, 19},   /* gen1drums gen1jv gen1fm gen1hades gen1lead gen1kick gen1fm2 */
+    /* ITALO */ {10, 16, 15, 18, 14, 13, 19},   /* gen1drums gen1jv gen1fm gen1hades gen1lead gen1kick gen1fm2 */
+    /* MIAMI */ {10, 16, 15, 18, 14, 13, 17},   /* gen1drums gen1jv gen1fm gen1hades gen1lead gen1kick gen1jvb */
+    /* LABEATS */ {11, 16, 19, 18, 15, 13, 17},   /* gen1kits gen1jv gen1fm2 gen1hades gen1fm gen1kick gen1jvb */
+    /* TRIPHOP */ {11, 16, 15, 18, 14, 13, 17},   /* gen1kits gen1jv gen1fm gen1hades gen1lead gen1kick gen1jvb */
+    /* BROKEN */ {10, 16, 19, 18, 15, 13, 17},   /* gen1drums gen1jv gen1fm2 gen1hades gen1fm gen1kick gen1jvb */
+    /* MONTREAL */ {10, 15, 16, 18, 14, 13, 17},   /* gen1drums gen1fm gen1jv gen1hades gen1lead gen1kick gen1jvb */
+    /* FRENCH */ {10, 16, 15, 18, 14, 13, 17},   /* gen1drums gen1jv gen1fm gen1hades gen1lead gen1kick gen1jvb */
+    /* DUBTECH */ {10, 15, 19, 18, 14, 13, 17},   /* gen1drums gen1fm gen1fm2 gen1hades gen1lead gen1kick gen1jvb */
+    /* JUNGLE */ {11, 16, 15, 18, 17, 13, 19},   /* gen1kits gen1jv gen1fm gen1hades gen1jvb gen1kick gen1fm2 */
+    /* UKG */ {10, 16, 19, 18, 15, 13, 17},   /* gen1drums gen1jv gen1fm2 gen1hades gen1fm gen1kick gen1jvb */
+    /* DUBSTEP */ {10, 16, 19, 14, 15, 13, 17},   /* gen1drums gen1jv gen1fm2 gen1lead gen1fm gen1kick gen1jvb */
+    /* REPHLEX */ {10, 15, 14, 18, 17, 13, 16},   /* gen1drums gen1fm gen1lead gen1hades gen1jvb gen1kick gen1jv */
+    /* DANCEHALL */ {10, 16, 19, 18, 15, 13, 17},   /* gen1drums gen1jv gen1fm2 gen1hades gen1fm gen1kick gen1jvb */
+    /* REGGAETON */ {10, 16, 15, 12, 14, 13, 17},   /* gen1drums gen1jv gen1fm gen1bass gen1lead gen1kick gen1jvb */
+    /* REGGAETON2 */ {10, 16, 19, 18, 15, 13, 17},   /* gen1drums gen1jv gen1fm2 gen1hades gen1fm gen1kick gen1jvb */
+    /* AFROBEAT */ {10, 15, 19, 18, 16, 13, 17},   /* gen1drums gen1fm gen1fm2 gen1hades gen1jv gen1kick gen1jvb */
+    /* BAILE */ {10, 16, 15, 12, 14, 13, 17},   /* gen1drums gen1jv gen1fm gen1bass gen1lead gen1kick gen1jvb */
+    /* GRIME */ {10, 15, 19, 14, 17, 13, 16},   /* gen1drums gen1fm gen1fm2 gen1lead gen1jvb gen1kick gen1jv */
+    /* DNB */ {11, 16, 19, 14, 15, 13, 17},   /* gen1kits gen1jv gen1fm2 gen1lead gen1fm gen1kick gen1jvb */
+    /* JACK */ {10, 16, 15, 18, 14, 13, 17},   /* gen1drums gen1jv gen1fm gen1hades gen1lead gen1kick gen1jvb */
+    /* JUKE */ {10, 15, 19, 12, 14, 13, 17},   /* gen1drums gen1fm gen1fm2 gen1bass gen1lead gen1kick gen1jvb */
+    /* APHEX */ {10, 16, 15, 12, 14, 13, 17},   /* gen1drums gen1jv gen1fm gen1bass gen1lead gen1kick gen1jvb */
+    /* BOC */ {10, 16, 15, 18, 14, 13, 19},   /* gen1drums gen1jv gen1fm gen1hades gen1lead gen1kick gen1fm2 */
+    /* AUTECHRE */ {10, 15, 16, 18, 14, 13, 17},   /* gen1drums gen1fm gen1jv gen1hades gen1lead gen1kick gen1jvb */
+    /* WARP */ {10, 16, 15, 18, 14, 13, 19},   /* gen1drums gen1jv gen1fm gen1hades gen1lead gen1kick gen1fm2 */
+    /* BALLROOM */ {10, 16, 15, 18, 14, 13, 17},   /* gen1drums gen1jv gen1fm gen1hades gen1lead gen1kick gen1jvb */
+    /* JERSEY */ {10, 16, 19, 12, 15, 13, 17},   /* gen1drums gen1jv gen1fm2 gen1bass gen1fm gen1kick gen1jvb */
+    /* GQOM */ {10, 16, 15, 18, 14, 13, 17},   /* gen1drums gen1jv gen1fm gen1hades gen1lead gen1kick gen1jvb */
+    /* KUDURO */ {10, 16, 15, 12, 14, 13, 17},   /* gen1drums gen1jv gen1fm gen1bass gen1lead gen1kick gen1jvb */
+    /* TRIBAL */ {10, 16, 15, 18, 17, 13, 19},   /* gen1drums gen1jv gen1fm gen1hades gen1jvb gen1kick gen1fm2 */
+    /* GHETTOTECH */ {10, 16, 19, 12, 15, 13, 17},   /* gen1drums gen1jv gen1fm2 gen1bass gen1fm gen1kick gen1jvb */
+    /* CUMBIA */ {10, 16, 15, 18, 17, 13, 19},   /* gen1drums gen1jv gen1fm gen1hades gen1jvb gen1kick gen1fm2 */
+    /* FREESTYLE */ {10, 16, 15, 18, 14, 13, 19},   /* gen1drums gen1jv gen1fm gen1hades gen1lead gen1kick gen1fm2 */
+    /* PUNKFUNK */ {10, 16, 15, 18, 14, 13, 17},   /* gen1drums gen1jv gen1fm gen1hades gen1lead gen1kick gen1jvb */
+    /* ACIDTECH */ {10, 16, 15, 12, 14, 13, 17},   /* gen1drums gen1jv gen1fm gen1bass gen1lead gen1kick gen1jvb */
+    /* DISCO */ {10, 16, 15, 18, 17, 13, 19},   /* gen1drums gen1jv gen1fm gen1hades gen1jvb gen1kick gen1fm2 */
+};

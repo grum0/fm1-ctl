@@ -298,6 +298,33 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.17.0** (2026-12-21, standalone round 9, a scheduled run; Grumo, 2026-12-20: "once all is built, I want the app to
+default to all internal sounds; if the styles could select which instruments to use on each part, that would be
+ideal; only for the app"):
+
+- **A second built-in FM part**, "GEN-1 FM, 2nd part (built in)", on channel 2 (the Volca FM's): the built-in FM is
+  multitimbral now, like the JV (each channel its own program, controllers, LFO and bend; eight voices shared, six
+  before), so two parts can both play FM programs. Its page and "Program follows the style" work as the first's.
+  An app-only instrument (instruments.tsv `app` line): the MPC plugin's list leaves it out, so its choices stay.
+- **Instruments follow the style** (Rig → Built-in sounds, on by default; off keeps your own choices on Parts, MIDI
+  gear included): at a style change (with its bar line when changes wait), after a preset slot, and when switched
+  on, each part takes the built-in instrument standing in for the unit the style guide names first for it
+  (`sounds.tsv`: Tanzbär → GEN-1 drums, ST-224 → kits, MB-33 → bass, Hades → Hades, MBase → kick, monologue →
+  lead, Volca FM → FM then its 2nd part, JV 1 / JV 2 → JV / its 2nd part; the arp / Marble column to the part whose
+  own instrument it names, then the other). Each stand-in once a style; the parts the guide leaves open, says Off for
+  or whose stand-in was taken keep their built-in defaults (or the next free one). With built-in drums, the chops
+  play on the built-in kits. Generated core data (`make_sounds.py` → `sound_data.h` `SOUND_INST`, `eng_style_inst`);
+  the app applies it (a waiting change: the parts' channels and devices go with the bar line through
+  `eng_set_many`, the instruments they leave keep playing until it). "Program follows the style" then picks the
+  programs, now for the style coming in (`eng_next_style`; before, a waiting change looked up the style still playing).
+- **New setups start all built-in** (instruments.tsv `appparts`, the app's own; the `parts` line the plugin reads stays).
+  An existing setup keeps its instruments until the first style change after updating: with the switch on, the parts
+  move to the built-ins then. Turn it off on Rig to keep your gear.
+- Tests: `engine_test` checks every style's mapping (each part a built-in, each once, drums on a drum kit, the kick
+  on the kick; G-funk's and Dilla's in full; the bass's units), and the style coming in; `snd_test` two FM parts
+  (their own programs, knobs, notes, bend, in tune, all notes off per part); the plugin test that its list leaves the
+  app's own out.
+
 **0.16.0** (2026-12-20, standalone round 6, a scheduled run): **the built-in sounds' mix**, Rig → *Built-in sounds:
 the mix*, and **the built-in sounds as a WAV**, Rig → *Export MIDI* → *Export .wav…*.
 

@@ -31,7 +31,8 @@
  * change 0-31 picks one of the GEN-1 Styles bank's 32 (snd_fm.h, the bank on Grumo's Volca), and the Volca's controllers
  * move it (snd.h SND_F_*: transpose, the modulators' and carriers' attack and decay, LFO rate and pitch depth, the
  * algorithm; the mod wheel the pitch modulation, as on the pajen firmware). The operators, envelopes, LFO and pitch
- * envelope follow Music Synthesizer for Android's model of the DX7 (as Dexed does).
+ * envelope follow Music Synthesizer for Android's model of the DX7 (as Dexed does). App 0.17.0: multitimbral, a part
+ * per channel (its program, controllers, LFO and bend), the voices shared, so two Volca FM parts can play at once.
  *
  * Kit 7, the JV (app 0.14.0): a multitimbral keyboard standing in for the Roland JV-1010, a part per channel (two
  * instruments play it, as the JV's two parts in GEN-1), sixteen voices between them. Program change picks one of its
@@ -76,7 +77,8 @@ enum { SND_L_GLIDE = 5, SND_L_ATTACK = 16, SND_L_DECAY = 17, SND_L_LFORATE = 24,
 /* the FM's (0.13.0): the Volca FM's numbers (and the pajen firmware's mod wheel, to the pitch modulation depth) */
 enum { SND_F_WHEEL = 1, SND_F_TRANSPOSE = 40, SND_F_MATTACK = 42, SND_F_MDECAY = 43, SND_F_CATTACK = 44, SND_F_CDECAY = 45,
        SND_F_LFORATE = 46, SND_F_LFOPITCH = 47, SND_F_ALGO = 48 };
-#define SND_FM_NV 6                              /* the FM's voices (the Volca has 3: the rest ring on as they fall) */
+#define SND_FM_NV 8                              /* the FM's voices, shared by its parts (0.17.0: 8, for two parts; a
+                                                  * Volca has 3: the rest ring on as they fall) */
 /* the JV's (0.14.0): the JV-1010's (the mod wheel vibrato, or an organ's rotary fast from 64; cutoff, resonance, attack
  * and release as offsets from 64) */
 enum { SND_J_WHEEL = 1, SND_J_PAN = 10, SND_J_EXPR = 11, SND_J_HOLD = 64, SND_J_RES = 71, SND_J_REL = 72, SND_J_ATT = 73,
@@ -173,14 +175,19 @@ typedef struct {                                 /* an FM voice: six operators (
     uint32_t age;
     uint8_t pr[4], pl[4], ps, alg, fbs, ams[6], qrs[6], note, down, on, car;   /* (car: the carriers, a bit
                                                                                     *  each) */
+    uint8_t ch;                                  /* (0.17.0: the FM's part it plays) */
 } snd_fmv_t;
+typedef struct {                                 /* an FM part (0.17.0: a channel's) */
+    snd_dx7_t p;                                 /* the program playing */
+    uint32_t lph, linc;                          /* the LFO (one for the part's voices, as the DX7's) */
+    float ld, ldinc, bend;                       /* its delay (0..1 the fade in), the bend (octaves) */
+    uint8_t prog, lrand;
+} snd_fmp_t;
 typedef struct {                                 /* the FM kit */
     snd_fmv_t v[SND_FM_NV];
-    snd_dx7_t p;                                 /* the program playing */
-    uint32_t lph, linc, age;                     /* the LFO (one for all voices, as the DX7's) */
-    float ld, ldinc, bend;                       /* its delay (0..1 the fade in), the bend (octaves) */
+    snd_fmp_t pt[16];                            /* (0.17.0: a part per channel) */
+    uint32_t age;
     float dcx, dcy;                              /* the DC blocker after it (feedback leaves some) */
-    uint8_t prog, lrand, lsh;
 } snd_fm_t;
 typedef struct {                                 /* the Hades-style bass's voice (0.15.0) */
     float ph, sph, lf, lt, glide, bend;          /* phases (the oscillator, the sub); log2 frequency and its target */
@@ -246,7 +253,8 @@ typedef struct {
     uint8_t lcc[128];                            /* the lead's (0.12.0) */
     snd_lead_t lead;
     float sint[1025];                            /* a sine cycle (0.13.0, the FM's operators) */
-    uint8_t fcc[128];                            /* the FM's controllers (255: not sent, the program's own) */
+    uint8_t fcc[16][128];                        /* the FM's controllers (255: not sent, the program's own), a part
+                                                  * per channel (0.17.0) */
     snd_fm_t fm;
     uint8_t jcc[16][128];                        /* the JV's, a part per channel (0.14.0) */
     snd_jvp_t jvp[16];

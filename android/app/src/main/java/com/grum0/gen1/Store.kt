@@ -148,7 +148,7 @@ class Store(ctx: Context) {
         styleTanz = tz
         styleRef = List(styleNames.size) { Native.nName(8, it) }
         INSTRUMENTS.forEach { chan.add(it.defChan) }
-        DEFAULT_TARGET.forEach { target.add(it) }
+        NEW_SETUP_TARGET.forEach { target.add(it) }        // (0.17.0: every part built in; the plugin's stay)
         repeat(F.NLANES) { lanes.add(0) }
         hub.onOutOpen = {
             main.post {                                     // (on the main thread: it moves the screen's state)
@@ -173,7 +173,10 @@ class Store(ctx: Context) {
         refreshAll()
         touch()
         val waits = (id == F.STYLE || id == F.ROOT || id == F.MINOR || id == F.SEED) && Native.nQuantWhen() > 0
-        if (id == F.STYLE) applyStylePrograms(if (waits) Native.nQuantWhen() else 0L)   // (0.13.0: the built-in FM's)
+        if (id == F.STYLE) {
+            applyStyleInstruments()                         // (0.17.0, with the change's bar line when it waits)
+            applyStylePrograms(if (waits) Native.nQuantWhen() else 0L)   // (0.13.0: the built-in FM's)
+        }
         if (waits) {                                        // 0.6.0: a change waiting for its bar line
             quantWaiting = true
             applyTanzSoundAtBar()
@@ -296,6 +299,7 @@ class Store(ctx: Context) {
     fun afterPreset() {
         refreshAll()
         touch()
+        applyStyleInstruments()                             // (0.17.0: the slot's style's, when they follow it)
         applyStylePrograms(Native.nQuantWhen().coerceAtLeast(0L))
         if (Native.nQuantWhen() > 0) quantWaiting = true else {
             applyTanzSound()
@@ -371,8 +375,11 @@ class Store(ctx: Context) {
     private var audioPolled = 0L
 
     /** The built-in instruments some part, the keys, the sequencer or (while on) the chop part plays. */
-    fun builtInUsed() = (target.toList() + keysTarget + seqTarget + (if (vals[F.CHOPS] == 1) listOf(chopTarget) else emptyList()))
-        .distinct().filter { INSTRUMENTS[it].out != F.SND_MIDI }
+    fun builtInUsed() = (target.toList() + keysTarget + seqTarget + (if (vals[F.CHOPS] == 1) listOf(chopTarget) else emptyList()) +
+        keepSound).distinct().filter { INSTRUMENTS[it].out != F.SND_MIDI }
+
+    /** 0.17.0: built-in instruments the parts leave at a waiting bar line, kept playing until it comes (see poll). */
+    private var keepSound = emptyList<Int>()
 
     /** 0.10.0: the built-in sampler's sounds (the app's and the player's breaks folder). */
     val sounds by lazy { Sounds(app, prefs) }
@@ -506,7 +513,7 @@ class Store(ctx: Context) {
     fun resetAll() {
         Native.nDefaults()
         INSTRUMENTS.forEachIndexed { i, ins -> chan[i] = ins.defChan }
-        DEFAULT_TARGET.forEachIndexed { p, t -> target[p] = t }
+        NEW_SETUP_TARGET.forEachIndexed { p, t -> target[p] = t }
         keysTarget = 0
         seqTarget = 0
         chopTarget = ST224_INDEX
@@ -642,19 +649,71 @@ class Store(ctx: Context) {
 
     /** The style's programs to the built-in instruments that follow it, for the parts they play (the parts playing
      *  last, so theirs win): now, or timed just before the bar line a style change waits for. Only a program that
-     *  differs from the one chosen (a program change sets the unit's knobs back to the program's). Screen side. */
+     *  differs from the one chosen (a program change sets the unit's knobs back to the program's). Screen side.
+     *  (0.17.0: the style coming in, not the one still playing while the change waits.) */
     fun applyStylePrograms(at: Long = 0L) {
         val parts = (0 until F.NPARTS).sortedBy { vals[F.part(it, F.PF_ON)] }
+        val style = Native.nNextStyle()
         for (p in parts) {
             val inst = target[p]
             if (!progFollows(inst)) continue
-            val prog = Native.nStyleProg(vals[F.STYLE], p, INSTRUMENTS[inst].out)
+            val prog = Native.nStyleProg(style, p, INSTRUMENTS[inst].out)
             if (prog < 0 || prog == pcValue(inst)) continue
             ccVals["${INSTRUMENTS[inst].key}:pc"] = prog
             if (!sends(inst)) continue
             if (at > 0L) Native.nSendAt(0xC0 or (chan[inst] - 1), prog, 0, at - 10_000_000L)
             else Native.nSend(0xC0 or (chan[inst] - 1), prog, 0)
             touch()
+        }
+    }
+
+    /** 0.17.0, "Instruments follow the style" (Rig, on by default; saved): at a style change, after a slot, and when
+     *  switched on, each part's instrument becomes the built-in one standing in for the unit the style guide names
+     *  for it (the core's eng_style_inst; "Program follows the style" then picks its program). Off: the parts keep
+     *  the player's own choices, MIDI gear included. */
+    var instFollows by mutableStateOf(true)
+        private set
+
+    fun setInstFollows(on: Boolean) {
+        instFollows = on
+        touch()
+        if (on) applyStyleInstruments()
+    }
+
+    /** Each part to its style's built-in instrument (the style coming in): now, or with the bar line the style (or a
+     *  slot) waits for, the engine moving the parts' channels and devices then and the instruments left playing until
+     *  it comes. The drums' lanes left on the old kit's notes move with it (as on Parts); the chops go to the built-in
+     *  kits with built-in drums. Screen side. */
+    fun applyStyleInstruments() {
+        if (!instFollows) return
+        val style = Native.nNextStyle()
+        val want = IntArray(F.NPARTS) { p -> Native.nStyleInst(style, p).takeIf { it in INSTRUMENTS.indices } ?: target[p] }
+        val chop = if (INSTRUMENTS[want[F.GP_DRUMS]].out != F.SND_MIDI && kitsIndex >= 0) kitsIndex else chopTarget
+        if ((0 until F.NPARTS).all { want[it] == target[it] } && chop == chopTarget) return
+        val lanes = IntArray(F.NLANES) { l ->
+            val v = Native.nGet(F.LANE0 + l)
+            if (v == Native.nInstLane(target[F.GP_DRUMS], l)) Native.nInstLane(want[F.GP_DRUMS], l) else v
+        }
+        val was = target.toList() + chopTarget
+        for (p in 0 until F.NPARTS) target[p] = want[p]
+        chopTarget = chop
+        if (Native.nQuantWhen() > 0L) {
+            val ids = ArrayList<Int>()
+            val vs = ArrayList<Int>()
+            for (p in 0 until F.NPARTS) {
+                ids += F.part(p, F.PF_CHAN); vs += chan[want[p]] - 1
+                ids += F.part(p, F.PF_DEV); vs += INSTRUMENTS[want[p]].dev
+            }
+            for (l in 0 until F.NLANES) { ids += F.LANE0 + l; vs += lanes[l] }
+            ids += F.CHOP_CHAN; vs += chan[chopTarget] - 1
+            Native.nSetMany(ids.toIntArray(), vs.toIntArray())
+            keepSound = (keepSound + was).distinct()
+            quantWaiting = true
+            applySound()
+            touch()
+        } else {
+            for (l in 0 until F.NLANES) Native.nSet(F.LANE0 + l, lanes[l])
+            applyRig()
         }
     }
 
@@ -738,6 +797,10 @@ class Store(ctx: Context) {
             quantWaiting = false
             refreshAll()
             touch()
+            if (keepSound.isNotEmpty()) {                    // (0.17.0: the instruments the parts left)
+                keepSound = emptyList()
+                applySound()
+            }
             applyTanzSound()                                 // (0.6.1: after a slot; for a style change it was timed)
         }
         if (running && !was) {                              // on Start (ours or the MPC's)
@@ -782,6 +845,7 @@ class Store(ctx: Context) {
             .putInt("bellMode", bellMode)
             .putBoolean("styleTempo", styleTempo)
             .putBoolean("kickKey", kickKey)
+            .putBoolean("instFollows", instFollows)
             .putString("tanz", tanz.entries.joinToString(",") { "${it.key}=${it.value}" })
             .putString("mix", mix.joinToString(","))
             .apply()
@@ -831,6 +895,7 @@ class Store(ctx: Context) {
         bellMode = prefs.getInt("bellMode", BELL_STYLE).coerceIn(BELL_STYLE, BELL_LINE)
         styleTempo = prefs.getBoolean("styleTempo", false)
         kickKey = prefs.getBoolean("kickKey", false)
+        instFollows = prefs.getBoolean("instFollows", true)   // (0.17.0: on by default, also for an older setup)
         val tk = prefs.getString("target_keys", null)?.split(",")
         if (tk != null && tk.size == F.NPARTS) {
             tk.forEachIndexed { p, k -> instIndex(k.trim())?.let { target[p] = it } }

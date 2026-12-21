@@ -135,13 +135,20 @@ enum { PC_KIND, PC_NUM, PC_LO, PC_HI, PC_DEF, PC_DRUM_NOTE };
  * plugin): in its order, by key, never reordered; each with a name, a short name (the plugin page), its device
  * (DV_*), default channel and profile (-1 none), and each part's instrument in a new setup. 0.9.0: its output,
  * SND_MIDI or a built-in kit (app/snd.h; the device it stands in for is its DV_*, so the core treats it as that). */
-#define ENG_NINST 19                                      /* (checked against the list when the core builds) */
-enum { II_DEV, II_CHAN, II_PROF, II_OUT };
+#define ENG_NINST 20                                      /* (checked against the list when the core builds) */
+#define ENG_NINST_PLUGIN 19                               /* (0.17.0) the MPC plugin's: all but the app's own */
+enum { II_DEV, II_CHAN, II_PROF, II_OUT, II_APP };        /* (II_APP 0.17.0: 1 for an instrument only the app lists) */
 enum { IS_KEY, IS_NAME, IS_SHORT };
 int eng_inst_count(void);
 int eng_inst_info(int i, int what);                       /* II_*; -1 if out of range */
 const char *eng_inst_str(int i, int what);                /* IS_*; "" if out of range */
 int eng_inst_part(int part);                              /* a part's instrument in a new setup, or -1 */
+/* 0.17.0, "Instruments follow the style" (the app's switch): the built-in instrument standing in for the unit the
+ * style guide names first for the part (tools/sounds/sounds.tsv: each stand-in once a style, the parts it leaves open
+ * on their built-in defaults), an index into the list, or -1; and the style a change or a slot waits to bring in at
+ * its bar line, else the one playing. */
+int eng_style_inst(int style, int part);
+int eng_next_style(void);
 /* 0.9.2: a drum lane's note in a new setup when an instrument plays the drums: the Tanzbär's (the defaults), but
  * the built-in drums' own high tom and high conga (snd.h); -1 for a lane out of range */
 int eng_inst_lane(int inst, int lane);

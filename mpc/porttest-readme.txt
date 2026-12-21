@@ -440,7 +440,8 @@ more, GEN-1 kits (the app's built-in sampler, app 0.10.0): here, for now, the ST
 plugin instrument or your synth's MIDI track) takes one part (S0); with 4 ports and Per part, the cowbell's
 own channel and the chops go with the drums (4 ports sent them to "All"). The plugin doesn't play the app's
 built-in sounds itself: measured, they would take about 70-115 % of the Live II's processor for the whole band
-and 26-44 % for drums, bass and kick alone (a plugin should stay well under 15 %).
+and 26-44 % for drums, bass and kick alone (a plugin should stay well under 15 %); 0.8.1 nothing changes here (the
+app's new second FM part is the app's own: the plugin's instrument choices stay as they were).
 
 Remove
 ------

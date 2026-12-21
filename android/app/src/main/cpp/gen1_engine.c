@@ -13,7 +13,8 @@ typedef struct {
     int16_t cutoff;
     uint16_t cc0, ncc, dr0, ndr;
 } prof_t;
-typedef struct { const char *key, *name, *shrt; uint8_t dev, chan; int8_t prof; uint8_t out; } inst_t;   /* 0.7.7; out 0.9.0 */
+typedef struct { const char *key, *name, *shrt; uint8_t dev, chan; int8_t prof; uint8_t out, app; } inst_t;   /* 0.7.7; out
+                                                                                                  * 0.9.0, app 0.17.0 */
 #include "snd.h"                                /* (0.9.0: the built-in kits, SND_*, for the list) */
 #include "profile_data.h"                       /* (generated: tools/profiles/make_profiles.py) */
 #include "field_names.h"                        /* (generated: tools/gen_fields.sh) */
@@ -626,6 +627,8 @@ void eng_render(int playing, uint32_t pos, uint32_t n, int64_t t0, int64_t per_n
 /* 0.7.7: the instrument list (instruments.tsv's inst / parts lines, the one list for the app, the core and the MPC
  * plugin). ENG_NINST is the plugin's compile-time size for it. */
 _Static_assert(INST_N == ENG_NINST, "gen1_engine.h ENG_NINST: the instrument count of instruments.tsv");
+_Static_assert(INST_N_PLUGIN == ENG_NINST_PLUGIN, "gen1_engine.h ENG_NINST_PLUGIN: instruments.tsv's, less its app lines");
+_Static_assert(SOUND_NINST == INST_N, "sound_data.h: run tools/sounds/make_sounds.py after instruments.tsv changes");
 _Static_assert(sizeof INST_PART_DEFAULT == GEN_NPARTS, "instruments.tsv parts: one per part");
 int eng_inst_count(void) { return INST_N; }
 int eng_inst_info(int i, int what)
@@ -637,6 +640,7 @@ int eng_inst_info(int i, int what)
     case II_CHAN: return INST_DATA[i].chan;
     case II_PROF: return INST_DATA[i].prof;
     case II_OUT: return INST_DATA[i].out;
+    case II_APP: return INST_DATA[i].app;
     default: return -1;
     }
 }
@@ -655,6 +659,10 @@ const char *eng_inst_str(int i, int what)
     return what == IS_KEY ? INST_DATA[i].key : what == IS_NAME ? INST_DATA[i].name : what == IS_SHORT ? INST_DATA[i].shrt : "";
 }
 int eng_inst_part(int part) { return part >= 0 && part < GEN_NPARTS ? INST_PART_DEFAULT[part] : -1; }
+int eng_style_inst(int style, int part)
+{
+    return style >= 0 && style < GEN_NSTYLES && part >= 0 && part < GEN_NPARTS ? SOUND_INST[style][part] : -1;
+}
 
 int eng_prof_count(void) { return PROF_N; }
 int eng_prof_find(const char *key)
@@ -1329,6 +1337,14 @@ void eng_set_many(const int *ids, const int *vals, int n, int64_t now)
     E.pm_bar = E.c.quant == 2 ? (gen_song_bar() / 4u + 1u) * 4u : gen_song_bar() + 1u;
 }
 int eng_many_waiting(void) { return E.pend_many; }
+int eng_next_style(void)
+{
+    if (E.pend_mask & 1u)
+        return E.pend_val[0];
+    if (E.pend_many && E.pm_has[F_STYLE])
+        return E.pm_val[F_STYLE];
+    return E.g.style;
+}
 const char *eng_field_name(int id) { return id >= 0 && id < F_COUNT ? FIELD_NAMES[id] : ""; }
 int eng_field_find(const char *name)
 {
