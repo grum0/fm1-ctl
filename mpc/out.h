@@ -17,7 +17,10 @@
 #include "ring.h"
 #include "testpat.h"
 
-#define OUT_PORTS 5
+/* the plugin's ports: 0 All, 1-4 A-D (Routing 4 ports), 5-11 one per GEN-1 part (0.8.0, Routing Per part: drums,
+ * chords, arp, bass, lead, kick, Marble, in the core's part order) */
+#define OUT_PORTS 12
+#define OUT_PART0 5
 
 typedef struct {
     void *seq;                  /* snd_seq_t * */

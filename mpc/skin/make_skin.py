@@ -756,7 +756,7 @@ def build(params, out, version, params_extra):
     pg = Page(sk, "SETUP", 4)
     pg.panel(16, 8, 500, 300, "OUTPUT")
     pg.label(110, 56, "routing")
-    pg.radio(30, 74, 150, 52, "routing", 2)
+    pg.radio(30, 74, 100, 52, "routing", 3, small=True)   # (0.8.0: 1 port, 4 ports, Per part)
     pg.label(110, 146, "timing")
     pg.radio(30, 164, 150, 52, "timing", 2)
     pg.knob(366, 60, "delay_ms")

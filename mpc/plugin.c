@@ -182,7 +182,7 @@ static const char *const PAR_NAME[NPAR] = {
     "Lo conga nt", "Hi conga nt", "Cowbell note", "Claves note", "Cymbal note",
     "Cowbell ch", "Cowbell oct"
 };
-static const int PAR_STEPS[NPAR] = { 3, 2, 16, 16, 16, 16, 5, 1, 2, 41, 2, 3, 8, 3, 4, 2, 2, GEN_NSTYLES, 12, 2, 10000, 5,
+static const int PAR_STEPS[NPAR] = { 3, 3, 16, 16, 16, 16, 5, 1, 2, 41, 2, 3, 8, 3, 4, 2, 2, GEN_NSTYLES, 12, 2, 10000, 5,
                                      /* 0.4.0: from the engine's ranges at load (g_steps) */ };
 
 /* 0.4.0: plugin parameters that are GEN-1 settings one to one (value = the engine's low end + the step). The
@@ -381,7 +381,8 @@ static uint8_t g_snd_n[NINST];
 /* 0.5.7: each genre's styles in the app's order (the style enum's), filled once at load */
 static uint8_t g_cat_n[GEN_NCATS], g_cat_style[GEN_NCATS][GEN_NSTYLES], g_style_pos[GEN_NSTYLES];
 static const char *const BLIP_TXT[3] = { "Off", "Low", "High" };
-static const char *const ROUTE_TXT[2] = { "1 port", "4 ports" };
+static const char *const ROUTE_TXT[3] = { "1 port", "4 ports", "Per part" };   /* (0.8.0: a port per part) */
+enum { ROUTE_ONE, ROUTE_FOUR, ROUTE_PART };
 static const char *const PARTS_TXT[5] = { "All", "A", "B", "C", "D" };
 static const char *const TIMING_TXT[2] = { "Direct", "Queue" };
 static const char *const PATTERN_TXT[2] = { "Test", "16ths" };
@@ -390,7 +391,9 @@ static const char *const LEVEL_TXT[3] = { "25%", "50%", "100%" };
 static const double LEVEL_VAL[3] = { 0.25, 0.5, 1.0 };
 static const char *const TIME_TXT[4] = { "2 s", "4 s", "8 s", "16 s" };
 static const double TIME_VAL[4] = { 2.0, 4.0, 8.0, 16.0 };
-static const char *const PORT_NAME[OUT_PORTS] = { "All", "A", "B", "C", "D" };
+/* 0.8.0: the per-part ports in the core's part order (GP_DRUMS ..), so OUT_PART0 + part is a part's */
+static const char *const PORT_NAME[OUT_PORTS] = { "All", "A", "B", "C", "D", "Drums", "Chords", "Arp", "Bass", "Lead",
+                                                  "Kick", "Marble" };
 enum { CV_OFF, CV_WATCH, CV_RAMP };
 
 #define MAX_EV 512
@@ -472,7 +475,7 @@ typedef struct {
     int wait_vals[F_COUNT];     /* 0.4.3, audio thread: a set given to the engine that waits for its bar line */
     int waiting;
     uint8_t route[16];          /* 0.4.2, audio thread: each channel's port with Routing = 4 ports */
-    uint8_t held[5][16][16];    /* 0.4.5, audio thread: notes sounding, per port and channel (a bit per note) */
+    uint8_t held[OUT_PORTS][16][16];   /* 0.4.5, audio thread: notes sounding, per port and channel (a bit per note) */
     int prog_req;               /* 0.5.0: an app preset picked, for the audio thread (0: none) */
     char wait_has[F_COUNT];     /* 0.5.0: which settings of wait_vals are waiting */
     uint32_t route_key;         /* 0.4.5: Routing and the channel ports as last sent (route_ok: there is one) */
@@ -580,20 +583,34 @@ static void copy_str(void *dst, const char *src)
 }
 
 /* 0.4.2: each channel's port for GEN-1 from Routing and the parts' channels; the port to give the bridge (-1: by
- * channel). The engine's owner only (the bridge's table is the one engine's). */
+ * channel). The engine's owner only (the bridge's table is the one engine's). 0.8.0: Routing Per part, each part's
+ * channel to that part's own port; the drums' other channels (the Simmons', the cowbell's pitched notes, the
+ * ST-224's chops) to the drums' port with either, where no part plays on them (4 ports sent the cowbell's and the
+ * chops' to All before). */
+static const uint8_t TEST_PART[TP_PARTS] = { GP_DRUMS, GP_BASS, GP_CHORD, GP_LEAD };   /* (the test's A-D, Per part) */
+static int part_port(int routing, int part) { return routing == ROUTE_PART ? OUT_PART0 + part : PART_PORT[part]; }
+
 static int route_now(Inst *s)
 {
     uint8_t map[16] = { 0 };
-    if (par_get(s, P_ROUTING) != 1)
+    const int r = par_get(s, P_ROUTING);
+    if (r == ROUTE_ONE)
         return 0;
     const unsigned on = on_mask(s);
     for (int pass = 0; pass < 2; pass++)         /* (parts that play last, so they win a shared channel) */
         for (int p = 0; p < GEN_NPARTS; p++)
             if ((int)(on >> p & 1u) == pass)
-                map[par_get(s, P_CH_DRUMS + p) & 15] = PART_PORT[p];
-    const int sc = par_get(s, P_SIM_CH);        /* (0.5.4: the Simmons on a channel of its own: the drums' port) */
-    if (sc > 0 && (on & 1u) && !map[(sc - 1) & 15])
-        map[(sc - 1) & 15] = PART_PORT[GP_DRUMS];
+                map[par_get(s, P_CH_DRUMS + p) & 15] = (uint8_t)part_port(r, p);
+    if (on & 1u) {
+        const int sc = par_get(s, P_SIM_CH);    /* (0.5.4: the Simmons on a channel of its own: 1-16, 0 the drums') */
+        const int cb = g_lo[P_COWBCH] + par_get(s, P_COWBCH);   /* (0.7.4: the cowbell's, the same) */
+        const int ch = g_lo[P_CHOPCH] + par_get(s, P_CHOPCH);   /* (the chops': 0-15, while Chops is on) */
+        const int own[3] = { sc > 0 ? (sc - 1) & 15 : -1, cb > 0 ? (cb - 1) & 15 : -1,
+                             g_lo[P_CHOPS] + par_get(s, P_CHOPS) ? ch & 15 : -1 };
+        for (int k = 0; k < 3; k++)
+            if (own[k] >= 0 && !map[own[k]])
+                map[own[k]] = (uint8_t)part_port(r, GP_DRUMS);
+    }
     memcpy(s->route, map, sizeof map);
     br_route(map);
     return -1;
@@ -625,7 +642,7 @@ static int notes_off_cc(Inst *s, int n, int port)
  * routing change or a stop ends whatever is left, whichever source or setting started it. */
 static void ledger_note(Inst *s, const tp_ev *v)
 {
-    if (v->port > 4)
+    if (v->port >= OUT_PORTS)
         return;
     const int ch = v->st & 15, ty = v->st & 0xF0, k = v->note & 127;
     uint8_t *row = s->held[v->port][ch];
@@ -640,7 +657,7 @@ static void ledger_note(Inst *s, const tp_ev *v)
 /* A note-off for every note still sounding, at `frame`, appended; the ledger empties. */
 static int ledger_off(Inst *s, int n, int frame)
 {
-    for (int p = 0; p < 5; p++)
+    for (int p = 0; p < OUT_PORTS; p++)
         for (int ch = 0; ch < 16; ch++)
             for (int b = 0; b < 16; b++)
                 for (int bit = 0; bit < 8 && s->held[p][ch][b]; bit++)
@@ -665,7 +682,7 @@ static void all_off_now(Inst *s)
     int n = tp_all_off(&s->tp, 0, s->ev, MAX_EV);
     if (__atomic_load_n(&s->owner, __ATOMIC_ACQUIRE)) {
         unsigned long dropped = 0;
-        const int port = par_get(s, P_ROUTING) == 1 ? -1 : 0;
+        const int port = par_get(s, P_ROUTING) != ROUTE_ONE ? -1 : 0;
         n += br_stop(s->clock_ns, s->sr, port, s->ev + n, MAX_EV - n, &dropped);
         if (s->src)
             n = notes_off_cc(s, n, port);
@@ -757,7 +774,7 @@ static int tz_emit(Inst *s, int n, int frame, int from)
         tp_ev *v = &s->ev[at + i];
         v->frame = frame;
         v->part = 0xFF;
-        v->port = par_get(s, P_ROUTING) == 1 ? s->route[s->tz_ch & 15] : 0;
+        v->port = par_get(s, P_ROUTING) != ROUTE_ONE ? s->route[s->tz_ch & 15] : 0;
         v->st = (unsigned char)(0xB0 | (s->tz_ch & 15));
         v->note = s->tz_cc[i];
         v->vel = s->tz_val[i];
@@ -810,7 +827,7 @@ static int snd_emit(Inst *s, int n)
             tp_ev *e = &add[k++];
             e->frame = 0;
             e->part = 0xFF;
-            e->port = par_get(s, P_ROUTING) == 1 ? s->route[ch] : 0;
+            e->port = par_get(s, P_ROUTING) != ROUTE_ONE ? s->route[ch] : 0;
             e->st = (unsigned char)((g_snd[inst][c].kind == PK_PC ? 0xC0 : 0xB0) | ch);
             e->note = g_snd[inst][c].kind == PK_PC ? (unsigned char)(v & 127) : g_snd[inst][c].num;
             e->vel = g_snd[inst][c].kind == PK_PC ? 0 : (unsigned char)(v & 127);
@@ -1168,7 +1185,9 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
         tp_cfg c;
         for (int p = 0; p < TP_PARTS; p++)
             c.chan[p] = par_get(s, P_CH_A + p);
-        c.four_ports = par_get(s, P_ROUTING);
+        c.four_ports = par_get(s, P_ROUTING) != ROUTE_ONE;
+        for (int p = 0; p < TP_PARTS; p++)      /* (0.8.0: Per part: A, B, C, D to the drums', bass', chords', lead's) */
+            c.port[p] = par_get(s, P_ROUTING) == ROUTE_PART ? (unsigned char)(OUT_PART0 + TEST_PART[p]) : 0;
         c.only = par_get(s, P_PARTS);
         c.sixteenths = par_get(s, P_PATTERN);
         if (panic) {                            /* 0.4.2: held notes off, then all notes / all sound off per part */
@@ -1178,7 +1197,7 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
                     tp_ev *v = &s->ev[n++];
                     v->frame = 0;
                     v->part = 0xFF;
-                    v->port = (unsigned char)(c.four_ports ? 1 + p : 0);
+                    v->port = (unsigned char)(!c.four_ports ? 0 : c.port[p] ? c.port[p] : 1 + p);
                     v->st = (unsigned char)(0xB0 | (c.chan[p] & 15));
                     v->note = k ? 120 : 123;
                     v->vel = 0;
@@ -1340,7 +1359,7 @@ static void write_report(Inst *s, worker_t *w, long uptime_ms)
             par_get(s, P_SEED), BAND_TXT[par_get(s, P_BAND) % 5]);
     fprintf(f, "settings: Timing %s, Delay %d ms, Pattern %s, Routing %s, Parts %s, channels A%d B%d C%d D%d\n",
             TIMING_TXT[par_get(s, P_TIMING) & 1], par_get(s, P_DELAY), PATTERN_TXT[par_get(s, P_PATTERN) & 1],
-            ROUTE_TXT[par_get(s, P_ROUTING) & 1], PARTS_TXT[par_get(s, P_PARTS) % 5], par_get(s, P_CH_A) + 1,
+            ROUTE_TXT[par_get(s, P_ROUTING) % 3], PARTS_TXT[par_get(s, P_PARTS) % 5], par_get(s, P_CH_A) + 1,
             par_get(s, P_CH_B) + 1, par_get(s, P_CH_C) + 1, par_get(s, P_CH_D) + 1);
     fprintf(f, "state: saved %d times, restored %d (%d not ours, %d reached the engine), program %s (picked %d "
                "times, last asked %d)\n", st_get(s, S_CH_GET), st_get(s, S_CH_SET), st_get(s, S_CH_BAD),
@@ -1364,8 +1383,9 @@ static void write_report(Inst *s, worker_t *w, long uptime_ms)
                "sound sent %d times (%d ahead of a bar line); engine taken over %d times; panics %d\n",
             par_get(s, P_CH_DRUMS) + 1, par_get(s, P_CH_CHORDS) + 1, par_get(s, P_CH_ARP) + 1, par_get(s, P_CH_BASS) + 1,
             par_get(s, P_CH_LEAD) + 1, par_get(s, P_CH_KICK) + 1, par_get(s, P_CH_MARBLE) + 1,
-            par_get(s, P_ROUTING) == 1 ? "ports: A drums and kick, B bass, C chords and Marble, D lead and arp"
-                                       : "all on port All",
+            par_get(s, P_ROUTING) == ROUTE_FOUR ? "ports: A drums and kick, B bass, C chords and Marble, D lead and arp"
+            : par_get(s, P_ROUTING) == ROUTE_PART ? "a port per part, named after it"
+                                                  : "all on port All",
             st_get(s, S_TZ_SENT), st_get(s, S_TZ_AHEAD), st_get(s, S_TAKEOVER), st_get(s, S_PANIC));
     fprintf(f, "GEN-1 page: swing %d, feel %d, mutate %d, drum mode %s, density D%d B%d C%d L%d, fill %s, space %d, "
                "changes %s, macro to %s\n", par_get(s, P_SWING), par_get(s, P_FEEL), par_get(s, P_MUTATE),
@@ -1864,7 +1884,7 @@ static void param_text(Inst *s, int i, char *dst)
     }
     switch (i) {
     case P_BLIP: snprintf(b, sizeof b, "%s", BLIP_TXT[k % 3]); break;
-    case P_ROUTING: snprintf(b, sizeof b, "%s", ROUTE_TXT[k & 1]); break;
+    case P_ROUTING: snprintf(b, sizeof b, "%s", ROUTE_TXT[k % 3]); break;
     case P_PARTS: snprintf(b, sizeof b, "%s", PARTS_TXT[k % 5]); break;
     case P_TIMING: snprintf(b, sizeof b, "%s", TIMING_TXT[k & 1]); break;
     case P_DELAY: snprintf(b, sizeof b, "%d", k); break;

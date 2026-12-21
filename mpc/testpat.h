@@ -43,7 +43,8 @@ typedef struct {
 
 typedef struct {
     int chan[TP_PARTS];     /* 0..15 */
-    int four_ports;         /* 0: every part on port 0; 1: part i on port 1 + i */
+    int four_ports;         /* 0: every part on port 0; else part i on port[i], or 1 + i where that is 0 */
+    unsigned char port[TP_PARTS];   /* (0.8.0: Routing Per part sends the test's parts to parts' own ports) */
     int only;               /* 0: all parts; 1..4: that part alone */
     int sixteenths;         /* timing test (10.2): part A plays 36 on every 16th instead, the rest are silent */
 } tp_cfg;

@@ -130,7 +130,7 @@ int tp_block(tp_state *s, const tp_cfg *c, const xp_span *sp, int nsp, int flags
                 double gate;
                 if ((!c->sixteenths && c->only && c->only != p + 1) || !pattern(p, k, c->sixteenths, &note, &vel, &gate))
                     continue;
-                const unsigned char port = (unsigned char)(c->four_ports ? 1 + p : 0);
+                const unsigned char port = (unsigned char)(!c->four_ports ? 0 : c->port[p] ? c->port[p] : 1 + p);
                 const unsigned char chan = (unsigned char)(c->chan[p] & 15);
                 /* The same note still held on that port and channel: end it first. */
                 for (int h = 0; h < s->nheld; h++) {

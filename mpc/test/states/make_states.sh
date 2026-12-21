@@ -3,13 +3,13 @@
 # 0.6.4: writes the saved states state_test.c loads: for each older plugin version, a project saved untouched
 # (seed 0) and one with every parameter moved (seed 1), each from a build of that version's tag. Run by hand when a
 # version is added to the list (needs the repository's tags); the output is committed.
-# usage: sh mpc/test/states/make_states.sh
+# usage: sh mpc/test/states/make_states.sh [version ...]   (0.8.0: the versions given, else all of them)
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 work=$(mktemp -d)
 trap 'for d in "$work"/wt-*; do git -C "$repo" worktree remove --force "$d" 2>/dev/null || true; done; rm -rf "$work"' EXIT
-for v in 0.5.2 0.5.3 0.5.4 0.5.5 0.6.8 0.7.2 0.7.3; do
+for v in ${*:-0.5.2 0.5.3 0.5.4 0.5.5 0.6.8 0.7.2 0.7.3 0.7.13}; do
     wt="$work/wt-$v"
     git -C "$repo" worktree add -q --detach "$wt" "mpc-v$v"
     cp "$here/save_state.c" "$wt/mpc/"

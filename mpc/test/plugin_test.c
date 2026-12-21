@@ -702,7 +702,7 @@ int main(void)
             }
             e->setParameter(e, P_QUANT, 0.0f);
             /* 0.4.2: Routing = 4 ports puts each instrument on its port; Panic; All Notes Off at the stop */
-            e->setParameter(e, P_ROUTING, 1.0f);
+            e->setParameter(e, P_ROUTING, 0.5f);                /* (0.8.0: the middle of three) */
             int seen = 0, bad = 0;
             for (int b = 0; b < 400; b++, pos += 128 * ppf) {
                 ti.ppqPos = pos;
@@ -719,6 +719,55 @@ int main(void)
                 }
             }
             CHECK(seen > 20 && !bad, "4 ports: %d of %d events on the wrong port", bad, seen);
+            /* 0.8.0: Routing Per part: each part's channel on the part's own port; the drums' other channels (the
+             * Simmons', the cowbell's, the chops') on the drums' port, with 4 ports too; back to 4 ports, the same */
+            {
+                int used[OUT_PORTS] = { 0 }, nused = 0;
+                e->setParameter(e, P_ROUTING, 1.0f);
+                e->dispatcher(e, effGetParamDisplay, P_ROUTING, 0, buf, 0.0f);
+                CHECK(!strcmp(buf, "Per part") && par_get(s, P_ROUTING) == ROUTE_PART, "Routing's third choice '%s'", buf);
+                seen = 0, bad = 0;
+                for (int b = 0; b < 400; b++, pos += 128 * ppf) {
+                    ti.ppqPos = pos;
+                    e->processReplacing(e, NULL, out, 128);
+                    for (int i = 0; i < s->last_n; i++) {
+                        if ((s->ev[i].st & 0xF0) == 0x80 && b == 0)
+                            continue;
+                        int want_port = 0;
+                        for (int p = 0; p < GEN_NPARTS; p++)
+                            if (par_get(s, P_CH_DRUMS + p) == (s->ev[i].st & 15))
+                                want_port = OUT_PART0 + p;
+                        seen++;
+                        bad += s->ev[i].port != want_port;
+                        used[s->ev[i].port % OUT_PORTS]++;
+                    }
+                }
+                for (int p = 0; p < OUT_PORTS; p++)
+                    nused += used[p] > 0;
+                CHECK(seen > 20 && !bad && nused >= 4 && !used[0], "Per part: %d of %d events on the wrong port, %d ports",
+                      bad, seen, nused);
+                for (int r = 1; r <= 2; r++) {
+                    const int sim = par_get(s, P_SIM_CH), cb = par_get(s, P_COWBCH), chops = par_get(s, P_CHOPS),
+                              chch = par_get(s, P_CHOPCH), drums = r == 2 ? OUT_PART0 + GP_DRUMS : PART_PORT[GP_DRUMS];
+                    par_set(s, P_ROUTING, r);
+                    par_set(s, P_SIM_CH, 16);           /* (1-based: channel 16) */
+                    par_set(s, P_COWBCH, 15 - g_lo[P_COWBCH]);   /* (1-based: 15) */
+                    par_set(s, P_CHOPS, 1 - g_lo[P_CHOPS]);
+                    par_set(s, P_CHOPCH, 13 - g_lo[P_CHOPCH]);   /* (0-based: channel 14) */
+                    route_now(s);
+                    CHECK(s->route[15] == drums && s->route[14] == drums && s->route[13] == drums,
+                          "Routing %d: Simmons %d, cowbell %d, chops %d, not the drums' %d", r, s->route[15], s->route[14],
+                          s->route[13], drums);
+                    par_set(s, P_SIM_CH, sim);
+                    par_set(s, P_COWBCH, cb);
+                    par_set(s, P_CHOPS, chops);
+                    par_set(s, P_CHOPCH, chch);
+                }
+                e->setParameter(e, P_ROUTING, 0.5f);
+                route_now(s);
+                printf("  Routing Per part: every event on its part's port, %d ports in use; the drums' other channels "
+                       "on the drums' port\n", nused);
+            }
             const int pan = st_get(s, S_PANIC);
             e->setParameter(e, P_PANIC, 1.0f);
             ti.ppqPos = pos;
@@ -789,6 +838,11 @@ int main(void)
                     ti.ppqPos = pos;
                     e->processReplacing(e, NULL, out, 128);
                     pos += 128 * ppf;
+                    for (int b = 0; b < 1400 && br_get(F_DROP); b++) {   /* (Drop lets go at the bar line) */
+                        ti.ppqPos = pos;
+                        e->processReplacing(e, NULL, out, 128);
+                        pos += 128 * ppf;
+                    }
                     CHECK(br_get(F_DROP) == 0 && st_get(s, S_PANIC) == pan2 + 1, "pad A03: panic %d, drop %d",
                           st_get(s, S_PANIC) - pan2, br_get(F_DROP));
                     /* Pads from moved up an octave: A01 is now 36, and 24 does nothing */

@@ -96,7 +96,7 @@ static void phase_core(long steps)
         }
         case 3: case 4: {           /* (one random call per statement: the same run with any compiler) */
             const double r = rd(8000, 192000);
-            const int port = rn(6) - 1;
+            const int port = rn(OUT_PORTS + 1) - 1;
             n = rn(2) ? br_stop(now, r, port, ev, 512, &dropped) : br_panic(now, r, port, ev, 512, &dropped);
             break;
         }
@@ -139,7 +139,7 @@ static void phase_core(long steps)
         }
         CHECK(n >= 0 && n <= 512, "events %d", n);
         for (int i = 0; i < n && i < 512; i++) {
-            CHECK(ev[i].st >= 0x80 && ev[i].st < 0xF0 && ev[i].note < 128 && ev[i].vel < 128 && ev[i].port <= 4,
+            CHECK(ev[i].st >= 0x80 && ev[i].st < 0xF0 && ev[i].note < 128 && ev[i].vel < 128 && ev[i].port < OUT_PORTS,
                   "event %02x %d %d port %d", ev[i].st, ev[i].note, ev[i].vel, ev[i].port);
         }
     }
@@ -165,9 +165,9 @@ static AEffect *copy[NCOPY];
 static int npreset_files;           /* (phase 2's preset folder, written below) */
 
 /* what is sounding on the MIDI side: [port][channel][note] */
-static unsigned char held[5][16][128];
-static long on_step[5][16][128];
-static int on_copy[5][16][128], cur_copy;
+static unsigned char held[OUT_PORTS][16][128];
+static long on_step[OUT_PORTS][16][128];
+static int on_copy[OUT_PORTS][16][128], cur_copy;
 static unsigned long seen_dropped;
 static long n_notes, n_stops, n_takeovers, n_restores;   /* (how much ground a run covered) */
 
@@ -196,9 +196,9 @@ static void track(Inst *s, int frames)
             CHECK(i == 0 || v->frame >= s->ev[i - 1].frame, "frames out of order at %d: %d after %d", i, v->frame,
                   s->ev[i - 1].frame);
         }
-        CHECK(v->port <= 4 && v->st >= 0x80 && v->st < 0xF0 && v->note < 128 && v->vel < 128,
+        CHECK(v->port < OUT_PORTS && v->st >= 0x80 && v->st < 0xF0 && v->note < 128 && v->vel < 128,
               "event %02x %d %d port %d", v->st, v->note, v->vel, v->port);
-        if (v->port > 4)
+        if (v->port >= OUT_PORTS)
             continue;
         const int ch = v->st & 15, ty = v->st & 0xF0;
         if (getenv("FUZZ_TRACE") && step >= atol(getenv("FUZZ_TRACE")))   /* (replaying a failure) */
@@ -520,7 +520,7 @@ static void phase_plugin(long steps)
                 n_stops++;
                 if (d == seen_dropped) {
                     int hung = 0, hp = 0, hc = 0, hn = 0;
-                    for (int p = 0; p < 5; p++)
+                    for (int p = 0; p < OUT_PORTS; p++)
                         for (int c = 0; c < 16; c++)
                             for (int k = 0; k < 128; k++)
                                 if (held[p][c][k]) {

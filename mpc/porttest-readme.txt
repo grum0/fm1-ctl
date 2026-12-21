@@ -35,8 +35,10 @@ Set up (new empty project, saved as "gen1 port test")
    Leave that track's MIDI output unset. Its bank A pads control GEN-1 (part G, step G8, and the
    table under "Pads"); in part T they do nothing.
 2. Preferences > MIDI / Sync, input ports: find the plugin's ports ("GEN-1 Test All",
-   "GEN-1 Test A".."D"). Turn on Track for "GEN-1 Test All" only. Leave Global, Control and
-   Sync off. Output ports: Track on for MPC A (and B, USB if used).
+   "GEN-1 Test A".."D", and from 0.8.0 one per part: "GEN-1 Test Drums", "... Chords", "... Arp",
+   "... Bass", "... Lead", "... Kick", "... Marble"). Turn on Track for "GEN-1 Test All" only (S0 uses
+   the part ports). Leave Global, Control and Sync off. Output ports: Track on for MPC A (and B, USB if
+   used).
 3. One MIDI track per instrument, all with MIDI input "GEN-1 Test All", output MPC A, the same
    channel in and out:
      Tanzbaer Lite   channel 4        (drums)
@@ -98,6 +100,22 @@ steps through a page's groups):
 
 Still to test, most important first. Each step stands on its own: tell me pass or fail for each, and what
 you saw where it failed. (The old step numbers are in brackets, for older messages.)
+ S0. A port per part (0.8.0, new): each GEN-1 part out of a port of its own, so each MPC track takes one
+     part and plays it with whatever it holds: your synth, a drum program, a keygroup, a plugin instrument.
+       a) SETUP: Routing = Per part. Preferences > MIDI / Sync, input ports: turn on Track for the part
+          ports you use ("GEN-1 Test Drums", "... Bass", "... Chords", "... Arp", "... Lead", "... Kick",
+          "... Marble"); Global, Control and Sync off.
+       b) One track per part, its MIDI input that part's port, channel All, Monitor Merge. Drums: a drum
+          track with a drum program (the Claude doc "GEN-1 drums on MPC pads" says which hit lands on which
+          pad: Edit Pad Note Map > Chromatic C1; https://claude.ai/artifact/ECDRBUfWJ85WuMupmPkxm4) or
+          your Tanzbaer's MIDI track. Bass, chords, arp, lead, Marble: a keygroup, a plugin instrument or
+          a MIDI track to your synth. Kick: a keygroup with an 808 kick (its notes are pitched).
+       c) Play: each track plays only its part. The Simmons, the cowbell's own channel (NOTES) and the
+          ST-224's chops come out of the Drums port with the drums.
+       d) Stop, PANIC, and Routing switched while playing (Per part, 4 ports, 1 port): nothing hangs on
+          any track.
+       e) Save and reload: Routing stays Per part. A project saved with 4 ports still opens on 4 ports.
+       f) Does the MPC list all twelve ports, and does a track keep its port after a reload?
  S1. Q-Links: done (2026-12-13). In Screen mode a touch gives the Q-Links the touched control's group. They
      need a GEN-1 track made with 0.7.x: a track made with an older version (before the skin had its Q-Link
      map) keeps the MPC's default layout, 16 parameters a page in plugin order. Load GEN-1 on a new track in
@@ -174,7 +192,7 @@ Per 4/4 bar, on your rig's channels (changeable with Part A..D ch):
 Nothing on channel 1, so the ST-224 stays quiet. A quiet blip on the plugin's own audio at every
 kick lets you hear its timing against the MPC.
  T1. The plugin loads; with Play you hear the blip in time with the MPC.
- T2. The five ports are listed in Preferences.
+ T2. The ports are listed in Preferences (twelve from 0.8.0: All, A-D, one per part).
  T3. The Tanzbaer plays kick and hats from its track.
  T4. Each instrument plays only its own part (one port, split by channel on the tracks).
  T5. Stop: everything stops, no hung notes (listen to the JV's long note).
@@ -287,7 +305,10 @@ Plugin page
   Blip       Off / Low / High: a quiet click on the plugin's own audio on every beat
   Routing    "1 port": everything on the port "All". "4 ports": the test pattern's part A on port
              "A", B on "B"...; GEN-1 by instrument: A drums and melodic kick, B bass, C chords and
-             Marble, D lead and arp. The channels stay as set.
+             Marble, D lead and arp. "Per part" (0.8.0): each GEN-1 part on its own port ("Drums",
+             "Chords", "Arp", "Bass", "Lead", "Kick", "Marble"); the test pattern's A-D on the Drums,
+             Bass, Chords and Lead ports. The drums' other channels (Simmons, cowbell, chops) go with
+             the drums with 4 ports and Per part. The channels stay as set.
   Part A..D ch   the test pattern's channel for each part
   Parts      the test pattern: All, or one part alone (the MPC's track mute does not stop a
              plugin's ports)
@@ -318,7 +339,7 @@ Plugin page
   Drum set   (0.5.4) which drum lanes play: All (the default from 0.5.5), Kit (the Tanzbaer's
              lanes, no Simmons), Simmons (the Simmons alone), Kick, No kick
   Simmons ch (0.5.4) the Simmons lanes' channel: Drums (the drums' channel) or 1..16, 10 by default.
-             With Routing = 4 ports it goes to port A with the drums.
+             With Routing = 4 ports it goes to port A with the drums (Per part: the Drums port).
   Simmons 1, Simmons 2   (0.5.4) the notes of the zap lane and the second Simmons lane: 0 and 1 by
              default (pads A01 and A02 of a CV track)
   Grids X, Grids Y, Chaos   (0.5.5) the Grids map position and its randomness (drum mode Grids),
@@ -414,7 +435,12 @@ more, GEN-1 kits (the app's built-in sampler, app 0.10.0): here, for now, the ST
 0.7.10 one more, GEN-1 lead (app 0.12.0): here the monologue's MIDI on channel 5;
 0.7.11 one more, GEN-1 FM (app 0.13.0): here the Volca FM's MIDI on channel 6;
 0.7.12 two more, GEN-1 JV and GEN-1 JV pt2 (app 0.14.0): here the JV-1010's MIDI on 13 and 7;
-0.7.13 one more, GEN-1 Hades (app 0.15.0): here the Hades' MIDI on 9.
+0.7.13 one more, GEN-1 Hades (app 0.15.0): here the Hades' MIDI on 9;
+0.8.0 Routing "Per part": a port for each GEN-1 part, so each MPC track (a drum program, a keygroup, a
+plugin instrument or your synth's MIDI track) takes one part (S0); with 4 ports and Per part, the cowbell's
+own channel and the chops go with the drums (4 ports sent them to "All"). The plugin doesn't play the app's
+built-in sounds itself: measured, they would take about 70-115 % of the Live II's processor for the whole band
+and 26-44 % for drums, bass and kick alone (a plugin should stay well under 15 %).
 
 Remove
 ------
