@@ -96,7 +96,7 @@ fun RigScreen(s: Store) {
                     "Choose them on Parts (the kits also under Drums → Chops).",
                 style = MaterialTheme.typography.bodySmall,
             )
-            SwitchRow("Instruments follow the style", s.instFollows) { s.setInstFollows(it) }   // 0.17.0
+            SwitchRow("Instruments follow the style", s.instFollows) { s.chooseInstFollows(it) }   // 0.17.0
             Text(
                 if (s.instFollows) "At each style change (at its bar line when changes wait), after a preset slot and now, " +
                     "each part plays the built-in instrument standing in for the gear the style guide suggests (the " +

@@ -674,7 +674,7 @@ class Store(ctx: Context) {
     var instFollows by mutableStateOf(true)
         private set
 
-    fun setInstFollows(on: Boolean) {
+    fun chooseInstFollows(on: Boolean) {
         instFollows = on
         touch()
         if (on) applyStyleInstruments()
