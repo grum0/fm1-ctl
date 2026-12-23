@@ -85,7 +85,7 @@ int main(void)
     CHECK(e && e->magic == kEffectMagic && e->object && e->resvd2 == 0, "identity");
     if (!e)
         return 1;
-    CHECK(e->numParams == NPAR && NPAR == 246 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
+    CHECK(e->numParams == NPAR && NPAR == 247 && P_HATLEVEL == 246 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
     CHECK(e->processReplacing && e->setParameter && e->getParameter && e->process, "functions");
 
     char buf[64];
@@ -498,6 +498,16 @@ int main(void)
                     e->setParameter(e, i, (float)was / (float)(n - 1));
                     e->processReplacing(e, NULL, out, 128);
                     moved += br_get(EMAP[m].id) == g_lo[i] + was;
+                }
+                {                                       /* (0.9.0: Hat level's text at its ends and in the middle) */
+                    static const char *const T[3] = { "-50%", "0%", "+50%" };
+                    char txt[64];
+                    for (int k = 0; k < 3; k++) {
+                        e->setParameter(e, P_HATLEVEL, (float)k / 2.0f);
+                        e->dispatcher(e, effGetParamDisplay, P_HATLEVEL, 0, txt, 0.0f);
+                        CHECK(!strcmp(txt, T[k]), "Hat level shows '%s', not '%s'", txt, T[k]);
+                    }
+                    e->setParameter(e, P_HATLEVEL, 0.5f);
                 }
                 CHECK(!bad && moved == NPAR - P_MODE0 - 1, "0.6.9's settings: %d wrong, %d of %d back", bad, moved,
                       NPAR - P_MODE0 - 1);        /* (- 1: Bell line, 0.7.3, below) */

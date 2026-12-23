@@ -162,9 +162,12 @@ fun DrumsScreen(s: Store) {
                 KnobSpec("Space", F.SPACE, {
                     if (it < 35) "off" else if (it < 61) "the last beat" else if (it < 75) "the last beat, thinner" else "the last two beats"
                 }),
+                // 0.18.0: on top of each hat's own level, in every mode
+                KnobSpec("Hat level", F.HAT_LEVEL, { if (it == 0) "as written" else if (it > 0) "+$it%" else "$it%" }),
             )
             Text(
-                "Flam: grace notes before the snare. Ratchets: 32nd hats and snare rushes. Space: hats and percussion leave the phrase's end.",
+                "Flam: grace notes before the snare. Ratchets: 32nd hats and snare rushes. Space: hats and percussion " +
+                    "leave the phrase's end. Hat level: every hat louder or quieter.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }

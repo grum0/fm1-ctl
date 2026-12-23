@@ -161,6 +161,7 @@ void eng_range(int id, int *lo, int *hi)
         case F_FILL_TYPE: h = 2; break;
         case F_COWB_CHAN: h = 16; break;
         case F_COWB_OCT: l = -3, h = 3; break;
+        case F_HAT_LEVEL: l = -50, h = 50; break;
         default:
             if (id >= F_LOCK_ON0 && id < F_LOCK_LAST + 1)
                 h = 65535;
@@ -284,6 +285,7 @@ int eng_get(int id)
         case F_FILL_TYPE: return E.g.fill_type;
         case F_COWB_CHAN: return E.g.cowb_chan;
         case F_COWB_OCT: return E.g.cowb_oct;
+        case F_HAT_LEVEL: return E.g.hat_level;
         default:
             if (id >= F_JV_VEL0 && id < F_JV_VEL_LAST + 1)
                 return E.g.jv_vel[id - F_JV_VEL0];
@@ -1478,6 +1480,7 @@ static void set_one(int id, int v, int64_t now)
         case F_FILL_TYPE: E.g.fill_type = (uint8_t)v; break;
         case F_COWB_CHAN: E.g.cowb_chan = (uint8_t)v; break;
         case F_COWB_OCT: E.g.cowb_oct = (int8_t)v; break;
+        case F_HAT_LEVEL: E.g.hat_level = (int8_t)v; break;
         case F_DROP: E.g.drop = (uint8_t)v; break;
         case F_PLOCK: {                                  /* a part locked now keeps today's seed and epoch */
             int p;

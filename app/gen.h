@@ -145,6 +145,7 @@ typedef struct {
     int8_t jv_vel[GEN_NPARTS];
     uint8_t cowb_chan;                   /* 0.8.0: the cowbell lane's channel 1..16 (pitched notes, off the Tanzbär), 0: the drums' */
     int8_t cowb_oct;                     /* 0.8.0: there, the octave of its notes, -3..3 around C3 (60, the MPC's names) */
+    int8_t hat_level;                    /* 0.18.0: a trim on every hat's velocity, -50..50 percent (0) */
 } gen_cfg_t;
 /* Hold fill: the style's fill at the bar's end (as before 0.7.8); the style's fill from the next beat, the whole bar
  * while held; a snare roll from the next sixteenth that grows faster and louder while held (the pattern stops) */
@@ -170,11 +171,11 @@ void gen_part_off(int p);                /* the part's notes off (before its cha
 void gen_chord_key(int pc);              /* prog = keys: the chord on this pitch class */
 int gen_running(void);
 int gen_bar(void);                       /* the bar of the phrase playing, 0.. */
-uint32_t gen_song_bar(void);
+uint32_t gen_song_bar(void);             /* the bar playing, counted from the song's start (0.5.3) */
 unsigned gen_subpos(void);               /* 0.6.2: the next subtick to play in the bar (0..383) */
 unsigned gen_epoch_now(void);           /* 0.6.0: the Mutate epoch of the bar playing (a part locked keeps it) */
 int gen_current_good(void);            /* 0.6.0: the bar playing is made with the settings as they are */
-void gen_keep_current(void);           /* 0.6.0: ...and stays as made after a change meant for the next bars */             /* the bar playing, counted from the song's start (0.5.3) */
+void gen_keep_current(void);           /* 0.6.0: ...and stays as made after a change meant for the next bars */
 int gen_step(void);                      /* the sixteenth playing, 0..15 */
 int gen_phrase_bars(void);
 void gen_chord_text(char *b);            /* "Cm9" */

@@ -298,6 +298,36 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.18.0** (2026-12-23, the style accuracy round, part A; Grumo's list, from `gen1-style-accuracy.md`; with MPC plugin
+0.9.0):
+
+- **Corrected styles.** Jersey club: the kick on 1, 5, 9, 12 and 15 of the sixteenths (its last three were triplets).
+  Ballroom: the crash on 13 only. Dilla: the snare and claps early (`ls` -10, it was 3 late), the hats on the grid, the
+  claps in pairs (the second 4 subticks later, at 80 %), and a kick that doesn't repeat for 16 bars (`dilla_kick`: each
+  half bar comes back to the song's own figure a little under half the time, else takes another; seed and bar only).
+  Soulquarians: the snare on the grid, the bass and the chords 6 late (`style_drag`, this style only; the lazy bass mode
+  the others share is as it was). Punk-funk: swing 3. Detroit techno and Acid house: four on the floor (Detroit with
+  a pickup on 15 now and then). Tempo ranges: Broken beat 115-130, Halftime 160-175.
+- **Pocket** leaves the snare and the clap of Dilla and Soulquarians where the style puts them.
+- **The hats**, everywhere they come from (the styles, Cut-A-Dor, Grids, Euclid, Turing, Hat density, the hits above
+  Density 64, Braindance's loops, the live fill, Drop, a locked step): quieter, and less stiff. One function
+  (`hat_vel`) sets them: a full hat about 80 on the beat, 66 on the "and", 44 between, an open hat about 80, softer ones
+  down in proportion, none louder than before; each hit up to 8 either way over a contour of up to 6 that is different in
+  every bar. The drum-machine styles (`SFX_MACH`, 47 of them) move by 3 only, with no contour. Ratchets stay under
+  the hat they repeat (68 to 82 % of it). All a pure function of seed, bar and place.
+- **Hat level** (Drums → Hats, flams, fills): -50 to +50 % on every hat, 0 as written. The last setting in the list.
+- **The built-in kits**: their hats, crash and shaker follow a hit's level less steeply and darken less when soft (they
+  were made steep in 0.15.1 for hats that hardly moved; with the new levels the soft ones were lost).
+- **A drum hit now knows the sixteenth it is written on** (`gev_t.st`), wherever lateness puts it. The lane strips and
+  the grid, Ghosts, the chop, the locks, Hold fill's cut, the polymeter, the bell lines and Jungle's break edits read
+  that, not the time, so a snare 10 early is still on its own step. (Marble's rhythm always asked the pattern by step.)
+  Jungle changes by it: a hit the jitter put a hair early used to go with the beat before when a beat was moved.
+- Removed: `SFX_TRIP` and its `kick_triplets`, which only Jersey club used.
+- Golden fingerprints: every style with hats, by their velocities; other notes only in the seven styles above and
+  Jungle (checked event by event against 0.17.0).
+- Saved projects keep their tempo: the ranges are used only when a style is picked with "Picking a style moves the
+  tempo" on, and in the texts.
+
 **0.17.0** (2026-12-21, standalone round 9, a scheduled run; Grumo, 2026-12-20: "once all is built, I want the app to
 default to all internal sounds; if the styles could select which instruments to use on each part, that would be
 ideal; only for the app"):
@@ -607,7 +637,7 @@ from the styles themselves. Nothing is sent: these are starting points to tune b
   on the 1, no hats, the low tom and congas carry it over a minor drone) and Kuduro (four on the floor, frantic toms,
   off-beat cowbell, a rave riff).
 - **Jersey club's bounce**: the bar's last three kicks play as 8th-note triplets. The bass locked to the kick keeps
-  the straight steps.
+  the straight steps. (Until 0.18.0: straight sixteenths since.)
 
 **0.4.3** (batch [A], part 2):
 

@@ -972,16 +972,17 @@ static void test_bell_lines_033(void)
     printf("0.3.3: bell lines ok\n");
 }
 
-/* 0.3.4: the pocket option: off leaves the drums as they were; on moves them by the pocket's offsets */
-static void test_pocket_034(void)
+/* 0.3.4: the pocket option: off leaves the drums as they were; on moves them by the pocket's offsets. 0.18.0: the
+ * snare and the clap stay where they are in Dilla and Soulquarians, whose own place for them is the style */
+static void pocket_style(int style, int keeps)
 {
     static uint8_t na[512], nb[512];
     static int64_t ta[512], tb[512];
-    int on, i, n[2] = {0, 0}, moved = 0, same = 1, late = 0;
+    int on, i, n[2] = {0, 0}, moved = 0, same = 1, late, still;
     for (on = 0; on < 2; on++) {
         fresh();
         eng_set(F_TEMPO, 120, vnow);
-        eng_set(F_STYLE, GS_DILLA, vnow);
+        eng_set(F_STYLE, style, vnow);
         eng_set(F_CLOCK, CLK_INT_OUT, vnow);
         eng_set(F_PART(GP_DRUMS, PF_ON), 1, vnow);
         eng_set(F_POCKET, on, vnow);
@@ -1006,10 +1007,18 @@ static void test_pocket_034(void)
             moved += sa[i] != sb[i];
         }
         late = sb[37] > sa[37];                          /* the backbeat snares sit later */
+        still = ca[37] > 0 && sb[37] == sa[37] && sb[41] == sa[41];
     }
-    CHECK(n[0] == n[1] && same && moved >= 3 && late, "pocket: %d / %d notes, same notes %d, %d lanes moved, snares late %d",
-          n[0], n[1], same, moved, late);
+    CHECK(n[0] == n[1] && same && moved >= (keeps ? 1 : 3) && (keeps ? still : late),
+          "pocket, style %d: %d / %d notes, same notes %d, %d lanes moved, snares late %d, still %d", style,
+          n[0], n[1], same, moved, late, still);
     eng_set(F_POCKET, 0, vnow);
+}
+static void test_pocket_034(void)
+{
+    pocket_style(GS_QUINCY, 0);
+    pocket_style(GS_DILLA, 1);
+    pocket_style(GS_SOULQ, 1);
     printf("0.3.4: pocket ok\n");
 }
 
@@ -1571,12 +1580,13 @@ static void test_a2_043(void)
     printf("0.4.3: warble, drift, acid cutoff ok\n");
 }
 
-/* 0.4.4: batch [B] part 1. The four play; Jersey club's last kicks fall on 8th-note triplets (bar positions 304 and
- * 368 of 384, not 288 and 336); Gqom has no hats; no triplet kicks in the other styles */
+/* 0.4.4: batch [B] part 1. The four play; Gqom has no hats. 0.18.0: Jersey club's kick on 1, 5, 9, 12 and 15 of the
+ * 16ths (it had the last two on triplets), Ballroom's crash on 13 only */
 static void test_b1_044(void)
 {
     static const int ST[4] = {GS_BALLROOM, GS_JERSEY, GS_GQOM, GS_KUDURO};
-    int k, i, trip = 0, straight = 0, hats = 0, other_trip = 0;
+    int k, i, hats = 0, crash = 0, crash_off = 0;
+    unsigned kicks = 0;
     int64_t t0, bar = 2000 * MS;
     for (k = 0; k < 4; k++) {
         int dr = 0;
@@ -1592,21 +1602,22 @@ static void test_b1_044(void)
                 continue;
             dr++;
             at = (m->t - t0) % bar;
-            if (m->m[1] == 36) {
-                int64_t p = at * 384 / bar;                    /* (in 384ths of the bar) */
-                if (ST[k] == GS_JERSEY) {
-                    trip += llabs(p - 304) <= 3 || llabs(p - 368) <= 3;
-                    straight += llabs(p - 288) <= 3 || llabs(p - 336) <= 3;
-                } else
-                    other_trip += llabs(p - 304) <= 3 || llabs(p - 368) <= 3;
+            if (m->m[1] == 36 && ST[k] == GS_JERSEY) {
+                const int64_t p = (at * 384 + bar / 2) / bar;  /* (in 384ths of the bar) */
+                kicks |= (p + 3) % 24 <= 6 ? 1u << (p + 3) / 24 % 16 : 1u << 16;
+            }
+            if (m->m[1] == 47 && ST[k] == GS_BALLROOM) {
+                const int64_t p = (at * 384 + bar / 2) / bar;
+                crash += llabs(p - 288) <= 3;
+                crash_off += llabs(p - 288) > 3 && (m->t - t0) / bar % 4 != 0;   /* (bar 1 of a phrase: its own crash) */
             }
             if (ST[k] == GS_GQOM)
                 hats += m->m[1] == 43 || m->m[1] == 39;
         }
         CHECK(dr > 20, "batch [B] style %d plays %d drum notes", ST[k], dr);
     }
-    CHECK(trip >= 8 && !straight, "Jersey club: %d triplet kicks, %d straight", trip, straight);
-    CHECK(!other_trip, "triplet kicks outside Jersey club: %d", other_trip);
+    CHECK(kicks == 0x4911u, "Jersey club's kicks: %05x, not 1, 5, 9, 12, 15", kicks);
+    CHECK(crash >= 4 && !crash_off, "Ballroom's crash: %d on 13, %d elsewhere", crash, crash_off);
     CHECK(!hats, "Gqom: %d hats", hats);
     printf("0.4.4: batch [B] part 1 ok\n");
 }
@@ -2072,6 +2083,7 @@ static void test_grids_053(void)
     gr_begin(GS_DILLA, DM_GRIDS);
     eng_set(F_PART(GP_DRUMS, PF_DENS), 30, vnow);       /* (sparse, so there are gaps to fill) */
     eng_set(F_GHOSTS, 127, vnow);
+    eng_set(F_FEEL, 0, vnow);                           /* (0.18.0: on the grid, so a time says its step) */
     gr_go(16000);
     k = E.g.lane_note[L_KICK], sn = E.g.lane_note[L_SNARE];
     lo = gr_count(sn, 1, 50), hi = gr_count(rim, 1, 50);
@@ -3086,7 +3098,7 @@ static void test_review_062(void)
             played = 0;
             for (i = 0; i < wb->n[GP_DRUMS]; i++)
                 played |= e[i].kind == EV_NOTE && e[i].a == lnote(L_SNARE) && e[i].ch == lane_ch(L_SNARE) &&
-                          lane_step_of(L_SNARE, e[i].pos) == s16;
+                          e[i].st == s16;
             bad += !played != !snare_src(s16, E.g.part[GP_DRUMS].dens);
         }
         CHECK(bad == 0, "Grids chaos %u: the snare Marble hears differs on %d steps", chs, bad);
@@ -3205,8 +3217,8 @@ static int cond_hit(int note, int bar, int step)       /* a note-on of the drums
     int i;
     for (i = 0; i < nlog; i++) {
         int64_t pos = (log_[i].t - pf_t0) / pf_per - bar * 384;
-        if (log_[i].n == 3 && log_[i].m[0] == 0x91 && log_[i].m[2] && log_[i].m[1] == note && pos >= step * 24 - 6 &&
-            pos < step * 24 + 18)
+        if (log_[i].n == 3 && log_[i].m[0] == 0x91 && log_[i].m[2] && log_[i].m[1] == note && pos >= step * 24 - 12 &&
+            pos < step * 24 + 11)                       /* (0.18.0: Dilla's snare is up to 12 early) */
             return 1;
     }
     return 0;
@@ -3601,6 +3613,216 @@ static void test_sounds_079(void)
     printf("0.7.9: suggested sounds ok\n");
 }
 
+/* 0.18.0 (gen1-style-accuracy.md): the corrected styles, the written step of a hit that sounds early, and the hats'
+ * levels from every source */
+typedef struct { int n, lo, hi, sum; } hlv_t;
+static void hat_stats(int bars, int chn, int note, hlv_t out[3])   /* by place: the beat, the "and", the other sixteenths */
+{
+    int i, k;
+    for (k = 0; k < 3; k++)
+        out[k].n = out[k].sum = out[k].hi = 0, out[k].lo = 999;
+    for (i = 0; i < nlog; i++) {
+        const int64_t pos = (log_[i].t - pf_t0) / pf_per;
+        const int u = (int)((pos + 6) % 96), v = log_[i].m[2];
+        if (log_[i].n != 3 || log_[i].m[0] != (0x90 | chn) || !v || log_[i].m[1] != note || pos >= bars * 384)
+            continue;
+        k = u % 24 > 15 ? 2 : u < 24 ? 0 : u >= 48 && u < 72 ? 1 : 2;   /* (a ratchet's repeats: with the last) */
+        out[k].n++, out[k].sum += v;
+        out[k].lo = v < out[k].lo ? v : out[k].lo, out[k].hi = v > out[k].hi ? v : out[k].hi;
+    }
+}
+static void hat_run(int style, int mode, int dens, int bars)
+{
+    int p;
+    pf_begin(style);
+    for (p = 0; p < GEN_NPARTS; p++)
+        eng_set(F_PART(p, PF_ON), p == GP_DRUMS, vnow);
+    eng_set(F_PART(GP_DRUMS, PF_MODE), mode, vnow);
+    eng_set(F_PART(GP_DRUMS, PF_DENS), dens, vnow);
+    pf_run((uint32_t)bars * 384u);
+}
+static unsigned lane_bits(int note, int bar, int early)      /* the sixteenths a note starts on, `early` subticks allowed for */
+{
+    unsigned m = 0;
+    int i;
+    for (i = 0; i < nlog; i++) {
+        const int64_t pos = (log_[i].t - pf_t0) / pf_per + early - bar * 384;
+        if (log_[i].n == 3 && log_[i].m[0] == 0x91 && log_[i].m[2] && log_[i].m[1] == note && pos >= 0 && pos < 384)
+            m |= 1u << (pos / 24);
+    }
+    return m;
+}
+static void test_acc_018(void)
+{
+    static uint8_t a[4096], b[4096];
+    const int CH = 43, OH = 39, SN = 37, KK = 36, CP = 41;
+    hlv_t h[3], o[3];
+    int st, m, i, k, lo, hi, n, bad, diff;
+    unsigned kicks[32];
+    CHECK(eng_get(F_LANE0 + L_CHH) == CH && eng_get(F_LANE0 + L_OHH) == OH && eng_get(F_LANE0 + L_SNARE) == SN &&
+          eng_get(F_LANE0 + L_KICK) == KK && eng_get(F_LANE0 + L_CLAP) == CP, "0.18.0: the Tanzbär's notes");
+    /* the steps, and the tempo ranges */
+    hat_run(GS_DETROIT, DM_STYLE, 64, 8);
+    for (i = 0; i < 7; i += i % 4 == 2 ? 2 : 1)                 /* (not the fills' bars) */
+        CHECK((lane_bits(KK, i, 6) & 0xBFFF) == 0x1111, "Detroit techno bar %d: kick %04x", i, lane_bits(KK, i, 6));
+    hat_run(GS_ACIDDREAM, DM_STYLE, 64, 3);
+    CHECK(lane_bits(KK, 0, 6) == 0x1111 && lane_bits(KK, 1, 6) == 0x1111, "Acid house: kick %04x", lane_bits(KK, 0, 6));
+    gen_style_bpm(GS_BROKEN, &lo, &hi);
+    gen_style_bpm(GS_HALFTIME, &k, &n);
+    CHECK(lo == 115 && hi == 130 && k == 160 && n == 175, "tempo ranges %d-%d, %d-%d", lo, hi, k, n);
+    /* ... which don't move the tempo when a style is only set, as a saved project or a preset does */
+    eng_set(F_TEMPO, 101, vnow);
+    eng_set(F_STYLE, GS_HALFTIME, vnow);
+    CHECK(eng_get(F_TEMPO) == 101, "setting a style moved the tempo to %d", eng_get(F_TEMPO));
+    /* Dilla: the snare and claps 10 early, still on their written steps (the grid, Marble, the ghosts); the claps in
+     * pairs, the second later and softer; the kick another bar over 16, the same again for the same seed and bar */
+    hat_run(GS_DILLA, DM_STYLE, 64, 32);
+    for (i = bad = n = 0; i < nlog; i++) {
+        const int64_t pos = (log_[i].t - pf_t0) / pf_per % 384;
+        if (log_[i].n != 3 || log_[i].m[0] != 0x91 || !log_[i].m[2] || log_[i].m[1] != SN || log_[i].m[2] < 105)
+            continue;
+        if (pos < 5 * 24)
+            n++, bad += pos < 96 - 13 || pos > 96 - 7;
+    }
+    CHECK(n >= 24 && !bad, "Dilla's snare on 5: %d of %d not 10 early", bad, n);
+    for (i = diff = 0; i < 16; i++) {
+        kicks[i] = lane_bits(KK, i, 6);
+        CHECK(kicks[i] & 1, "Dilla bar %d: no kick on 1", i);
+        for (k = 0; k < i && kicks[k] != kicks[i]; k++)
+            ;
+        diff += k == i;
+    }
+    CHECK(diff >= 7, "Dilla's kick: %d different bars of 16", diff);
+    hat_run(GS_DILLA, DM_STYLE, 64, 16);
+    for (i = bad = 0; i < 16; i++)
+        bad += lane_bits(KK, i, 6) != kicks[i];
+    CHECK(!bad, "Dilla's kick: %d bars differ the second time", bad);
+    hat_run(GS_DILLA, DM_STYLE, 110, 16);
+    for (i = n = bad = 0; i < nlog; i++)
+        if (log_[i].n == 3 && log_[i].m[0] == 0x91 && log_[i].m[2] && log_[i].m[1] == CP) {
+            for (k = i + 1; k < nlog && !(log_[k].m[0] == 0x91 && log_[k].m[2] && log_[k].m[1] == CP); k++)
+                ;
+            n++;
+            bad += k == nlog || log_[k].m[2] >= log_[i].m[2] || log_[k].t - log_[i].t < 3 * pf_per || log_[k].t - log_[i].t > 5 * pf_per;
+            i = k;
+        }
+    CHECK(n >= 8 && !bad, "Dilla's claps: %d of %d pairs not a flam", bad, n);
+    pf_begin(GS_DILLA);
+    eng_set(F_FILL_EVERY, 1, vnow);
+    for (k = 0; k < 8; k++) {
+        const gev_t *e;
+        pf_run(384);
+        e = &wb->ev[GEV_OFF[GP_DRUMS]];
+        CHECK((wb->lanes[L_SNARE] & 0x1110u) == 0x1010u, "Dilla's snares recorded on %04x", wb->lanes[L_SNARE]);
+        for (i = bad = 0; i < wb->n[GP_DRUMS]; i++)
+            if (e[i].kind == EV_NOTE && e[i].a == lnote(L_SNARE) && e[i].b > 100)
+                bad += !(wb->lanes[L_SNARE] >> e[i].st & 1u) || !snare_src(e[i].st, 64);
+        CHECK(!bad, "%d snares not where Marble hears them", bad);
+    }
+    /* Soulquarians: the snare on the grid, the chords and the bass about 6 late; the lazy bass elsewhere as before */
+    pf_begin(GS_SOULQ);
+    eng_set(F_FEEL, 8, vnow);
+    eng_set(F_PART(GP_BASS, PF_MODE), BM_STYLE, vnow);
+    pf_run(16 * 384);
+    for (m = 0; m < 3; m++) {
+        const int who = m == 0 ? 0x91 : m == 1 ? 0x92 : 0x94;
+        int64_t sum = 0;
+        for (i = n = 0; i < nlog; i++) {
+            const int64_t pos = (log_[i].t - pf_t0) / pf_per;
+            const int off = (int)((pos + 10) % 48) - 10;       /* (the even sixteenths: no swing) */
+            if (log_[i].n != 3 || log_[i].m[0] != who || !log_[i].m[2] || off > 12 || pos < 20)
+                continue;
+            if (m == 0 && (log_[i].m[1] != SN || log_[i].m[2] < 105))
+                continue;
+            sum += off, n++;
+        }
+        CHECK(n > 8 && sum * 10 / n >= (m ? 45 : -10) && sum * 10 / n <= (m ? 75 : 10), "Soulquarians %s: %d hits, %d/10 late",
+              m == 0 ? "snare" : m == 1 ? "chords" : "bass", n, (int)(sum * 10 / n));
+    }
+    /* The hats at full weight: 80 on the beat, 66 on the "and", 44 between (P-Funk's grid writes those at 77%) */
+    hat_run(GS_PFUNK, DM_STYLE, 64, 32);
+    hat_stats(32, 1, CH, h);
+    CHECK(abs(h[0].sum / h[0].n - 80) <= 3 && abs(h[1].sum / h[1].n - 66) <= 3 && abs(h[2].sum / h[2].n - 34) <= 3 &&
+          h[0].hi - h[0].lo >= 14 && h[0].hi <= 95 && h[0].lo >= 65,
+          "P-Funk's hats: %d (%d-%d), %d, %d", h[0].sum / h[0].n, h[0].lo, h[0].hi, h[1].sum / h[1].n, h[2].sum / h[2].n);
+    /* a drum machine's: the same means, within 3 */
+    hat_run(GS_ELECTRO, DM_STYLE, 64, 32);
+    hat_stats(32, 1, CH, h);
+    CHECK(abs(h[0].sum / h[0].n - 80) <= 2 && h[0].hi <= 83 && h[0].lo >= 77 && h[1].hi <= 69 && h[1].lo >= 63 && h[0].hi > h[0].lo,
+          "Electro's hats: %d-%d, %d-%d", h[0].lo, h[0].hi, h[1].lo, h[1].hi);
+    /* the contour: the same place differs from bar to bar, the same bar twice doesn't */
+    hat_run(GS_PFUNK, DM_STYLE, 64, 8);
+    for (k = 0; k < 2; k++) {
+        n = pf_notes(0x91, k, k ? b : a, 4096);
+        CHECK(n > 28, "P-Funk bar %d: %d notes", k, n / 2);
+    }
+    CHECK(memcmp(a, b, (size_t)n) != 0, "two bars of hats alike");
+    hat_run(GS_PFUNK, DM_STYLE, 64, 8);
+    CHECK(pf_notes(0x91, 1, a, 4096) == n && !memcmp(a, b, (size_t)n), "the same bar again: other velocities");
+    /* every other source: at or under the targets and 14 (the hand's 8 + 6), and the hats still there */
+    for (m = 0; m < NDM; m++)
+        for (k = 0; k < 6; k++) {
+            hat_run(k == 5 ? GS_NATIVE : GS_PFUNK, m, k == 1 ? 127 : k == 4 ? 100 : 64, 0);
+            eng_set(F_HAT_DENS, k == 2 ? 3 : 0, vnow);
+            eng_set(F_G_EUCLID, k == 3, vnow);
+            eng_set(F_RATCHET, k == 4 ? 127 : 0, vnow);
+            pf_run(16 * 384);
+            hat_stats(16, 1, CH, h);
+            hat_stats(16, 1, OH, o);
+            CHECK(h[0].n + h[1].n + h[2].n > 16, "mode %d case %d: %d hats", m, k, h[0].n + h[1].n + h[2].n);
+            CHECK(h[0].hi <= 97 && h[1].hi <= 80 && h[2].hi <= (k == 4 || (m == DM_GRIDS && k != 5) ? 80 : 58) && o[0].hi <= 94 && o[1].hi <= 94 &&
+                  o[2].hi <= 94, "mode %d case %d: hats up to %d %d %d, open %d %d %d", m, k, h[0].hi, h[1].hi, h[2].hi,
+                  o[0].hi, o[1].hi, o[2].hi);
+        }
+    /* Wu-Tang's near-silent hats stay so */
+    hat_run(GS_WUTANG, DM_STYLE, 64, 16);
+    hat_stats(16, 1, CH, h);
+    CHECK(h[0].n + h[1].n > 16 && h[0].hi <= 36 && h[1].hi <= 36, "Wu-Tang's hats up to %d, %d", h[0].hi, h[1].hi);
+    /* a ratchet's repeats below the hat they follow: Trap's own, and Ratchets in every mode */
+    for (m = 0; m <= NDM; m++) {
+        hat_run(m < NDM ? GS_ELECTRO : GS_TRAP, m % NDM, 80, 0);
+        eng_set(F_RATCHET, m < NDM ? 127 : 0, vnow);
+        pf_run(32 * 384);
+        for (i = n = bad = 0, k = -1; i < nlog; i++) {
+            if (log_[i].n != 3 || log_[i].m[0] != 0x91 || !log_[i].m[2] || log_[i].m[1] != CH)
+                continue;
+            if (((log_[i].t - pf_t0) / pf_per + 3) % 24 <= 6)
+                k = log_[i].m[2];                            /* (on a sixteenth: a hat of its own) */
+            else
+                n++, bad += log_[i].m[2] >= k;
+        }
+        CHECK((n > 8 || m == DM_GRIDS || m == DM_TURING) && !bad, "ratchets, mode %d: %d of %d as loud as their hat", m, bad, n);
+    }
+    eng_set(F_RATCHET, 0, vnow);
+    /* Hat level: every hat scaled, nothing else; 0 changes nothing; no hat above 127 or lost */
+    for (st = 0; st < 3; st++) {
+        static const int LV[3] = {-50, 0, 50};
+        pf_begin(GS_PFUNK);
+        eng_set(F_HAT_LEVEL, LV[st], vnow);
+        pf_run(4 * 384);
+        hat_stats(4, 1, CH, &h[0]);
+        hat_stats(4, 1, SN, o);
+        a[st * 4] = (uint8_t)(h[0].sum / h[0].n);
+        a[st * 4 + 1] = (uint8_t)h[0].n;
+        a[st * 4 + 2] = (uint8_t)(o[0].sum / o[0].n);
+    }
+    CHECK(abs(a[0] * 2 - a[4]) <= 2 && abs(a[8] - a[4] * 3 / 2) <= 2 && a[1] == a[5] && a[9] == a[5] && a[2] == a[6] && a[10] == a[6],
+          "Hat level -50 / 0 / +50: %d %d %d", a[0], a[4], a[8]);
+    eng_range(F_HAT_LEVEL, &lo, &hi);
+    CHECK(lo == -50 && hi == 50 && F_HAT_LEVEL == F_COUNT - 1, "Hat level's range %d..%d, the last setting", lo, hi);
+    eng_set(F_HAT_LEVEL, 0, vnow);
+    /* on the ST-224 the levels are the poly pressures: the hats' pad follows them */
+    pf_begin(GS_PFUNK);
+    eng_set(F_PART(GP_DRUMS, PF_DEV), DV_ST224, vnow);
+    pf_run(16 * 384);
+    for (i = n = 0, lo = 999, hi = 0; i < nlog; i++)
+        if (log_[i].n == 3 && log_[i].m[0] == 0xA1 && log_[i].m[1] == GEN_ST_LEVEL0 + 4)
+            n++, lo = log_[i].m[2] < lo ? log_[i].m[2] : lo, hi = log_[i].m[2] > hi ? log_[i].m[2] : hi;
+    CHECK(n > 32 && lo >= 15 && lo <= 35 && hi >= 58 && hi <= 74, "the ST-224's hat pad: %d levels, %d to %d", n, lo, hi);
+    eng_set(F_PART(GP_DRUMS, PF_DEV), DV_TANZBAR, vnow);
+    printf("0.18.0: corrected styles, written steps, hats' levels ok\n");
+}
+
 int main(void)
 {
     test_ranges();
@@ -3648,6 +3870,7 @@ int main(void)
     test_sounds_079();
     test_cowb_080();
     test_style_inst_089();
+    test_acc_018();
     test_panic();
     printf(fails ? "FAILED (%d)\n" : "ok\n", fails);
     free(log_);

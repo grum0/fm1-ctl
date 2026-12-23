@@ -85,6 +85,7 @@ enum {
     F_JV_VEL_LAST = F_JV_VEL0 + GEN_NPARTS - 1,
     F_COWB_CHAN,                         /* 0.8.0: the cowbell's own channel 1..16 (pitched notes, off the Tanzbär); 0 */
     F_COWB_OCT,                          /*        there, the octave of its notes around C3 (-3..3, 0) */
+    F_HAT_LEVEL,                         /* 0.18.0: a trim on every hat's level, percent (-50..50, 0) */
     F_COUNT
 };
 enum { PF_ON, PF_CHAN, PF_DEV, PF_VAR, PF_DENS, PF_FLAIR, PF_MODE, PF_OCT };

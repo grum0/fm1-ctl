@@ -139,6 +139,7 @@ enum {
     P_FILLTYPE, P_JVVEL0, P_JVVEL_LAST = P_JVVEL0 + GEN_NPARTS - 1,   /* 0.7.0: Hold fill's type; JV-1010 velocity per part */
     P_LNOTE0, P_LNOTE_LAST = P_LNOTE0 + L_SIM1 - 1,   /* 0.7.3: the note of each kit lane, Kick .. Cymbal (Simmons: above) */
     P_COWBCH, P_COWBOCT,                                /* 0.7.4: the cowbell's own channel (pitched notes) and octave */
+    P_HATLEVEL,                                         /* 0.9.0: a trim on every hat's level, percent */
     NPAR
 };
 
@@ -180,7 +181,8 @@ static const char *const PAR_NAME[NPAR] = {
     "Fill type", "JV drums", "JV chords", "JV arp", "JV bass", "JV lead", "JV kick", "JV marble",
     "Kick note", "Snare note", "Rim note", "Clap note", "CH hat note", "OH hat note", "Lo tom note", "Hi tom note",
     "Lo conga nt", "Hi conga nt", "Cowbell note", "Claves note", "Cymbal note",
-    "Cowbell ch", "Cowbell oct"
+    "Cowbell ch", "Cowbell oct",
+    "Hat level"
 };
 static const int PAR_STEPS[NPAR] = { 3, 3, 16, 16, 16, 16, 5, 1, 2, 41, 2, 3, 8, 3, 4, 2, 2, GEN_NSTYLES, 12, 2, 10000, 5,
                                      /* 0.4.0: from the engine's ranges at load (g_steps) */ };
@@ -247,6 +249,7 @@ static const EngMap EMAP[] = {
     { P_LNOTE0 + 7, F_LANE0 + 7 }, { P_LNOTE0 + 8, F_LANE0 + 8 }, { P_LNOTE0 + 9, F_LANE0 + 9 },
     { P_LNOTE0 + 10, F_LANE0 + 10 }, { P_LNOTE0 + 11, F_LANE0 + 11 }, { P_LNOTE0 + 12, F_LANE0 + 12 },
     { P_COWBCH, F_COWB_CHAN }, { P_COWBOCT, F_COWB_OCT },   /* 0.7.4 (Grumo, 2026-12-19) */
+    { P_HATLEVEL, F_HAT_LEVEL },                            /* 0.9.0 (Grumo, 2026-12-23) */
 };
 _Static_assert(P_LNOTE_LAST - P_LNOTE0 == L_CYM - L_KICK && L_CYM + 1 == L_SIM1, "0.7.3's lane notes: Kick .. Cymbal");
 /* 0.6.9: which GEN-1 part each Mode / Octave parameter is (the drums have none here) */
@@ -1832,6 +1835,8 @@ static void param_text(Inst *s, int i, char *dst)
             snprintf(b, sizeof b, v ? "%d" : "Drums", v);
         else if (i == P_COWBOCT)                   /* (0.7.4: the octave of its notes: C3 + 12 x this) */
             snprintf(b, sizeof b, "C%d", 3 + v);
+        else if (i == P_HATLEVEL)                  /* (0.9.0) */
+            snprintf(b, sizeof b, v ? "%+d%%" : "0%%", v);
         else if (i <= P_FLAIR_LAST || (i >= P_GLEN0 && i <= P_GROT_LAST) || (i == P_MBTUNE && v))
             snprintf(b, sizeof b, "%d", v);
         else if (i <= P_OCT_LAST || i == P_MBXPOSE || (i >= P_JVVEL0 && i <= P_JVVEL_LAST))

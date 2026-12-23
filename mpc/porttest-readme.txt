@@ -88,7 +88,7 @@ steps through a page's groups):
   DRUMS     Grids X Y Chaos Ghosts | the four density bars | Simmons channel, note 1, note 2, Fill every |
             Drum mode, Drum set, Space
   GRID      On 1-4 | On 5-8 | On 9-12 | On 13-16
-  EXTRAS    Hat straight, Flam, Ratchets, Hats | BD/SD/HH length | BD/SD/HH rotation | BD/SD/HH accent
+  EXTRAS    Hat straight, Flam, Ratchets, Hats | BD/SD/HH length, Hat level | BD/SD/HH rotation | BD/SD/HH accent
   NOTES     Kick Snare Rim Clap | CH hat, OH hat, Lo tom, Hi tom | Lo conga, Hi conga, Cowbell, Claves |
             Cymbal, Cowbell ch, Cowbell oct (the Simmons notes by touch; on DRUMS' Q-Links)
   SETUP     Part A-D channels | Delay, Routing, Timing, Blip | Pads from, Pattern, Parts |
@@ -136,8 +136,8 @@ you saw where it failed. (The old step numbers are in brackets, for older messag
      does in the app.
        SONG: Phrase, With kick (the bass), Voicing and Make room (the chords); Marble's Spread .. Memory.
        PART SET: each part's Mode, Variation, Flair and Octave.
-       EXTRAS: Hats, Hat straight, Flam, Ratchets; Pocket, Sound locks, Bell line, Euclidean, Open hats,
-         Grids clock; Grids' lengths and rotations (Euclidean mode) and accents.
+       EXTRAS: Hats, Hat straight, Flam, Ratchets, Hat level (0.9.0); Pocket, Sound locks, Bell line,
+         Euclidean, Open hats, Grids clock; Grids' lengths and rotations (Euclidean mode) and accents.
        GEAR: the MBase kick's transpose, tune and lowest note, the lead's bend range; the ST-224's levels,
          pad hold and chops.
  S5d. Cowbell ch (NOTES, 0.7.4): set it to a channel a synth or an MPC keygroup program listens on. The cowbell
@@ -441,7 +441,11 @@ plugin instrument or your synth's MIDI track) takes one part (S0); with 4 ports 
 own channel and the chops go with the drums (4 ports sent them to "All"). The plugin doesn't play the app's
 built-in sounds itself: measured, they would take about 70-115 % of the Live II's processor for the whole band
 and 26-44 % for drums, bass and kick alone (a plugin should stay well under 15 %); 0.8.1 nothing changes here (the
-app's new second FM part is the app's own: the plugin's instrument choices stay as they were).
+app's new second FM part is the app's own: the plugin's instrument choices stay as they were);
+0.9.0 (app 0.18.0's generator, Grumo's list of 2026-12-23) Jersey club, Ballroom, Dilla, Soulquarians, Punk-funk,
+Detroit techno and Acid house corrected after their records, quieter and less stiff hats in every style, and
+Hat level (EXTRAS): every hat -50 to +50 %, 0 as written. Projects saved before load with Hat level at 0, and
+play these styles the new way.
 
 Remove
 ------

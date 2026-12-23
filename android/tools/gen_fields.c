@@ -86,6 +86,7 @@ static void fields(void)
     KN("MACRO_LATCH", F_MACRO_LATCH); KN("COND0", F_COND0);
     KN("FILL_TYPE", F_FILL_TYPE); KN("JV_VEL0", F_JV_VEL0);
     KN("COWB_CHAN", F_COWB_CHAN); KN("COWB_OCT", F_COWB_OCT);   /* 0.8.0 */
+    KN("HAT_LEVEL", F_HAT_LEVEL);   /* 0.18.0 */
     rec = 0;
     KN("COUNT", F_COUNT);
     KN("COND_PRE", GEN_COND_PRE); KN("COND_NPRE", GEN_COND_NPRE); KN("COND_AB", GEN_COND_AB); KN("COND_MAX", GEN_COND_MAX);

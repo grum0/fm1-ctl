@@ -572,7 +572,8 @@ static void test_sampler(void)
         midi3(0x9A, 52, 100);
         CHECK(!S.pv[16].on, "an empty slot plays nothing");
     }
-    /* 0.15.1: a soft closed hat darker and shorter than a loud one; two hits at one level not the same */
+    /* 0.15.1: a soft closed hat darker and shorter than a loud one; two hits at one level not the same. 0.18.0: its
+     * level as the hats are written now: 80 about 6 to 9 dB under a full hit, 44 about 16 to 21 */
     {
         double e[2] = {0, 0}, d[2] = {0, 0};
         int len[2] = {0, 0};
@@ -589,8 +590,24 @@ static void test_sampler(void)
                     len[k] = i;
             }
         }
-        CHECK(d[0] / e[0] < 0.8 * d[1] / e[1] && len[0] < len[1], "the soft hat: brightness %.3f vs %.3f, %d vs %d frames",
+        CHECK(d[0] / e[0] < 0.9 * d[1] / e[1] && len[0] < len[1], "the soft hat: brightness %.3f vs %.3f, %d vs %d frames",
               d[0] / e[0], d[1] / e[1], len[0], len[1]);
+        for (int n = 0; n < snd_kits(0) && n < SNDK_NKITS; n++) {
+            double lv[3] = {0, 0, 0};
+            for (int k = 0; k < 3; k++) {
+                kit();
+                midi3(0xBA, SND_CC_KIT, n);
+                midi3(0xAA, 64, st_level(k == 0 ? 118 : k == 1 ? 80 : 44));
+                midi3(0x9A, 40, 100);
+                snd_run(&S, buf, RATE / 4);
+                for (int i = 0; i < RATE / 2; i++)
+                    lv[k] += buf[i] * buf[i];
+            }
+            for (int k = 1; k < 3; k++)
+                lv[k] = 10.0 * log10(lv[0] / lv[k]);
+            CHECK(lv[1] > 6.0 && lv[1] < 9.0 && lv[2] > 16.0 && lv[2] < 21.0, "%s: a hat at 80 is %.1f dB down, at 44 %.1f",
+                  SNDK_KIT_NAME[n], lv[1], lv[2]);
+        }
         kit();
         midi3(0xBA, SND_CC_KIT, 0);
         midi3(0xAA, 64, 80);

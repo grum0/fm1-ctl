@@ -861,8 +861,8 @@ def build(params, out, version, params_extra):
     pg.panel(16, 8, 600, 300, "HATS AND HITS", DRUMS)
     pg.label(100, 56, "hats")
     pg.radio(30, 72, 136, 52, "hats", 4, DRUMS, small=True)
-    for n, k in enumerate(("hat_straight", "flam", "ratchets")):
-        pg.knob(40 + n * 190, 150, k)
+    for n, k in enumerate(("hat_straight", "flam", "ratchets", "hat_level")):   # (0.9.0: Hat level)
+        pg.knob(30 + n * 146, 150, k)
     pg.panel(628, 8, 390, 300, "SWITCHES", DRUMS)
     for n, (k, t) in enumerate((("pocket", "POCKET"), ("sound_locks", "SOUND LOCKS"), ("bell_line", "BELL LINE"),
                                 ("euclidean", "EUCLIDEAN"), ("open_hats", "OPEN HATS"))):
@@ -876,7 +876,7 @@ def build(params, out, version, params_extra):
         pg.knob(26 + n * 104 + (n // 3) * 16, 368, k)
     pg.label(517, 540, "Pocket: Cut-A-Dor's pocket on the styles' drums, by Feel. Sound locks: the Tanzbaer, some styles", 16)
     pg.label(517, 568, "Bell line on: the cowbell plays a line in every style (off: as the style has it). Open hats: loudest hats open", 16)
-    pg.qlinks = ["hat_straight", "flam", "ratchets", "hats"] + grids[0:3] + [None] + grids[3:6] + [None] + grids[6:9] + [None]
+    pg.qlinks = ["hat_straight", "flam", "ratchets", "hats"] + grids[0:3] + ["hat_level"] + grids[3:6] + [None] + grids[6:9] + [None]
     pages.append(pg)
 
     # DRUMS' fourth page (0.7.3, Grumo 2026-12-19): the note each drum lane sends, as on the app's Drums page
