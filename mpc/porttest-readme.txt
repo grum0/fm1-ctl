@@ -131,6 +131,20 @@ you saw where it failed. (The old step numbers are in brackets, for older messag
        c) Does it happen by touch, with a Q-Link, or both?
        d) Do all parts stutter at once, or do some notes come out doubled or cut short? Which control makes
           it worst?
+       e) (0.10.1) The test build. The plugin tells the MPC "my page changed" up to once a second when it has moved
+          a value itself (a style, genre, Band, instrument, grid lane or pad; not a plain knob turn), and the MPC
+          may rebuild the page each time. The folder "Stutter test build" has the same plugin without that:
+            1. With the normal build: play, and for a minute change styles on STYLE, then Band, then turn a knob.
+               Note when it stutters. Save the project.
+            2. Power off. On the stick, in "grumo - VST - GEN-1 Port Test/VST", keep gen1-porttest-arm32.so
+               somewhere safe and put the test build's file of the same name in its place. Start, load the same
+               project. SETUP's Status says "OK, test".
+            3. The same minute again: less stutter, the same, or gone? On which control?
+            4. Check that nothing went stale: a style changed with a pad (A06 / A07) lights its tile and moves the
+               genre picker; a genre changes the tiles; Band lights the part switches; an instrument on SOUNDS
+               shows its own names and values; the Q-Links follow; and the MPC's preset list still opens, lists
+               GEN-1's presets (and yours from the app) and loads one, with its name shown.
+          Then put the normal file back, whatever you find, and tell me.
  S4. Fill type, density above 64 and the JV-1010 velocities: done (2026-12-13), all as expected.
  S5. The new pages (was S11). Change a few controls on each while playing: each does what the same control
      does in the app.

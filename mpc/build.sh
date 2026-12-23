@@ -45,21 +45,28 @@ FUZZ_STEPS=6000 ./build/fuzz_test 2>/dev/null
 echo "== plugin $VERSION"
 rm -rf out
 mkdir -p "$DIR/VST"
-gcc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -fPIC -shared -fvisibility=hidden -pthread -Wl,-z,defs \
-    -DPT_VERSION="$NUM" -DPT_VERSION_TEXT="\"$VERSION ($COMMIT)\"" \
-    $CORE -o "$DIR/VST/$SO" plugin.c xport.c testpat.c out.c cv.c bridge.c presets.c -lasound
-strip --strip-unneeded "$DIR/VST/$SO"
-
-# What the MPC needs from the library: only VSTPluginMain exported, libasound linked, an old enough glibc.
-readelf -h "$DIR/VST/$SO" | grep -E 'Class|Machine'
-readelf -d "$DIR/VST/$SO" | grep NEEDED
-readelf -d "$DIR/VST/$SO" | grep -q 'libasound.so.2'
-exports=$(nm -D --defined-only "$DIR/VST/$SO" | awk '{ print $3 }' | sort | tr '\n' ' ')
-echo "exports: $exports"
-[ "$exports" = "VSTPluginMain " ]
-newest=$(objdump -T "$DIR/VST/$SO" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -t. -k1,1n -k2,2n | tail -1)
-echo "newest glibc symbol: $newest (MPC OS 3.x has 2.39)"
-awk -v v="$newest" 'BEGIN { split(v, a, "."); exit !(a[1] < 2 || (a[1] == 2 && a[2] <= 36)) }'
+# library FILE VERSION-TEXT DISPLAY: builds the plugin and checks what the MPC needs from it: only VSTPluginMain exported,
+# libasound linked, an old enough glibc
+library() {
+    gcc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -fPIC -shared -fvisibility=hidden -pthread -Wl,-z,defs \
+        -DPT_VERSION="$NUM" -DPT_VERSION_TEXT="\"$2\"" -DPT_DISPLAY="$3" \
+        $CORE -o "$1" plugin.c xport.c testpat.c out.c cv.c bridge.c presets.c -lasound
+    strip --strip-unneeded "$1"
+    readelf -h "$1" | grep -E 'Class|Machine'
+    readelf -d "$1" | grep NEEDED
+    readelf -d "$1" | grep -q 'libasound.so.2'
+    exports=$(nm -D --defined-only "$1" | awk '{ print $3 }' | sort | tr '\n' ' ')
+    echo "exports: $exports"
+    [ "$exports" = "VSTPluginMain " ]
+    newest=$(objdump -T "$1" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -t. -k1,1n -k2,2n | tail -1)
+    echo "newest glibc symbol: $newest (MPC OS 3.x has 2.39)"
+    awk -v v="$newest" 'BEGIN { split(v, a, "."); exit !(a[1] < 2 || (a[1] == 2 && a[2] <= 36)) }'
+}
+library "$DIR/VST/$SO" "$VERSION ($COMMIT)" 1
+# 0.10.1: the same plugin without audioMasterUpdateDisplay, for the stutter test (read-me S3): the file to put in the
+# other's place
+mkdir -p "out/Stutter test build"
+library "out/Stutter test build/$SO" "$VERSION, stutter test build ($COMMIT)" 0
 
 cat > "$DIR/plugin.json" <<JSON
 {

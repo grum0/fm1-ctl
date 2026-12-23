@@ -101,6 +101,12 @@ enum {
 #ifndef PT_VERSION
 #define PT_VERSION 200 /* 0.2.0; build.sh passes the real one */
 #endif
+/* 0.10.1: a second build for the stutter test (read-me S3): 0, and the plugin never sends audioMasterUpdateDisplay. The
+ * host's contract says that it also rebuilds the plugin's page; the moved values themselves go by audioMasterAutomate
+ * in both builds, and the preset list only changes when the plugin loads. build.sh makes both. */
+#ifndef PT_DISPLAY
+#define PT_DISPLAY 1
+#endif
 #ifndef PT_VERSION_TEXT
 #define PT_VERSION_TEXT "dev"
 #endif
@@ -424,7 +430,7 @@ enum {
     S_SLOT,                                /* 0.5.0: app presets loaded */
     S_PAD_N, S_PAD_LAST, S_PAD_CH,         /* 0.5.3: notes heard from the track's pads, the last one and its channel */
     S_SND_SENT,                            /* 0.5.8: instrument controls sent */
-    S_REPORTED,                            /* 0.5.9: display updates asked of the host */
+    S_REPORTED,                            /* 0.5.9: display updates asked of the host (0.10.1: or left out) */
     NSTAT
 };
 
@@ -1356,7 +1362,8 @@ static void write_report(Inst *s, worker_t *w, long uptime_ms)
         return;
     const out_t *o = &s->out;
     fprintf(f, "GEN-1 Port Test %s report (rewritten every 2 s while Report is On)\n", PT_VERSION_TEXT);
-    fprintf(f, "plugin running for %ld s\n\n", uptime_ms / 1000);
+    fprintf(f, "plugin running for %ld s; page updates %s: %d\n\n", uptime_ms / 1000,
+            PT_DISPLAY ? "asked of the MPC" : "left out (the stutter test build)", st_get(s, S_REPORTED));
     fprintf(f, "MIDI out: %s", o->seq ? "open" : "NOT OPEN");
     if (o->seq)
         fprintf(f, ", ALSA client %d \"GEN-1 Test\", ports All=%d A=%d B=%d C=%d D=%d, queue %d\n", o->client,
@@ -1537,7 +1544,8 @@ static void report_params(Inst *s, long now, long *upd_at)
         }
     }
     if (any && now - *upd_at >= 1000) {
-        s->master(&s->fx, audioMasterUpdateDisplay, 0, 0, NULL, 0.0f);
+        if (PT_DISPLAY)
+            s->master(&s->fx, audioMasterUpdateDisplay, 0, 0, NULL, 0.0f);
         *upd_at = now;
         st_inc(s, S_REPORTED);
     }
@@ -1968,7 +1976,7 @@ static void param_text(Inst *s, int i, char *dst)
         else if (bad)
             snprintf(b, sizeof b, "Lost %lu", bad > 9999 ? 9999UL : bad);
         else
-            snprintf(b, sizeof b, "OK");
+            snprintf(b, sizeof b, PT_DISPLAY ? "OK" : "OK, test");   /* (0.10.1: which build this is) */
         break;
     }
     default: snprintf(b, sizeof b, "%d", k + 1); break; /* channels, CV slot */

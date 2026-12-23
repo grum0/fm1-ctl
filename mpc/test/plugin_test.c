@@ -967,7 +967,7 @@ int main(void)
                                                             __ATOMIC_RELAXED),
                                   a_base = __atomic_load_n(&automated[P_PAD_BASE], __ATOMIC_RELAXED);
                         CHECK(a_style >= 1 && a_seed >= 1 && a_genre >= 1 && a_base == 0 &&
-                                  __atomic_load_n(&updates, __ATOMIC_RELAXED) >= 1,
+                                  (PT_DISPLAY ? __atomic_load_n(&updates, __ATOMIC_RELAXED) >= 1 : updates == 0),
                               "reported: style %d seed %d genre picker %d, Pads from (host-set) %d, updates %d", a_style,
                               a_seed, a_genre, a_base, updates);
                     }
