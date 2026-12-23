@@ -298,6 +298,13 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.20.0** (2026-12-23, from `gen1-ideas-from-aukan.md`, item 1): **the built-in FM's and JV's programs at about one
+level**. They were up to 23 dB (FM) and 14 dB (JV) apart, so with "Program follows the style" the level jumped with the
+style. Each program has a trim in dB (`FM_TRIM` and `JV_TRIM` in `snd.c`), set from its loudest 200 ms, the plucks left a
+little quieter by measure and none so far that its peaks overload the mix. The Muted Clav stays the quietest: it is a click,
+and more level would only clip it. To be finished by ear. Only the app's own sounds: the Volca FM's bank (`.syx`) and what
+goes to MIDI out are the same, and so are the golden fingerprints. Test: `test_trims` in `snd_test.c`.
+
 **0.19.0** (2026-12-23, the style accuracy round, part B: batch [F]; with MPC plugin 0.10.0): **three new styles**, 92 in
 all, after Classic disco; the designs are in `fm1-build-status.md`:
 

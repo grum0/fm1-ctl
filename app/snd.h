@@ -176,6 +176,7 @@ typedef struct {                                 /* an FM voice: six operators (
     uint8_t pr[4], pl[4], ps, alg, fbs, ams[6], qrs[6], note, down, on, car;   /* (car: the carriers, a bit
                                                                                     *  each) */
     uint8_t ch;                                  /* (0.17.0: the FM's part it plays) */
+    float trim;                                  /* (0.20.0) its program's */
 } snd_fmv_t;
 typedef struct {                                 /* an FM part (0.17.0: a channel's) */
     snd_dx7_t p;                                 /* the program playing */
@@ -199,7 +200,7 @@ typedef struct {                                 /* a JV voice (0.14.0) */
     uint32_t oph[9];                             /* the organ's drawbars (sines) */
     float ph[4], lr[4];                          /* the oscillators' phases and pitch ratios */
     float f0, amp, akd, akr, ar, fe, fkd, far, nz, nzd, pd, pdd, perc, percd, ck, vph, vdel, vel, cut0;
-    float last, click, cdec;
+    float trim, last, click, cdec;               /* (0.20.0: its program's trim) */
     snd_svf_t f, fa, fb;                         /* the filter; the two formants */
     uint32_t age;
     uint8_t ch, note, prog, down, held, on, ast, fst, cnt;

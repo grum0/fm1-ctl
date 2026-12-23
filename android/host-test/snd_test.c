@@ -1231,6 +1231,65 @@ static float hades_brightness(int wheel)        /* the share of the signal's cha
     return (float)(d / (e + 1e-12));
 }
 
+/* 0.20.0: the FM's and the JV's programs at about one level. Each program's loudest 200 ms (BS.1770's weighting, both
+ * sides together, C3 G3 C4 E4 at velocity 100) and its peak; the trims are FM_TRIM and JV_TRIM (snd.c). */
+static double kweight(double *z, double x)
+{
+    const double y = 1.53512485958697 * x + z[0];
+    double w;
+    z[0] = -2.69169618940638 * x + 1.69065929318241 * y + z[1];
+    z[1] = 1.19839281085285 * x - 0.73248077421585 * y;
+    w = y + z[2];
+    z[2] = -2.0 * y + 1.99004745483398 * w + z[3];
+    z[3] = y - 0.99007225036621 * w;
+    return w;
+}
+
+static double prog_level(int ch, int prog, float *peak)
+{
+    static const uint8_t N[4] = {48, 55, 60, 64};
+    static float x[RATE * 4];
+    static double e[RATE * 2 + 1];
+    double sum = 0.0;
+    *peak = 0.0f;
+    for (int q = 0; q < 4; q++) {
+        double zl[4] = {0}, zr[4] = {0}, best = 0.0;
+        kit();
+        midi3(0xC0 | ch, prog, 0);
+        midi3(0x90 | ch, N[q], 100);
+        memset(x, 0, sizeof x);
+        snd_run(&S, x, RATE * 2);
+        for (int i = 0; i < RATE * 2; i++) {
+            const double l = kweight(zl, x[2 * i]), r = kweight(zr, x[2 * i + 1]);
+            e[i + 1] = e[i] + l * l + r * r;
+            *peak = fmaxf(*peak, fmaxf(fabsf(x[2 * i]), fabsf(x[2 * i + 1])));
+        }
+        for (int i = 0; i + RATE / 5 <= RATE * 2; i += RATE / 100)
+            best = fmax(best, e[i + RATE / 5] - e[i]);
+        sum += best / (RATE / 5);
+    }
+    return -0.691 + 10.0 * log10(sum / 4.0 + 1e-12);
+}
+
+static void test_trims(void)
+{
+    for (int k = 0; k < 2; k++) {
+        const int n = k ? snd_jv_count() : SNDFM_NVOICE;
+        double lo = 0.0, hi = -99.0;
+        for (int i = 0; i < n; i++) {
+            float pk;
+            const double l = prog_level(k ? 12 : 5, i, &pk);
+            const int clav = !k && i == 3;       /* (the Muted Clav: a click, quieter than the rest at any safe peak) */
+            if (!clav)
+                lo = fmin(lo, l), hi = fmax(hi, l);
+            CHECK(pk < 0.57f && (!clav || l > -27.5), "%s program %d: %.1f LUFS, peak %.2f", k ? "JV" : "FM", i, l,
+                  (double)pk);
+        }
+        printf("  %s programs %.1f to %.1f LUFS\n", k ? "JV" : "FM", lo, hi);
+        CHECK(hi - lo < (k ? 4.0 : 7.0), "the %s programs are %.1f dB apart", k ? "JV" : "FM", hi - lo);
+    }
+}
+
 static void test_hades(void)
 {
     double f;
@@ -1679,6 +1738,7 @@ int main(int argc, char **argv)
     test_fm();
     printf("snd: the JV\n");
     test_jv();
+    test_trims();
     printf("snd: the Hades-style bass\n");
     test_hades();
     printf("snd: the mix\n");

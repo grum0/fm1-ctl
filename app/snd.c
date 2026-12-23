@@ -1205,6 +1205,22 @@ static const uint8_t FM_PEGRATE[100] = {
 static const uint8_t FM_PMS[8] = {0, 10, 20, 33, 55, 92, 153, 255};
 static const float FM_AMS[4] = {0.0f, 0.2588f, 0.4274f, 1.0f};
 #define FM_GAIN 0.22f
+/* 0.20.0: each program's trim, dB, so the bank's programs play at about one level (they were up to 23 dB apart, and
+ * "Program follows the style" jumped with them). Set from each one's loudest 200 ms (BS.1770 weighting, C3 G3 C4 E4 at
+ * velocity 100), the chord programs' 2 dB lower, a quarter of the way short for a pluck (they measure quieter than
+ * they sound), none so far that its peak passes -5 dBFS, a slow one a little louder (a short note never gets to its
+ * full level). To be finished by ear: change them here. The app's sounds
+ * only: the voices themselves, and the Volca FM's .syx made from them, stay as they are. */
+static const float FM_TRIM[SNDFM_NVOICE] = {
+     -6.0f, /*  0 Dilla EP */     -2.5f, /*  1 NJS EP */        1.5f, /*  2 Funk Clav */     6.5f, /*  3 Muted Clav */
+      1.5f, /*  4 Blaxp Wah */    -4.0f, /*  5 BombSq Brs */    7.0f, /*  6 BoomBp Brs */    2.5f, /*  7 NeptClubBr */
+     -5.5f, /*  8 GoGo Brass */    2.0f, /*  9 Mpls Stab */    -1.5f, /* 10 GFunk Bell */   -1.5f, /* 11 Dark Bell */
+      0.0f, /* 12 Trap Pluck */    0.0f, /* 13 Detrt Bell */   -4.0f, /* 14 Sonar Ping */   -2.5f, /* 15 Dusty Bell */
+      7.0f, /* 16 Glitch FM */     0.0f, /* 17 Madlib Org */   -2.0f, /* 18 WuTang Pno */   -3.5f, /* 19 Horror Pno */
+      2.5f, /* 20 ElectroStb */    2.0f, /* 21 Rave Stab */     1.5f, /* 22 DubTch Chd */    6.0f, /* 23 Vox Chop */
+      2.0f, /* 24 Kraftw Arp */    5.0f, /* 25 Italo Arp */     6.5f, /* 26 Chip Sqr */     -0.5f, /* 27 Warp Arp */
+      2.5f, /* 28 Timb Koto */    -2.5f, /* 29 LA Harp */      -3.0f, /* 30 Cold Glass */    5.5f, /* 31 Melodica */
+};
 
 void snd_dx7_unpack(snd_dx7_t *p, const uint8_t *b)
 {
@@ -1251,6 +1267,11 @@ static float fexp2(float x)                      /* 2^x (x above -100), to about
     f = x - fi;
     u.i = ((int32_t)fi + 127) << 23;
     return u.f * (1.0f + f * (0.6951786f + f * (0.2262203f + f * 0.0782133f)));
+}
+
+static float trim_gain(float db)                 /* (0.20.0) a program's trim as a factor */
+{
+    return fexp2(db * 0.166096f);                /* (6.02 dB a doubling) */
 }
 
 static float fsin(const snd_t *s, uint32_t ph)  /* sin(2 pi ph / 2^32) */
@@ -1417,7 +1438,7 @@ static float fm_voice(snd_t *s, snd_fmv_t *v, float pm, float am)
             v->fb0 = v->fb1, v->fb1 = y;
         bus[ob] = (f & 4) ? bus[ob] + y : y;
     }
-    x = bus[0] * 0.5f * FM_GAIN + v->click;
+    x = bus[0] * 0.5f * FM_GAIN * v->trim + v->click;
     v->click *= v->cdec;
     v->last = x;
     if (!v->down && loud < 1100.0f && fabsf(v->click) < 1e-5f)   /* (let go and faded: free) */
@@ -1498,6 +1519,7 @@ static void fm_on(snd_t *s, int c, int note, int vel)
     }
     tr = tr < -36 ? -36 : tr > 36 ? 36 : tr;
     fm_start(s, v, &pt->p, note, vel, tr, ad, alg);
+    v->trim = trim_gain(FM_TRIM[pt->prog]);
     v->ch = (uint8_t)c;
     v->age = ++f->age;
     pt->ld = 0.0f;                               /* (the LFO's delay starts again; its phase too when synced) */
@@ -1710,6 +1732,17 @@ static const jv_prog_t JV_PROG[] = {
 };
 #define JV_NPROG (int)(sizeof JV_PROG / sizeof JV_PROG[0])
 #define JV_GAIN 0.22f
+/* 0.20.0: each program's trim, dB, as the FM's (FM_TRIM; they were up to 14 dB apart) */
+static const float JV_TRIM[] = {
+     -1.5f, /*  0 Jazz Rhodes */  -2.5f, /*  1 Vinyl Rhodes */  -7.0f, /*  2 Grungy Wurly */   2.5f, /*  3 Clav1 */
+     -2.0f, /*  4 WahWah Clav1 */   3.0f, /*  5 B3 Sermon */     4.5f, /*  6 House Organ */   0.0f, /*  7 Moody Tron */
+      1.0f, /*  8 Space Tron */    0.0f, /*  9 Piano */        -1.0f, /* 10 Tron Choir */   -0.5f, /* 11 Old Lead */
+      1.0f, /* 12 MKS-80 Brass */   3.0f, /* 13 OrchestraHit */  -1.5f, /* 14 Harp */          4.5f, /* 15 House Chord */
+      0.5f, /* 16 Strings */       2.0f, /* 17 Slow Pad */     -0.5f, /* 18 Synth Brass */   0.0f, /* 19 Brass Section */
+     -2.0f, /* 20 Vibes */        -1.0f, /* 21 Choir Pad */     2.0f, /* 22 Poly Synth */    3.0f, /* 23 Jazz Organ */
+      1.5f, /* 24 Dark Pad */
+};
+_Static_assert(sizeof JV_TRIM / sizeof JV_TRIM[0] == sizeof JV_PROG / sizeof JV_PROG[0], "a trim for every program");
 static const float JV_FOOT[9] = {0.5f, 1.5f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 8.0f};   /* the drawbars' pitches */
 static const float JV_BAR[9] = {0.0f, 0.0884f, 0.125f, 0.1768f, 0.25f, 0.3536f, 0.5f, 0.7071f, 1.0f};   /* (3 dB a step) */
 
@@ -1798,6 +1831,7 @@ static void jv_on(snd_t *s, int ch, int note, int vel)
     v->ch = (uint8_t)ch;
     v->note = (uint8_t)note;
     v->prog = (uint8_t)prog;
+    v->trim = trim_gain(JV_TRIM[prog]);
     v->vel = (float)vel * (1.0f / 127.0f);
     v->f0 = 440.0f * exp2f(((float)note - 69.0f) / 12.0f);
     for (int k = 0; k < 4; k++) {
@@ -1841,6 +1875,7 @@ static void jv_on(snd_t *s, int ch, int note, int vel)
         snd_dx7_unpack(&d, SNDFM_JV[p->fm % SNDFM_NJV]);
         v->fm.on = 0;
         fm_start(s, &v->fm, &d, note, vel, 0, ad, d.alg);
+        v->fm.trim = 1.0f;                       /* (the JV program's own below) */
         v->amp = 1.0f;
         v->ast = 2;
     }
@@ -1952,7 +1987,7 @@ static float jv_voice(snd_t *s, snd_jvv_t *v, float rot)
             v->amp *= v->akr;
     }
     x *= v->amp * trem * (1.0f - 0.01f * (float)(p->avel ? p->avel : 50) * (1.0f - v->vel)) * 0.01f * (float)p->gain;
-    x = x * JV_GAIN + v->click;
+    x = x * JV_GAIN * v->trim + v->click;
     v->click *= v->cdec;
     v->last = x;
     if (p->kind == JK_FM ? !v->fm.on && fabsf(v->click) < 1e-5f
