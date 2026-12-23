@@ -1497,8 +1497,10 @@ static void drums_fill(int f, int from, rng_t *r)
             drum_hit((s & 1) ? L_SNARE : L_CONGH, s, tpos(s, 0, 0, r), 50 + (s * (int)GEN_STEP) % 31);
         break;
     case FILL_STOP:                                      /* 0.19.0: snare and kick by turns, then silence before the One */
-        for (s = from; s < 14; s++)
-            drum_hit((s & 1) ? L_KICK : L_SNARE, s, tpos(s, 0, 1, r), 112 + (int)rnd(r, 10));
+        for (s = from; s < 14; s++) {
+            const int pos = tpos(s, 0, 1, r);            /* (one draw a statement: gcc and clang alike) */
+            drum_hit((s & 1) ? L_KICK : L_SNARE, s, pos, 112 + (int)rnd(r, 10));
+        }
         break;
     default: break;
     }
