@@ -298,6 +298,16 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.21.0** (2026-12-23, from `gen1-ideas-from-aukan.md`, item 3): **the WAV export to a loudness**. Rig → Export MIDI has
+Loudness for the .wav: As it is (the same file as before), -14 LUFS or -10 LUFS; the choice is saved. The bars are rendered,
+measured (BS.1770, as streaming services do), and turned up or down to the target through a look-ahead limiter whose peaks,
+between the samples too, stay under -1 dB, so nothing clips; the file keeps its length and its timing. A whole band is at
+-10 to -13 already and gets there with 1 to 5 dB of limiting. Bare drums can't get to -10 without being squashed: the
+limiter takes 9 dB off a peak at most, the export stops there, and the note under the button says what it reached. The
+meter, the limiter and the search for the gain are `app/loud.c` (a new core file, in `CMakeLists.txt`); the export itself
+moved from the JNI file to `snd_export` in `snd.c`, so the host test writes the same files (`test_loud`,
+`test_export_file`). The loudness only touches the file, never what you hear.
+
 **0.20.0** (2026-12-23, from `gen1-ideas-from-aukan.md`, item 1): **the built-in FM's and JV's programs at about one
 level**. They were up to 23 dB (FM) and 14 dB (JV) apart, so with "Program follows the style" the level jumped with the
 style. Each program has a trim in dB (`FM_TRIM` and `JV_TRIM` in `snd.c`), set from its loudest 200 ms, the plucks left a

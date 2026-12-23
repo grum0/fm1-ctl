@@ -61,6 +61,7 @@
  * thread, which places each message on its frame. Or, with no queue (a plug-in's block, a test), snd_midi between
  * calls to snd_run. */
 #pragma once
+#include "loud.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -324,6 +325,22 @@ typedef struct { uint32_t frame, seq; uint8_t len, m[3]; } snd_xev_t;
 void snd_run_list(snd_t *s, float *lr, int n, const snd_xev_t *ev, int nev, int *at, uint32_t *pos);
 void snd_wav24_header(uint8_t h[44], uint32_t frames, int rate);
 void snd_wav24(uint8_t *out, const float *lr, int n);
+/* The export itself (0.21.0: here, was the shell's): the events played through s (a copy: snd_copy) into a 24-bit WAV,
+ * `end` frames and then the sound's tail until it has ended (SND_TAIL_S at most, faded at the end). Off the audio
+ * thread. With a loudness target the render is kept, measured, and written through the limiter at the gain that brings
+ * it there (loud.h), in time as without one; with none it goes out as it comes. Returns the file's frames, or -1 when
+ * it couldn't be written. */
+#define SND_TAIL_S 4
+typedef struct {
+    int (*put)(void *ctx, const uint8_t *b, size_t n);   /* the file's next bytes; back to its start: 0 when done */
+    int (*rewind)(void *ctx);
+    void *ctx;
+    float target;                                /* LUFS, or 0 for none; with one, the caller's memory: */
+    float *keep;                                 /* 2 floats a frame, for end + SND_TAIL_S * the rate frames */
+    loud_work_t *work;
+    float was, got, lim;                         /* (with one) its loudness before and after, dB off the highest peak */
+} snd_export_t;
+int64_t snd_export(snd_t *s, const snd_xev_t *ev, int nev, uint32_t end, snd_export_t *x);
 void snd_dx7_unpack(snd_dx7_t *p, const uint8_t *packed);   /* (0.13.0) a DX7 voice of 128 bytes (a bank's) */
 int snd_jv_count(void);                          /* (0.14.0) the JV's programs, and one's name ("" out of range) */
 const char *snd_jv_name(int prog);

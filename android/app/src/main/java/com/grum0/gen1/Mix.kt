@@ -122,6 +122,8 @@ fun ExportWav(s: Store) {
         }
         val bars = s.exportBars
         val fromTop = s.exportFromTop
+        val target = s.wavLoud
+        val loud = IntArray(3)
         val info = IntArray(8)
         Native.nAudioInfo(info)
         val rate = if (info[1] > 0) info[1] else 48000
@@ -131,14 +133,15 @@ fun ExportWav(s: Store) {
         s.exportNote = "Rendering the WAV…"
         Thread {
             val r = try {
-                cr.openFileDescriptor(uri, "w")?.use { pfd -> Native.nWavExport(bars, fromTop, pfd.fd) } ?: WAV_WRITE
+                cr.openFileDescriptor(uri, "w")?.use { pfd -> Native.nWavExport(bars, fromTop, pfd.fd, target, loud) } ?: WAV_WRITE
             } catch (e: Exception) {
                 WAV_WRITE
             }
             main.post {
                 s.wavBusy = false
                 s.exportNote = when {
-                    r > 0 -> String.format(Locale.US, "Saved the WAV (%.1f s, %d Hz, 24-bit).", r.toDouble() / rate, rate)
+                    r > 0 -> String.format(Locale.US, "Saved the WAV (%.1f s, %d Hz, 24-bit).", r.toDouble() / rate, rate) +
+                        if (target == 0) "" else loudNote(target, loud)
                     r == -1 -> "Stop first: the export renders while stopped."
                     r == -2 -> "The bars didn't fit; try fewer."
                     r == -11 -> "The phone's sound output didn't answer; try again."
@@ -154,6 +157,16 @@ fun ExportWav(s: Store) {
         Modifier.padding(top = 8.dp),
         style = MaterialTheme.typography.bodySmall,
     )
+    Text("Loudness", style = MaterialTheme.typography.bodyMedium)
+    ChipGrid(WAV_LOUD.map { if (it == 0) "As it is" else "$it LUFS" }, { WAV_LOUD[it] == s.wavLoud }, WAV_LOUD.size) {
+        s.wavLoud = WAV_LOUD[it]
+        s.touch()
+    }
+    Text(
+        "As it is: the mix at the level you hear. -14 is what streaming services play at, -10 a loud master. The bars " +
+            "are measured and turned up or down to it, with a limiter that keeps the peaks under -1 dB.",
+        style = MaterialTheme.typography.bodySmall,
+    )
     val none = s.mixKits().isEmpty()
     CapButton(
         if (s.wavBusy) "Rendering…" else "Export .wav…",
@@ -163,3 +176,13 @@ fun ExportWav(s: Store) {
 }
 
 private const val WAV_WRITE = -12
+
+/** 0.21.0: the WAV's loudness targets, LUFS (0: as it is) */
+val WAV_LOUD = listOf(0, -14, -10)
+
+/** What a target did (nWavExport's info: the loudness before and after, the most the limiter took off, x 10) */
+private fun loudNote(target: Int, v: IntArray): String {
+    if (v[0] <= -990) return " It is silent: no loudness to set."
+    val s = String.format(Locale.US, " %.1f LUFS, was %.1f; the limiter took %.1f dB off the highest peak.", v[1] / 10.0, v[0] / 10.0, v[2] / 10.0)
+    return if (v[1] < target * 10 - 3) "$s Nearer to $target would squash it." else s
+}

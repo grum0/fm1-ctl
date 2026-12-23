@@ -31,6 +31,7 @@
 #include "../../app/gen.c"
 #include "../app/src/main/cpp/gen1_engine.c"
 #include "../../app/snd.c"
+#include "../../app/loud.c"
 
 #define RATE 48000
 #define MS 1000000LL
@@ -1610,6 +1611,168 @@ static void test_mix(void)
     }
 }
 
+/* 0.21.0: the loudness meter against the EBU's test signals (Tech 3341: a 1 kHz tone at a level reads that level, the
+ * gates leave the quiet parts out), at three rates; the limiter: nothing over the ceiling, between the samples either,
+ * a quiet sound through it untouched and exactly its delay late */
+static float tone_lufs(int rate, const float *dbfs, const int *secs, int n)
+{
+    static loud_meter_t m;
+    float b[2 * 100];
+    double ph = 0.0;
+    int k = 0;
+    loud_init(&m, rate);
+    for (int s = 0; s < n; s++)
+        for (int i = 0; i < secs[s] * rate; i++) {
+            b[2 * k] = b[2 * k + 1] = powf(10.0f, dbfs[s] / 20.0f) * (float)sin(2.0 * 3.14159265358979 * ph);
+            ph += 1000.0 / rate;
+            if (++k == 100)
+                loud_add(&m, b, k), k = 0;
+        }
+    return loud_lufs(&m);
+}
+
+/* the highest point between the samples, by a sinc of 64 taps eight times over (not the limiter's own filter) */
+static float true_peak(const float *lr, int n)
+{
+    float pk = 0.0f;
+    for (int c = 0; c < 2; c++)
+        for (int i = 32; i + 32 < n; i++) {
+            if (fabsf(lr[2 * i + c]) < 0.5f && fabsf(lr[2 * i + 2 + c]) < 0.5f)
+                continue;
+            for (int p = 0; p < 8; p++) {
+                double y = 0.0;
+                for (int k = -31; k <= 32; k++) {
+                    const double x = 3.14159265358979 * (k - 0.125 * p), w = cos(x / 66.0);
+                    y += lr[2 * (i + k) + c] * (fabs(x) < 1e-9 ? 1.0 : sin(x) / x * w * w);
+                }
+                pk = fmaxf(pk, (float)fabs(y));
+            }
+        }
+    return pk;
+}
+
+static void test_loud(void)
+{
+    static const int RT[3] = {44100, 48000, 96000};
+    static const float d1[1] = {-23.0f}, d3[3] = {-36.0f, -23.0f, -36.0f}, d5[5] = {-72.0f, -36.0f, -23.0f, -36.0f, -72.0f};
+    static const int s1[1] = {20}, s3[3] = {10, 60, 10}, s5[5] = {10, 10, 60, 10, 10};
+    static loud_lim_t l;
+    static float x[2 * RATE], y[2 * RATE];
+    uint32_t r = 1;
+    int d, ok = 1;
+    for (int k = 0; k < 3; k++) {
+        const float a = tone_lufs(RT[k], d1, s1, 1), b = tone_lufs(RT[k], d3, s3, 3), c = tone_lufs(RT[k], d5, s5, 5);
+        CHECK(fabsf(a + 23.0f) < 0.1f && fabsf(b + 23.0f) < 0.1f && fabsf(c + 23.0f) < 0.1f,
+              "the meter at %d Hz: %.2f %.2f %.2f, not -23", RT[k], (double)a, (double)b, (double)c);
+    }
+    {
+        static const float q[1] = {-80.0f};
+        CHECK(tone_lufs(RATE, q, s1, 1) <= LOUD_NONE, "a tone under the gate has a loudness");
+    }
+    for (int i = 0; i < 2 * RATE; i++) {         /* (noise with bursts 14 dB over the ceiling) */
+        r = r * 1664525u + 1013904223u;
+        x[i] = ((float)(r >> 8) / 8388608.0f - 1.0f) * ((i / 9600) % 3 == 1 ? 1.0f : 0.1f);
+    }
+    loud_lim_init(&l, RATE, 14.0f);
+    loud_lim_run(&l, x, y, RATE);
+    {
+        float pk = 0.0f;
+        for (int i = 0; i < 2 * RATE; i++)
+            pk = fmaxf(pk, fabsf(y[i]));
+        CHECK(pk <= LOUD_CEIL && l.low < 0.25f, "the limiter: a peak of %.3f, at most %.1f dB down", (double)pk,
+              20.0 * log10(l.low));
+        CHECK(true_peak(y, RATE) < 1.0f, "the limiter: %.3f between the samples", (double)true_peak(y, RATE));
+    }
+    loud_lim_init(&l, RATE, 0.0f);
+    d = loud_lim_delay(&l);
+    for (int i = 0; i < 2 * RATE; i++)
+        x[i] *= 0.4f;
+    loud_lim_run(&l, x, y, RATE);
+    for (int i = d; i < RATE; i++)
+        ok &= y[2 * i] == x[2 * (i - d)] && y[2 * i + 1] == x[2 * (i - d) + 1];
+    CHECK(ok, "the limiter changes a sound under the ceiling, or its delay isn't %d frames", d);
+}
+
+/* a WAV in memory for snd_export: can it go back to the start? */
+typedef struct { uint8_t *b; size_t n, at, cap; int seek; } memfile_t;
+static int mem_put(void *c, const uint8_t *b, size_t n)
+{
+    memfile_t *f = c;
+    if (f->at + n > f->cap)
+        return -1;
+    memcpy(f->b + f->at, b, n);
+    f->at += n;
+    f->n = f->at > f->n ? f->at : f->n;
+    return 0;
+}
+static int mem_rewind(void *c)
+{
+    memfile_t *f = c;
+    f->at = f->seek ? 0 : f->at;
+    return f->seek ? 0 : -1;
+}
+static float s24(const uint8_t *p) { return (float)((int32_t)((uint32_t)p[0] << 8 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 24) >> 8) / 8388607.0f; }
+static uint32_t u32le(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+
+/* 0.21.0: the file: as it is, the same bytes as the bars rendered by hand (`want`, frames of them); with a target, the
+ * same length and time, at the target or as near as the limiter may go, and not clipped */
+static void test_export_file(const snd_t *from, const snd_xev_t *xe, int n, uint32_t end, const uint8_t *want, uint32_t frames)
+{
+    static snd_t d;
+    static loud_work_t w;
+    const uint32_t max = end + SND_TAIL_S * RATE;
+    float *keep = malloc(sizeof *keep * 2 * max), *back = malloc(sizeof *back * 2 * max);
+    memfile_t f = {.cap = 44 + 6u * (size_t)(max + XP_BLOCK), .seek = 1};
+    snd_export_t x = {.put = mem_put, .rewind = mem_rewind, .ctx = &f, .keep = keep, .work = &w};
+    f.b = malloc(f.cap);
+    for (int k = 0; k < 4; k++) {                /* as it is, to a file that can go back and one that can't; -14; -10 */
+        const float target = k < 2 ? 0.0f : k == 2 ? -14.0f : -10.0f;
+        int64_t r;
+        snd_copy(&d, from);
+        memset(&d.fx, 0, sizeof d.fx);
+        f.n = f.at = 0;
+        f.seek = k != 1;
+        x.target = target;
+        r = snd_export(&d, xe, n, end, &x);
+        CHECK(r == (k == 1 ? (int64_t)max : (int64_t)frames) && f.n == 44 + 6u * (size_t)r && u32le(f.b + 40) == 6u * (uint32_t)r,
+              "export %d: %lld frames, a file of %zu bytes, its header %u", k, (long long)r, f.n, u32le(f.b + 40));
+        if (k < 2) {
+            CHECK(!memcmp(f.b + 44, want, 6u * (size_t)frames), "export %d: not the bars as they were rendered", k);
+            continue;
+        }
+        {
+            static loud_meter_t m;
+            float pk = 0.0f, l;
+            double xy = 0.0, xx = 0.0, yy = 0.0;
+            for (uint32_t i = 0; i < 2 * frames; i++) {
+                const double a = s24(want + 3 * (size_t)i);
+                back[i] = s24(f.b + 44 + 3 * (size_t)i);
+                pk = fmaxf(pk, fabsf(back[i]));
+                xy += a * back[i], xx += a * a, yy += (double)back[i] * back[i];
+            }
+            loud_init(&m, RATE);
+            loud_add(&m, back, (int)frames);
+            l = loud_lufs(&m);
+            CHECK(fabsf(l - x.got) < 0.05f && fabsf(l - target) < 0.15f, "export to %.0f LUFS: %.2f (said %.2f)",
+                  (double)target, (double)l, (double)x.got);
+            CHECK(pk <= LOUD_CEIL + 1e-6f && true_peak(back, (int)frames) < 1.0f && x.lim <= LOUD_MAX_LIM + 0.5f,
+                  "export to %.0f LUFS: a peak of %.3f, %.1f dB of limiting", (double)target, (double)pk, (double)x.lim);
+            CHECK(xy / sqrt(xx * yy) > 0.97, "export to %.0f LUFS: not in time with the plain one (%.3f)", (double)target,
+                  xy / sqrt(xx * yy));
+            printf("  to %.0f LUFS: from %.1f to %.1f, the limiter %.1f dB at most\n", (double)target, (double)x.was,
+                   (double)x.got, (double)x.lim);
+        }
+    }
+    f.cap = 1000;                                /* (a full disk) */
+    f.n = f.at = 0;
+    snd_copy(&d, from);
+    memset(&d.fx, 0, sizeof d.fx);
+    CHECK(snd_export(&d, xe, n, end, &x) < 0, "the export doesn't say that the file couldn't be written");
+    free(f.b);
+    free(keep);
+    free(back);
+}
+
 /* the WAV export (0.16.0): a style's bars from the engine's export, through a silent copy of the sounds, into WAV bytes */
 static void test_export(void)
 {
@@ -1676,6 +1839,7 @@ static void test_export(void)
         const uint32_t end = (uint32_t)((int64_t)ticks * per * RATE / 1000000000LL);
         int at2 = 0;
         uint32_t pos2 = 0;
+        uint8_t *all = malloc(6u * (size_t)(end + RATE * 4u + 4096u));
         at = 0, pos = 0, ok = 1;
         while (pos < end || (snd_sounding(&D) && pos < end + RATE * 4u)) {
             static float lr2[2 * 4096];
@@ -1684,6 +1848,7 @@ static void test_export(void)
             if (memcmp(lr, lr2, sizeof lr))
                 ok = 0;
             snd_wav24(w, lr, 4096);
+            memcpy(all + 6u * (size_t)(pos - 4096u), w, sizeof w);
             for (int i = 0; i < 2 * 4096; i++) {
                 if (pos - 4096u + (uint32_t)(i / 2) < end)
                     sum += (double)lr[i] * lr[i], sum2 += 1.0;
@@ -1698,6 +1863,8 @@ static void test_export(void)
             printf("  the WAV export: 4 bars of gfunk-band, %d events, rms %.1f dB (played: %.1f dB), %.2f s of tail, the same twice\n",
                    n, 20 * log10(rms), 20 * log10(play_rms), (pos - end) / (double)RATE);
         }
+        test_export_file(&S, xe, n, end, all, pos);
+        free(all);
     }
     free(st);
 }
@@ -1783,6 +1950,7 @@ int main(int argc, char **argv)
     play_style(GS_DILLA, "dilla-velvet", dir, 7, -1, 0);       /*  Break Pit) */
     play_style(GS_PFUNK, "pfunk-breakpit", dir, 8, 1, 0);
     printf("snd: the WAV export\n");
+    test_loud();
     test_export();
     if (fails) {
         printf("snd_test: %d failed\n", fails);

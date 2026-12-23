@@ -218,6 +218,7 @@ class Store(ctx: Context) {
     // own into the file the picker gave (a few seconds); only one at a time
     var wavBusy by mutableStateOf(false)
     fun exportWavName(): String = exportFileName().removeSuffix(".mid") + ".wav"
+    var wavLoud by mutableIntStateOf(0)              // 0.21.0: the WAV's loudness in LUFS (WAV_LOUD), 0 as it is; saved
 
     // ------------------------------------------------------------------ the built-in sounds' mix (0.16.0) --
     /** Each setting of the mix (snd.h SND_MIX_*, 0..127, by number: new ones are only ever appended), saved, and sent
@@ -848,6 +849,7 @@ class Store(ctx: Context) {
             .putBoolean("instFollows", instFollows)
             .putString("tanz", tanz.entries.joinToString(",") { "${it.key}=${it.value}" })
             .putString("mix", mix.joinToString(","))
+            .putInt("wavLoud", wavLoud)
             .apply()
     }
 
@@ -916,6 +918,7 @@ class Store(ctx: Context) {
         }
         mix.forEachIndexed { p, v -> Native.nSndMix(p, v) }
         keyOct = prefs.getInt("keyOct", 0).coerceIn(-2, 2)
+        wavLoud = prefs.getInt("wavLoud", 0).takeIf { it in WAV_LOUD } ?: 0
         prefs.getString("tanz", null)?.split(",")?.forEach { e ->
             val kv = e.split("=")
             val k = kv.getOrNull(0)?.toIntOrNull()

@@ -3009,6 +3009,85 @@ void snd_wav24(uint8_t *out, const float *lr, int n)
     }
 }
 
+#define XP_BLOCK 4096                            /* the export's block, frames */
+
+/* the kept render through the limiter at its gain, in step with it (what the limiter holds back skipped, then run out) */
+static int export_loud(snd_export_t *x, uint32_t n, int rate, float *lr, uint8_t *b)
+{
+    const float g = loud_find(x->work, x->keep, n, rate, x->target, &x->was, &x->got, &x->lim);
+    loud_lim_t *l = &x->work->l;
+    uint32_t skip, end;
+    loud_lim_init(l, rate, g);
+    skip = (uint32_t)loud_lim_delay(l);
+    end = n + skip;
+    for (uint32_t i = 0; i < end; i += XP_BLOCK) {
+        const uint32_t k = end - i < XP_BLOCK ? end - i : XP_BLOCK, have = i >= n ? 0 : n - i < k ? n - i : k;
+        const uint32_t s = i >= skip ? 0 : skip - i < k ? skip - i : k;
+        memcpy(lr, x->keep + 2 * (size_t)(i < n ? i : n), sizeof *lr * 2 * have);
+        memset(lr + 2 * have, 0, sizeof *lr * 2 * (k - have));
+        loud_lim_run(l, lr, lr, (int)k);
+        snd_wav24(b, lr + 2 * s, (int)(k - s));
+        if (k > s && x->put(x->ctx, b, 6u * (size_t)(k - s)))
+            return -1;
+    }
+    return 0;
+}
+
+int64_t snd_export(snd_t *s, const snd_xev_t *ev, int nev, uint32_t end, snd_export_t *x)
+{
+    float lr[2 * XP_BLOCK];
+    uint8_t b[6 * XP_BLOCK], h[44];
+    const uint32_t max = end + (uint32_t)(SND_TAIL_S * s->rate), fade = (uint32_t)(s->rate / 4);
+    const int loud = x->target < 0.0f && x->keep && x->work;
+    uint32_t pos = 0;
+    int at = 0;
+    x->was = x->got = LOUD_NONE;
+    x->lim = 0.0f;
+    snd_wav24_header(h, max, s->rate);
+    if (!loud && x->put(x->ctx, h, sizeof h))
+        return -1;
+    while (pos < end || (pos < max && snd_sounding(s))) {
+        const uint32_t from = pos;
+        const int k = pos >= end && max - pos < XP_BLOCK ? (int)(max - pos) : XP_BLOCK;
+        snd_run_list(s, lr, k, ev, nev, &at, &pos);
+        for (int i = 0; i < k; i++) {            /* (a tail still sounding at the limit fades out over its last 1/4 s) */
+            const uint32_t f = from + (uint32_t)i;
+            if (f + fade > max) {
+                const float g = f < max ? (float)(max - f) / (float)fade : 0.0f;
+                lr[2 * i] *= g;
+                lr[2 * i + 1] *= g;
+            }
+        }
+        if (loud) {
+            const uint32_t keep = from + (uint32_t)k <= max ? (uint32_t)k : max - from;
+            memcpy(x->keep + 2 * (size_t)from, lr, sizeof *lr * 2 * keep);
+            continue;
+        }
+        snd_wav24(b, lr, k);
+        if (x->put(x->ctx, b, 6u * (size_t)k))
+            return -1;
+    }
+    if (loud) {                                  /* (its length is known by now) */
+        pos = pos < max ? pos : max;
+        snd_wav24_header(h, pos, s->rate);
+        return x->put(x->ctx, h, sizeof h) || export_loud(x, pos, s->rate, lr, b) ? -1 : (int64_t)pos;
+    }
+    if (pos < max) {                             /* (ended sooner: the header says so, or, where the file can't be
+                                                  * rewound, silence to the length it gave) */
+        snd_wav24_header(h, pos, s->rate);
+        if (!x->rewind(x->ctx))
+            return x->put(x->ctx, h, sizeof h) ? -1 : (int64_t)pos;
+        memset(b, 0, sizeof b);
+        while (pos < max) {
+            const uint32_t k = max - pos < XP_BLOCK ? max - pos : XP_BLOCK;
+            if (x->put(x->ctx, b, 6u * (size_t)k))
+                return -1;
+            pos += k;
+        }
+    }
+    return pos;
+}
+
 int64_t snd_render(snd_t *s, float *lr, int n, int64_t t0)
 {
     uint32_t r = __atomic_load_n(&s->qr, __ATOMIC_RELAXED);
