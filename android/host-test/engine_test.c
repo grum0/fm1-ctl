@@ -3956,6 +3956,76 @@ static void test_batch_f_0190(void)
     printf("0.19.0: batch [F] ok\n");
 }
 
+/* 0.23.0: a control moved while the song plays: every style, eight bars in the plugin's blocks (2.9 ms), the control one
+ * step on every 20 ms from the second bar, so over every bar line. One that touches no part that plays: every message
+ * the same as untouched, to the subtick. One that moves the hits a little (Swing, Feel): each still plays once. (Before,
+ * a bar made again in its first eighth of a beat began again from its top: six downbeats for one.) */
+static int moved_run(int style, int id, int wide, msg_t *out, int max)
+{
+    const int64_t per = 625000000LL / 100, t0 = 5000 * MS;
+    const uint32_t N = 96u * 4u * 8u;
+    uint32_t pos = 0;
+    int n = 0, base, lo, hi;
+    double at = 0.0, next = 20.0;
+    core_setup(style);
+    eng_set(F_TEMPO, 100, vnow);
+    eng_set(F_CLOCK, CLK_INT, vnow);
+    eng_set(F_PART(GP_RAND, PF_ON), 0, vnow);
+    eng_set(F_BELL, style % 3 == 0, vnow);       /* (a cowbell line's tunings are messages too) */
+    base = eng_get(id);
+    eng_range(id, &lo, &hi);
+    while (pos < N) {
+        uint32_t to;
+        if (wide && at >= next && pos > 384u) {  /* (up and down by `wide`) */
+            const int k = n++ % (2 * wide), v = base + (k < wide ? k : 2 * wide - k);
+            eng_set(id, v > hi ? hi : v < lo ? lo : v, t0 + (int64_t)(at * 1e6));
+            next += 20.0;
+        }
+        at += 2.9;
+        to = (uint32_t)(at * 1e6 / (double)per);
+        to = to > N ? N : to;
+        if (to > pos)
+            eng_render(1, pos, to - pos, t0 + (int64_t)pos * per, per);
+        pos = to;
+    }
+    n = core_ons(t0, t0 + (int64_t)N * per, out, max);
+    eng_render(0, 0, 4, t0 + (int64_t)N * per, per);        /* (stopped: what still sounds let go) */
+    return n;
+}
+static void test_join_0230(void)
+{
+    static msg_t a[20000], b[20000];
+    static const int ID[5] = {F_M_BIAS, F_G_ROT0, F_HAT_LEVEL, F_SWING, F_FEEL};
+    static const char *const NM[5] = {"Marble's Bias", "Grids' rotation", "Hat level", "Swing", "Feel"};
+    int s, k, i, j, na, nb;
+    for (k = 0; k < 5; k++)
+        for (s = 0; s < GEN_NSTYLES; s++) {
+            core_notes_only = k >= 2;
+            na = moved_run(s, ID[k], 0, a, 20000);
+            nb = moved_run(s, ID[k], k < 3 ? 8 : 4, b, 20000);
+            CHECK(na > 50, "style %d plays %d messages", s, na);
+            if (k < 2) {
+                CHECK(!core_same(a, na, 0, b, nb, 0), "style %d: %s, which nothing plays with, moved: %d messages, not %d",
+                      s, NM[k], nb, na);
+            } else {
+                int far = 0;                     /* (each note of the one has its own in the other, near its place) */
+                CHECK(nb == na, "style %d: %s moved: %d notes, not %d", s, NM[k], nb, na);
+                for (i = 0; i < na; i++) {
+                    for (j = 0; j < nb && !(b[j].n == 3 && b[j].m[0] == a[i].m[0] && b[j].m[1] == a[i].m[1] &&
+                                            llabs(b[j].t - a[i].t) < 23 * (625000000LL / 100)); j++)
+                        ;
+                    if (j < nb)
+                        b[j].n = 0;
+                    else
+                        far++;
+                }
+                CHECK(!far, "style %d: %s moved: %d notes lost", s, NM[k], far);
+            }
+            check_no_stuck(NM[k]);
+        }
+    core_notes_only = 0;
+}
+
 int main(void)
 {
     test_ranges();
@@ -4005,6 +4075,7 @@ int main(void)
     test_style_inst_089();
     test_acc_018();
     test_batch_f_0190();
+    test_join_0230();
     test_panic();
     printf(fails ? "FAILED (%d)\n" : "ok\n", fails);
     free(log_);

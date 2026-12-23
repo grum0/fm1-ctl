@@ -26,6 +26,8 @@
 #define GEN_MAXON 10                     /* notes a part holds at once (the drums on the ST-224, or with chops: */
 #define GEN_MAXON_ST 16                  /* this many, as its pads are held; 0.5.5) */
 enum { EV_BEND, EV_CC, EV_PRESS, EV_NOTE };   /* in the order they go out within a subtick (EV_PRESS: poly pressure) */
+#define EV_DONE 0x80u                    /* (0.23.0) on an event's kind: the bar was made again while it played, and this
+                                          * one has had its turn: the tick passes over it */
 typedef struct { uint16_t pos, dur; uint8_t kind, a, b, ch, st; } gev_t;   /* (st, 0.18.0: the sixteenth it is written on,
                                                                           * wherever lateness puts it) */
 typedef struct { uint8_t note, ch; uint16_t left; } gon_t;
@@ -2473,19 +2475,98 @@ static uint32_t cfg_sig(void)
     return h ^ (uint32_t)(g.man_pc + 1) * 0x9E3779B9u;
 }
 static int cur_good(uint32_t sig) { return g.run && gb[g.cur].ok && gb[g.cur].bar == g.bar && gb[g.cur].sig == sig; }
-/* the buffer becomes the one playing; late: mid bar, from where the bar is (within its first eighth of a beat:
- * from its top, a little late rather than without its downbeat) */
+/* 0.23.0: the bar playing was made again, a setting having moved: which of the new bar's events have had their turn.
+ * The same hit may sit a few subticks earlier or later in it (swing, lateness, other random draws), so where the bar is
+ * doesn't settle it: around there, each is looked up in the old bar. Played in the old one: not again. Still to come in
+ * the old one: it plays, at once if its new place has gone by. New in this one: only if its place is still to come (in
+ * the bar's first eighth of a beat also just after it, rather than not at all).
+ * Before, a bar made again in that first eighth of a beat began again from its top: a knob turned over a bar line fired
+ * the downbeat again, every part's, with every step of it. */
+#define JOIN_NEAR 48                     /* how far from the bar's place, in subticks: twice what any hit can move */
+#define JOIN_SAME 14                     /* a pitched part's note, moved: this close to where it was */
+#define JOIN_TOP 12u
+enum { JOIN_NEW, JOIN_PLAYED, JOIN_COMING };
+/* A drum hit: by its lane's note and the sixteenth it is written on (a roll's in turn: its first is the old one's) */
+static int join_drum(const gbuf_t *old, const gev_t *e, int i)
+{
+    const gev_t *o = &old->ev[GEV_OFF[GP_DRUMS]];
+    const unsigned kind = e[i].kind;
+    int k, before = 0, all = 0, had = 0;
+    for (k = 0; k < i; k++)
+        before += (e[k].kind & ~EV_DONE) == kind && e[k].st == e[i].st && e[k].a == e[i].a;
+    for (k = 0; k < old->n[GP_DRUMS]; k++)
+        if ((o[k].kind & ~EV_DONE) == kind && o[k].st == e[i].st && o[k].a == e[i].a) {
+            all++;
+            had += k < g.i[GP_DRUMS] || (o[k].kind & EV_DONE);
+        }
+    return before >= all ? JOIN_NEW : before < had ? JOIN_PLAYED : JOIN_COMING;
+}
+/* A pitched part's: the same note in its turn, if the bar has as many of them as before (only their timing moved); else
+ * the nearest of that note, else of any (another key or chord: its place has sounded, or not) */
+static int join_pitched(int p, const gbuf_t *old, const gev_t *e, int n, int i)
+{
+    const gev_t *o = &old->ev[GEV_OFF[p]];
+    const unsigned kind = e[i].kind;
+    int k, near = -1, turn = -1, off = 2 * JOIN_SAME + 2, before = 0, now = 0, then = 0;
+    for (k = 0; k < n; k++)
+        if ((e[k].kind & ~EV_DONE) == kind && e[k].a == e[i].a)
+            before += k < i, now++;
+    for (k = 0; k < old->n[p]; k++) {
+        const int d = o[k].pos > e[i].pos ? o[k].pos - e[i].pos : e[i].pos - o[k].pos;
+        const int far = d + (o[k].a == e[i].a ? 0 : JOIN_SAME + 1);
+        if ((o[k].kind & ~EV_DONE) != kind)
+            continue;
+        if (o[k].a == e[i].a && then++ == before && d <= JOIN_SAME)
+            turn = k;
+        if (d <= JOIN_SAME && far < off)
+            near = k, off = far;
+    }
+    if (turn >= 0 && now == then)
+        near = turn;
+    return near < 0 ? JOIN_NEW : near < g.i[p] || (o[near].kind & EV_DONE) ? JOIN_PLAYED : JOIN_COMING;
+}
+static void join_bar(int p, const gbuf_t *old, gbuf_t *nw)
+{
+    gev_t *e = &nw->ev[GEV_OFF[p]];
+    int i, first = -1;
+    for (i = 0; i < nw->n[p] && e[i].pos <= g.pos + JOIN_NEAR; i++) {
+        int turn = 0;
+        if (e[i].pos + JOIN_NEAR >= g.pos) {
+            const int was = p == GP_DRUMS ? join_drum(old, e, i) : join_pitched(p, old, e, nw->n[p], i);
+            if (was != JOIN_NEW)
+                turn = was == JOIN_COMING;
+            else if (e[i].kind == EV_NOTE)
+                turn = e[i].pos >= g.pos || g.pos <= JOIN_TOP;
+            else                                         /* (a controller: maybe for a hit still to come) */
+                turn = e[i].pos + (int)GEN_STEP >= g.pos;
+        }
+        if (!turn)
+            e[i].kind |= EV_DONE;
+        else if (first < 0)
+            first = i;
+    }
+    g.i[p] = (uint16_t)(first < 0 ? i : first);
+}
+/* the buffer becomes the one playing; late: mid bar, joined to what has played of it, or, when the bar wasn't there in
+ * time, from where the bar is (within its first eighth of a beat: from its top, a little late rather than without its
+ * downbeat) */
 static void swap_in(int b, int late)
 {
+    const gbuf_t *old = &gb[g.cur];
+    const int join = late && b != g.cur && old->ok && old->bar == g.bar;
     int p;
-    g.cur = (uint8_t)b;
     for (p = 0; p < GEN_NPARTS; p++) {
         uint16_t i = 0;
-        if (late && g.pos > 12u)
+        if (join) {
+            join_bar(p, old, &gb[b]);
+            continue;
+        }
+        if (late && g.pos > JOIN_TOP)
             while (i < gb[b].n[p] && gb[b].ev[GEV_OFF[p] + i].pos < g.pos)
                 i++;
         g.i[p] = i;
     }
+    g.cur = (uint8_t)b;
 }
 /* The main loop's part: keeps the bar playing made from the settings as they are, and the next bar ready
  * (stopped: the first). All the building is here; the lock is held only to look and to swap. */
@@ -3377,6 +3458,8 @@ void gen_subtick(void)
                 gsend(0x80u, gon[p][i].ch, gon[p][i].note, 0);
         while (c->ok && g.i[p] < c->n[p] && c->ev[GEV_OFF[p] + g.i[p]].pos <= g.pos) {
             const gev_t *e = &c->ev[GEV_OFF[p] + g.i[p]++];
+            if (e->kind & EV_DONE)                       /* (0.23.0: played in the bar as it was: join_bar) */
+                continue;
             if (e->kind == EV_NOTE) {
                 if (!part_quiet(p))                      /* (0.6.0: mute / solo / Drop: the notes stay in the bar) */
                     note_on(p, e);

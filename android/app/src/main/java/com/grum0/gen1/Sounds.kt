@@ -22,8 +22,9 @@ import kotlin.math.roundToInt
  */
 class Sounds(private val app: Context, private val prefs: SharedPreferences) {
     /** A break of the player's: its name (the file's, without .wav), tempo x 10 and length in bars; cut (0.22.0): those
-     *  bars are only part of the file, found by their sound. */
-    data class Break(val name: String, val bpm10: Int, val bars: Int, val cut: Boolean)
+     *  bars are only part of the file, found by their sound; alt10 (0.23.0): twice or half the tempo when it could as
+     *  well be that (it plays at the one nearer the song's), else 0. */
+    data class Break(val name: String, val bpm10: Int, val bars: Int, val cut: Boolean, val alt10: Int)
 
     val userBreaks = mutableStateListOf<Break>()
     var folderName by mutableStateOf<String?>(null)
@@ -110,7 +111,7 @@ class Sounds(private val app: Context, private val prefs: SharedPreferences) {
         }
         files.sortBy { it.first.lowercase() }
         val got = mutableListOf<Break>()
-        val info = IntArray(4)
+        val info = IntArray(5)
         var skipped = 0
         for ((name, id) in files) {
             if (got.size == MAX) {
@@ -130,7 +131,7 @@ class Sounds(private val app: Context, private val prefs: SharedPreferences) {
             }
             Native.nSndInfo(slot, info)
             val bars = if (info[1] > 0) (info[0].toDouble() / info[1] * bpm10 / 10.0 / 240.0).roundToInt().coerceAtLeast(1) else 1
-            got.add(Break(name.substring(0, name.length - 4), bpm10, bars, info[3] == 1))
+            got.add(Break(name.substring(0, name.length - 4), bpm10, bars, info[3] == 1, info[4]))
         }
         for (k in got.size until MAX) Native.nSndClear(F.SND_USER0 + k)
         val label = treeId.substringAfter(':').ifEmpty { treeId }

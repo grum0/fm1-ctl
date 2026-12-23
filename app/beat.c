@@ -23,6 +23,7 @@ enum { LOWS, MIDS, HIGHS };
 #define FAST_BPM 150.0f                          /* a tempo above this must beat its half by so much: a slow break of */
 #define FAST_BY 0.36f                            /* eighths and a fast one of beats sound the same (below it, the slow one,
                                                   * as the length alone would have it) */
+#define EITHER_BY 0.10f                          /* closer than this, and the other one is given too (alt10) */
 #define BEAT_LO 65.0f
 #define BEAT_HI 184.0f
 
@@ -178,12 +179,14 @@ static float keeps(const beat_work_t *w, int k, float period)
 
 static int level(const int16_t *pcm, uint32_t i) { return pcm[i] < 0 ? -pcm[i] : pcm[i]; }
 
+static int twice(int bpm10, int alt) { return alt > 0 ? bpm10 * 2 : alt < 0 ? (bpm10 + 1) / 2 : 0; }
+
 int beat_find(beat_work_t *w, const int16_t *pcm, uint32_t frames, uint32_t rate, beat_t *out)
 {
     const float all = rate ? (float)frames / (float)rate : 0.0f;
     float best = -9.0f, bpm = 0.0f, mean = 0.0f, fine = -9.0f, t0, last;
     uint32_t first = 0;
-    int n, k, from, m = 0;
+    int n, k, from, m = 0, alt = 0;
     memset(out, 0, sizeof *out);
     if (rate < 4000 || all < 0.6f)
         return 0;
@@ -200,12 +203,16 @@ int beat_find(beat_work_t *w, const int16_t *pcm, uint32_t frames, uint32_t rate
         if (s > best)
             best = s, bpm = b;
     }
-    if (bpm > FAST_BPM) {
-        float half = -9.0f;
-        for (int i = -2; i <= 2; i++)
-            half = fmaxf(half, tempo_score(w, n, k, from, all - t0, bpm * 0.5f * (1.0f + 0.002f * (float)i)));
-        if (best < half + FAST_BY)
-            bpm *= 0.5f, best = half;
+    {                                            /* its double or its half, if that is a tempo it looks at */
+        const float by = bpm * 2.0f <= BEAT_HI ? 2.0f : bpm * 0.5f >= BEAT_LO ? 0.5f : 0.0f;
+        float other = -9.0f;
+        for (int i = -2; i <= 2 && by > 0.0f; i++)
+            other = fmaxf(other, tempo_score(w, n, k, from, all - t0, bpm * by * (1.0f + 0.002f * (float)i)));
+        if (bpm > FAST_BPM && best < other + FAST_BY) {
+            bpm *= 0.5f, best = other;
+            alt = 2;
+        } else if (best < other + EITHER_BY)
+            alt = by > 1.0f ? 2 : -2;
     }
     out->score = best - mean / (float)m;
     for (int i = -75; i <= 75; i++) {            /* finer, by the hits' places alone: 1.5% either way */
@@ -221,6 +228,7 @@ int beat_find(beat_work_t *w, const int16_t *pcm, uint32_t frames, uint32_t rate
         const float b = 240.0f * (float)bars / all;
         if (fabsf(b / bpm - 1.0f) < (t0 < 0.03f ? 0.016f : 0.008f) && t0 < 0.3f * 60.0f / b) {
             out->bpm10 = (int)lroundf(b * 10.0f);
+            out->alt10 = twice(out->bpm10, alt);
             out->bars = bars;
             out->frames = frames;
             return out->score > BEAT_SURE;
@@ -239,6 +247,7 @@ int beat_find(beat_work_t *w, const int16_t *pcm, uint32_t frames, uint32_t rate
     }
     /* the most bars that fit after it (a hundredth short at most) and have hits up to their last half bar */
     out->from = first;
+    out->alt10 = twice(out->bpm10, alt);
     for (int bars = 1; bars <= 8; bars *= 2) {
         const float len = 240.0f * (float)bars / bpm, f = len * (float)rate;
         if (f * 0.99f > (float)(frames - first) || (bars > 1 && last < len - 120.0f / bpm))

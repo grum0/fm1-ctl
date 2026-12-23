@@ -995,11 +995,11 @@ JNIEXPORT void JNICALL J(nSndClear)(JNIEnv *env, jobject self, jint slot)
 
 JNIEXPORT void JNICALL J(nSndInfo)(JNIEnv *env, jobject self, jint slot, jintArray out)
 {
-    int32_t a[4];
+    int32_t a[5];
     (void)self;
     gen1_snd_info(slot, a);
-    if ((*env)->GetArrayLength(env, out) >= 4)
-        (*env)->SetIntArrayRegion(env, out, 0, 4, (const jint *)a);
+    if ((*env)->GetArrayLength(env, out) >= 5)
+        (*env)->SetIntArrayRegion(env, out, 0, 5, (const jint *)a);
 }
 
 JNIEXPORT jint JNICALL J(nSndKits)(JNIEnv *env, jobject self, jint what)

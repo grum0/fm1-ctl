@@ -298,6 +298,21 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.23.0** (2026-12-24, the leftovers that needed no listening):
+
+- **A control moved while it plays no longer doubles or drops notes.** Any setting that shapes the patterns makes the bar
+  playing again. When that fell in the bar's first eighth of a beat, the new bar began again from its top, so a knob
+  turned over a bar line fired the downbeat again, every part's, with every step of it (in the test, 61,271 notes for
+  37,881); later in the bar, a hit that swing or lateness moved past the bar's place could play twice or not at all. Now
+  each hit is looked up in the bar as it was (`join_bar` in `gen.c`) and has one turn. Test: `test_join_0230` (every
+  style, five controls, over every bar line; the core as it was fails it 571 times).
+- **A break that could be 85 or 170 plays at the one nearer the song's tempo.** When the sound can't settle it, the other
+  reading is kept too (`alt10`), the break list says "85 or 170", and a 170 break no longer plays at double speed in a 170
+  song. All 22 loops of the 278 that were read at half or double carry the right one. A tempo in the name still settles it.
+- **The built-in Hades' wavefolder and drive, cleaner when high**: they run at four times the rate, the folder by its mean
+  between two points, then a low-pass. What came back as tones off the note is 17 to 27 dB lower; the sound itself is the
+  same to 0.1 dB in every octave, at the defaults and high. The voice costs about half as much again.
+
 **0.22.0** (2026-12-23, from `gen1-ideas-from-aukan.md`, item 4): **your own breaks no longer need trimming**. A break with
 no tempo in its file name was taken as 1, 2, 4 or 8 whole bars by its length alone; now its sound is looked at (`app/beat.c`,
 a new core file, on the loader's thread): the first hit, the tempo (65 to 184 BPM), and the bars, so silence before the

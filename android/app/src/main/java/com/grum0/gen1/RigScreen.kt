@@ -113,8 +113,9 @@ fun RigScreen(s: Store) {
             Text(
                 "Your breaks: a folder of WAV files on the phone (any rate, mono or stereo, 16-bit to float). Up to 32, " +
                     "by name; the tempo from a number in the name (\"amen_175\"), else from the sound: silence before " +
-                    "the first hit or a tail after the last bar is left out (the break list then says “cut”). If it " +
-                    "comes out at half or double, put the tempo in the name. They stay in " +
+                    "the first hit or a tail after the last bar is left out (the break list then says “cut”). A break " +
+                    "that could be a tempo or its double (“85 or 170”) plays at the one nearer the song's; a number in " +
+                    "the name settles it. They stay in " +
                     "your folder: nothing is copied, nothing of theirs goes in the app or its repository.",
                 Modifier.padding(top = 6.dp),
                 style = MaterialTheme.typography.bodySmall,

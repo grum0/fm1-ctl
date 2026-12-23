@@ -112,6 +112,8 @@ typedef struct {
     const int16_t *pcm;
     uint32_t frames, rate;
     uint16_t bpm10;
+    uint16_t alt10;                              /* (0.23.0) twice or half bpm10, when a break could as well be that:
+                                                  * it plays at the one nearer the song's; 0 it is sure */
     uint8_t cut;                                 /* (0.22.0) a break's bars out of a longer sound: pcm starts inside it */
 } snd_sample_t;                                  /* (fixed once set) */
 typedef struct {
@@ -197,10 +199,13 @@ typedef struct {                                 /* the FM kit */
     uint32_t age;
     float dcx, dcy;                              /* the DC blocker after it (feedback leaves some) */
 } snd_fm_t;
+#define HADES_TAPS 48                            /* (0.23.0) its low-pass from four times the rate */
 typedef struct {                                 /* the Hades-style bass's voice (0.15.0) */
     float ph, sph, lf, lt, glide, bend;          /* phases (the oscillator, the sub); log2 frequency and its target */
     float fe, fdec, amp, att, rel, last, click, cdec, st[4];
-    uint8_t note, gate, held[8], nheld, rpn[2], brange;
+    float fx;                                    /* (0.23.0) the wave as it last went into the folder */
+    float os[HADES_TAPS];                        /* (0.23.0) its last frames at four times the rate, a ring */
+    uint8_t note, gate, held[8], nheld, rpn[2], brange, osi;
 } snd_hades_t;
 typedef struct {                                 /* a JV voice (0.14.0) */
     snd_fmv_t fm;                                /* an FM program's operators */
@@ -372,5 +377,6 @@ int snd_name_bpm10(const char *name);
 int snd_guess_bpm10(uint32_t frames, uint32_t rate);
 /* 0.22.0: what of a player's break to play, and its tempo, into d (its pcm, frames and rate set: the whole sound): the
  * tempo in its name and all of it, as before; without one, the tempo and the bars found in the sound (beat.h; w its
- * memory, NULL not to look), and only if nothing sure is in it, the guess from its length. Off the audio thread. */
+ * memory, NULL not to look), and only if nothing sure is in it, the guess from its length (which can't tell a tempo
+ * from its double: alt10). Off the audio thread. */
 void snd_break_fit(snd_sample_t *d, const char *name, beat_work_t *w);

@@ -206,6 +206,7 @@ int gen1_snd_load(int slot, const uint8_t *wav, size_t len, const char *name)
     d->frames = frames;
     d->rate = rate;
     d->bpm10 = (uint16_t)(snd_kits_bpm(slot) * 10);
+    d->alt10 = 0;
     d->cut = 0;
     if (slot >= SND_USER0) {                     /* (0.22.0: the tempo and the bars from the sound itself, if need be) */
         beat_work_t *w = malloc(sizeof *w);
@@ -232,13 +233,14 @@ void gen1_snd_clear(int slot)
     pthread_mutex_unlock(&lmu);
 }
 
-void gen1_snd_info(int slot, int32_t out[4])
+void gen1_snd_info(int slot, int32_t out[5])
 {
     const snd_sample_t *d = snd_slot_get(&gen1_snd, slot);
     out[0] = d ? (int32_t)d->frames : 0;
     out[1] = d ? (int32_t)d->rate : 0;
     out[2] = d ? d->bpm10 : 0;
     out[3] = d ? d->cut : 0;
+    out[4] = d ? d->alt10 : 0;
 }
 
 void gen1_audio_init(void)

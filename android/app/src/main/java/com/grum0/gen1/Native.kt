@@ -68,8 +68,8 @@ object Native {
 
     // 0.10.0: the built-in sampler's sounds (from a loader thread): a WAV file's bytes into a slot (its tempo x 10,
     // 0 for a hit, or -1), a slot cleared, a slot's [frames, rate, tempo x 10, 1: its bars out of
-    // a longer sound (0.22.0)], the built-in table's sizes and names (what: 0 sounds (their files in assets/kits),
-    // 1 kits, 2 breaks)
+    // a longer sound (0.22.0), its other tempo x 10 or 0 (0.23.0)], the built-in table's sizes and names (what:
+    // 0 sounds (their files in assets/kits), 1 kits, 2 breaks)
     external fun nSndLoad(slot: Int, data: ByteArray, name: String?): Int
     external fun nSndClear(slot: Int)
     external fun nSndInfo(slot: Int, out: IntArray)

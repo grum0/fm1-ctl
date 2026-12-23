@@ -72,7 +72,7 @@ static void load_assets(void)
         CHECK(snd_wav_info(b, (size_t)n, &frames, &rate) == 0 && rate == SNDK_SAMPLE[i].rate, "%s: rate %u", path, rate);
         PCM[i] = malloc(frames * sizeof(int16_t));
         CHECK(snd_wav_decode(b, (size_t)n, PCM[i], frames) == (int)frames, "%s: decode", path);
-        SMP[i] = (snd_sample_t){PCM[i], frames, rate, (uint16_t)(snd_kits_bpm(i) * 10), 0};
+        SMP[i] = (snd_sample_t){PCM[i], frames, rate, (uint16_t)(snd_kits_bpm(i) * 10), 0, 0};
         free(b);
     }
 }
@@ -558,7 +558,7 @@ static void test_sampler(void)
         uint32_t e;
         for (int i = 0; i < RATE; i++)
             tone[i] = (int16_t)(12000.0 * sin(i * 0.05));
-        a = (snd_sample_t){tone, RATE, RATE, 1200, 0};
+        a = (snd_sample_t){tone, RATE, RATE, 1200, 0, 0};
         b = a;
         kit();
         snd_slot_set(&S, SND_USER0, &a);
@@ -708,8 +708,16 @@ static void test_break_fit(void)
             s = (snd_sample_t){.pcm = x, .frames = all, .rate = d->rate};
             snd_break_fit(&s, "my break 97.5", &w);
             CHECK(s.bpm10 == 975 && s.pcm == x && s.frames == all && !s.cut, "the tempo in the name doesn't win");
+            CHECK(!s.alt10, "a tempo in the name, and another beside it");
             free(x);
         }
+    }
+    {                                            /* 0.23.0: half or double, by the song */
+        const snd_sample_t d = {.bpm10 = 850, .alt10 = 1700}, e = {.bpm10 = 850};
+        CHECK(fabsf(break_speed(&d, 170.0f) - 1.0f) < 1e-4f && fabsf(break_speed(&d, 90.0f) - 90.0f / 85.0f) < 1e-4f &&
+              fabsf(break_speed(&d, 140.0f) - 140.0f / 170.0f) < 1e-4f, "85 or 170: %.2f at 170, %.2f at 90, %.2f at 140",
+              (double)break_speed(&d, 170.0f), (double)break_speed(&d, 90.0f), (double)break_speed(&d, 140.0f));
+        CHECK(fabsf(break_speed(&e, 170.0f) - 2.0f) < 1e-4f, "a sure 85 doesn't follow a song at 170");
     }
     printf("  untrimmed breaks: the tempo to %.2f%% at worst\n", 100.0 * worst);
     for (int k = 0; k < 400; k++) {              /* (silence, hiss, clicks, full scale; any length and rate) */
@@ -726,7 +734,8 @@ static void test_break_fit(void)
         CHECK(s.frames >= 2 && s.pcm >= x && s.pcm + s.frames <= x + n, "a sound of %u frames at %u Hz: %u from %d", n, rate,
               s.frames, (int)(s.pcm - x));
         if (k % 5 == 0)
-            CHECK(s.bpm10 == snd_guess_bpm10(n, rate) && !s.cut, "silence: not the guess from its length");
+            CHECK(s.bpm10 == snd_guess_bpm10(n, rate) && !s.cut && (s.alt10 == s.bpm10 * 2 || s.alt10 == s.bpm10 / 2),
+                  "silence: not the guess from its length");
         free(x);
     }
 }
@@ -1354,6 +1363,61 @@ static void test_trims(void)
     }
 }
 
+/* 0.23.0: a held note's energy off its harmonics (those of the sub, an octave down), against the energy on them, dB:
+ * what comes back from past the top of the output's rate. A window with its sides 90 dB down, 2^15 points. */
+static double off_harmonics(int note)
+{
+    enum { N = 1 << 15 };
+    static float x[2 * (N + RATE / 2)];
+    static double re[N], im[N];
+    const double f = 220.0 * pow(2.0, (note - 69) / 12.0);
+    double on = 0.0, off = 0.0;
+    midi3(0x98, note, 100);
+    memset(x, 0, sizeof x);
+    snd_run(&S, x, N + RATE / 2);
+    for (int i = 0, j = 0; i < N; i++) {         /* (into bit-reversed places) */
+        const double p = 2.0 * 3.14159265358979 * i / N;
+        re[j] = x[2 * (i + RATE / 2)] * (0.35875 - 0.48829 * cos(p) + 0.14128 * cos(2 * p) - 0.01168 * cos(3 * p));
+        im[j] = 0.0;
+        for (int b = N >> 1; (j ^= b) < b && b > 1; b >>= 1)
+            ;
+    }
+    for (int l = 2; l <= N; l <<= 1)
+        for (int k = 0; k < l / 2; k++) {
+            const double c = cos(-2.0 * 3.14159265358979 * k / l), d = sin(-2.0 * 3.14159265358979 * k / l);
+            for (int i = k; i < N; i += l) {
+                const int q = i + l / 2;
+                const double a = re[q] * c - im[q] * d, b = re[q] * d + im[q] * c;
+                re[q] = re[i] - a, im[q] = im[i] - b;
+                re[i] += a, im[i] += b;
+            }
+        }
+    for (int i = 6; i < N / 2; i++) {
+        const double r = (double)i * RATE / N / f, e = re[i] * re[i] + im[i] * im[i];
+        *(fabs(r - floor(r + 0.5)) * f * N / RATE < 6.0 ? &on : &off) += e;
+    }
+    return 10.0 * log10(off / on);
+}
+
+static void test_hades_clean(void)
+{
+    static const int8_t SET[3][3] = {{20, 30, 48}, {100, 100, 100}, {127, 20, 127}};   /* fold, drive, cutoff */
+    static const float MOST[3] = {-75.0f, -45.0f, -45.0f};   /* (before 0.23.0: -59, -33 and -26) */
+    for (int k = 0; k < 3; k++) {
+        double worst = -200.0;
+        for (int n = 28; n <= 64; n += 9) {
+            double d;
+            kit();
+            midi3(0xB8, SND_H_FOLD, SET[k][0]), midi3(0xB8, SND_H_DRIVE, SET[k][1]), midi3(0xB8, SND_H_CUTOFF, SET[k][2]);
+            midi3(0xB8, SND_H_ENV, 0), midi3(0xB8, SND_H_RES, 20);
+            d = off_harmonics(n);
+            worst = d > worst ? d : worst;
+        }
+        printf("  hades, fold %d, drive %d, cutoff %d: %.0f dB off the note at worst\n", SET[k][0], SET[k][1], SET[k][2], worst);
+        CHECK(worst < MOST[k], "Hades, fold %d, drive %d: %.1f dB off the note", SET[k][0], SET[k][1], worst);
+    }
+}
+
 static void test_hades(void)
 {
     double f;
@@ -1972,6 +2036,7 @@ int main(int argc, char **argv)
     test_trims();
     printf("snd: the Hades-style bass\n");
     test_hades();
+    test_hades_clean();
     printf("snd: the mix\n");
     test_mix();
     printf("snd: the engine into the kit (0.16.0: through the starting mix)\n");

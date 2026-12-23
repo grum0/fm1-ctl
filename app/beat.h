@@ -22,6 +22,7 @@ typedef struct {
 } beat_work_t;
 typedef struct {
     int bpm10;                                   /* tempo x 10 */
+    int alt10;                                   /* (0.23.0) twice or half that, when it could as well be; else 0 */
     int bars;                                    /* 1, 2, 4 or 8 */
     uint32_t from, frames;                       /* the loop: its first frame, its length (from + frames <= the sound's) */
     float score;                                 /* how sure: above BEAT_SURE it found one */

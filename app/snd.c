@@ -664,22 +664,33 @@ void snd_break_fit(snd_sample_t *d, const char *name, beat_work_t *w)
 {
     beat_t b;
     d->bpm10 = (uint16_t)snd_name_bpm10(name);
+    d->alt10 = 0;
     d->cut = 0;
     if (d->bpm10)
         return;
     if (!w || !beat_find(w, d->pcm, d->frames, d->rate, &b)) {
         d->bpm10 = (uint16_t)snd_guess_bpm10(d->frames, d->rate);
+        d->alt10 = d->bpm10 * 2 <= 1840 ? (uint16_t)(d->bpm10 * 2) : (uint16_t)(d->bpm10 / 2);
         return;
     }
     d->cut = b.frames != d->frames;
     d->pcm += b.from;
     d->frames = b.frames;
     d->bpm10 = (uint16_t)b.bpm10;
+    d->alt10 = (uint16_t)b.alt10;
 }
 
 static void sampler_defaults(snd_t *s)
 {
     memset(s->lvl, 99, sizeof s->lvl);
+}
+
+/* How fast a break plays at the song's tempo. 0.23.0: one that may be a tempo or its double (a file with none in its
+ * name) as the one that changes its pitch less: a 170 break read as 85 doesn't play at double speed in a 170 song. */
+static float break_speed(const snd_sample_t *d, float tempo)
+{
+    const float a = tempo * 10.0f / (float)d->bpm10, b = d->alt10 ? tempo * 10.0f / (float)d->alt10 : a;
+    return fmaxf(b, 1.0f / b) < fmaxf(a, 1.0f / a) ? b : a;
 }
 
 static void pad_hit(snd_t *s, int pad, int vel)
@@ -705,7 +716,7 @@ static void pad_hit(snd_t *s, int pad, int vel)
         v->ip = (uint32_t)((uint64_t)d->frames * (uint64_t)k / 8u);
         v->end = (uint32_t)((uint64_t)d->frames * (uint64_t)(k + 1) / 8u);
         if (d->bpm10 && s->tempo > 0.0f)
-            step *= s->tempo * 10.0f / (float)d->bpm10;
+            step *= break_speed(d, s->tempo);
     }
     v->click = v->on ? v->last : 0.0f;
     v->cdec = fdec(s, 6.0f);
@@ -2192,26 +2203,26 @@ static void hades_off(snd_t *s, int note)
     }
 }
 
+/* 0.23.0: the oscillators, the wavefolder, the filter and the drive run four times a frame. Fold and drive make harmonics
+ * far past what the output's rate can hold, and those came back as tones off the note (-25 to -40 dB with both high);
+ * now a low-pass takes them away before the rate comes down. Flat to 15 kHz, 48 taps, half of them here (symmetric). */
+#define HADES_OS 4
+static const float HADES_FIR[HADES_TAPS / 2] = {
+    -0.000074f, -0.000183f, -0.000170f, 0.000175f, 0.000866f, 0.001484f,
+    0.001249f, -0.000451f, -0.003285f, -0.005583f, -0.004937f, 0.000156f,
+    0.008445f, 0.015347f, 0.014726f, 0.002763f, -0.018028f, -0.037430f,
+    -0.040634f, -0.015245f, 0.041094f, 0.116830f, 0.189290f, 0.233594f,
+};
+
 static float hades_voice(snd_t *s)               /* one frame, mono */
 {
     snd_hades_t *h = &s->hades;
-    float f, dt, x, sub, fc, g, G, G2, G4, k, sig, y4, u, w = ch_(s, SND_H_WAVE), fold = ch_(s, SND_H_FOLD);
+    const float w = ch_(s, SND_H_WAVE), fold = ch_(s, SND_H_FOLD), sublev = 0.8f * ch_(s, SND_H_SUB);
+    const float dr = 1.0f + 6.0f * ch_(s, SND_H_DRIVE), k = 3.8f * ch_(s, SND_H_RES), rate = HADES_OS * (float)s->rate;
+    const float push = 1.5707963f * (1.0f + 5.0f * fold), makeup = (1.0f + 0.5f * k) * dr, level = 1.0f / soft(dr);
+    float dt, x, fc, g, G, G2, G4, r;
     h->lf += (h->lt - h->lf) * h->glide;
-    f = exp2f(h->lf + h->bend * (1.0f / 12.0f));
-    dt = f * s->inv;
-    h->ph += dt;
-    if (h->ph >= 1.0f)
-        h->ph -= 1.0f;
-    h->sph += 0.5f * dt;                         /* (the sub: a square an octave down) */
-    if (h->sph >= 1.0f)
-        h->sph -= 1.0f;
-    x = (1.0f - w) * (2.0f * h->ph - 1.0f - blep(h->ph, dt)) + w * sq_bl(h->ph, dt);
-    sub = sq_bl(h->sph, 0.5f * dt);
-    x = 0.7f * x + 0.8f * ch_(s, SND_H_SUB) * sub;
-    if (fold > 0.0f) {                           /* the wavefolder: folded back over itself as it is pushed */
-        const float d = 1.0f + 5.0f * fold;
-        x = (1.0f - fold) * x + fold * sinf(1.5707963f * x * d);
-    }
+    dt = exp2f(h->lf + h->bend * (1.0f / 12.0f)) / rate;
     if (h->rel > 0.0f) {                         /* the amp: attack, held, released */
         h->amp *= h->rel;
         if (h->amp < 1e-5f)
@@ -2227,22 +2238,41 @@ static float hades_voice(snd_t *s)               /* one frame, mono */
     h->fe *= h->fdec;
     if (fc > 0.45f * (float)s->rate)
         fc = 0.45f * (float)s->rate;
-    g = tanf(3.14159265f * fc * s->inv);         /* a 4-pole ladder, zero-delay feedback, the input saturating */
+    g = tanf(3.14159265f * fc / rate);           /* a 4-pole ladder, zero-delay feedback, the input saturating */
     G = g / (1.0f + g);
     G2 = G * G;
     G4 = G2 * G2;
-    k = 3.8f * ch_(s, SND_H_RES);
-    sig = (G2 * G * h->st[0] + G2 * h->st[1] + G * h->st[2] + h->st[3]) / (1.0f + g);
-    y4 = (G4 * x + sig) / (1.0f + k * G4);
-    u = soft(x - k * y4);
-    for (int i = 0; i < 4; i++) {
-        const float v = (u - h->st[i]) * G, y = v + h->st[i];
-        h->st[i] = y + v;
-        u = y;
+    r = 1.0f / (1.0f + k * G4);
+    for (int o = 0; o < HADES_OS; o++) {
+        float sig, u;
+        h->ph += dt;
+        if (h->ph >= 1.0f)
+            h->ph -= 1.0f;
+        h->sph += 0.5f * dt;                     /* (the sub: a square an octave down) */
+        if (h->sph >= 1.0f)
+            h->sph -= 1.0f;
+        x = (1.0f - w) * (2.0f * h->ph - 1.0f - blep(h->ph, dt)) + w * sq_bl(h->ph, dt);
+        x = 0.7f * x + sublev * sq_bl(h->sph, 0.5f * dt);
+        if (fold > 0.0f) {                       /* the wavefolder: folded back over itself as it is pushed */
+            const float d = x - h->fx, mid = x - 0.5f * d;
+            const float y = fabsf(d) < 1e-2f ? sinf(push * mid) : (cosf(push * h->fx) - cosf(push * x)) / (push * d);
+            h->fx = x;                           /* (at an edge of the wave, which runs through many folds at once, */
+            x = (1.0f - fold) * mid + fold * y;  /* its mean over the way: a point of it would be any of them) */
+        }
+        sig = (G2 * G * h->st[0] + G2 * h->st[1] + G * h->st[2] + h->st[3]) * (1.0f - G);
+        u = soft(x - k * (G4 * x + sig) * r);
+        for (int i = 0; i < 4; i++) {
+            const float v = (u - h->st[i]) * G, y = v + h->st[i];
+            h->st[i] = y + v;
+            u = y;
+        }
+        h->os[h->osi] = soft(u * makeup) * level;
+        h->osi = (uint8_t)((h->osi + 1) % HADES_TAPS);
     }
-    {
-        const float dr = 1.0f + 6.0f * ch_(s, SND_H_DRIVE);
-        x = soft(u * (1.0f + 0.5f * k) * dr) / soft(dr);
+    x = 0.0f;
+    for (int i = 0; i < HADES_TAPS / 2; i++) {   /* (osi: the oldest) */
+        const int a = h->osi + i, b = h->osi + HADES_TAPS - 1 - i;
+        x += HADES_FIR[i] * (h->os[a < HADES_TAPS ? a : a - HADES_TAPS] + h->os[b < HADES_TAPS ? b : b - HADES_TAPS]);
     }
     x = x * h->amp * HADES_GAIN + h->click;
     h->click *= h->cdec;
