@@ -21,8 +21,9 @@ import kotlin.math.roundToInt
  * off the audio thread, and frees a replaced one once no audio block can still hold it.
  */
 class Sounds(private val app: Context, private val prefs: SharedPreferences) {
-    /** A break of the player's: its name (the file's, without .wav), tempo x 10 and length in bars. */
-    data class Break(val name: String, val bpm10: Int, val bars: Int)
+    /** A break of the player's: its name (the file's, without .wav), tempo x 10 and length in bars; cut (0.22.0): those
+     *  bars are only part of the file, found by their sound. */
+    data class Break(val name: String, val bpm10: Int, val bars: Int, val cut: Boolean)
 
     val userBreaks = mutableStateListOf<Break>()
     var folderName by mutableStateOf<String?>(null)
@@ -109,7 +110,7 @@ class Sounds(private val app: Context, private val prefs: SharedPreferences) {
         }
         files.sortBy { it.first.lowercase() }
         val got = mutableListOf<Break>()
-        val info = IntArray(3)
+        val info = IntArray(4)
         var skipped = 0
         for ((name, id) in files) {
             if (got.size == MAX) {
@@ -129,7 +130,7 @@ class Sounds(private val app: Context, private val prefs: SharedPreferences) {
             }
             Native.nSndInfo(slot, info)
             val bars = if (info[1] > 0) (info[0].toDouble() / info[1] * bpm10 / 10.0 / 240.0).roundToInt().coerceAtLeast(1) else 1
-            got.add(Break(name.substring(0, name.length - 4), bpm10, bars))
+            got.add(Break(name.substring(0, name.length - 4), bpm10, bars, info[3] == 1))
         }
         for (k in got.size until MAX) Native.nSndClear(F.SND_USER0 + k)
         val label = treeId.substringAfter(':').ifEmpty { treeId }

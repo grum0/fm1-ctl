@@ -660,6 +660,23 @@ int snd_guess_bpm10(uint32_t frames, uint32_t rate)
     return best;
 }
 
+void snd_break_fit(snd_sample_t *d, const char *name, beat_work_t *w)
+{
+    beat_t b;
+    d->bpm10 = (uint16_t)snd_name_bpm10(name);
+    d->cut = 0;
+    if (d->bpm10)
+        return;
+    if (!w || !beat_find(w, d->pcm, d->frames, d->rate, &b)) {
+        d->bpm10 = (uint16_t)snd_guess_bpm10(d->frames, d->rate);
+        return;
+    }
+    d->cut = b.frames != d->frames;
+    d->pcm += b.from;
+    d->frames = b.frames;
+    d->bpm10 = (uint16_t)b.bpm10;
+}
+
 static void sampler_defaults(snd_t *s)
 {
     memset(s->lvl, 99, sizeof s->lvl);

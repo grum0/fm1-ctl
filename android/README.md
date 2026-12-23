@@ -298,6 +298,22 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.22.0** (2026-12-23, from `gen1-ideas-from-aukan.md`, item 4): **your own breaks no longer need trimming**. A break with
+no tempo in its file name was taken as 1, 2, 4 or 8 whole bars by its length alone; now its sound is looked at (`app/beat.c`,
+a new core file, on the loader's thread): the first hit, the tempo (65 to 184 BPM), and the bars, so silence before the
+first hit, a tail or an odd bar at the end are left out, and the break list says "cut". A file that is whole bars long as it
+is plays as before. A tempo in the name still wins, and then all of the file plays. Nothing sure in the sound (steady noise,
+a pad): the guess from the length, as before.
+
+- Tried on 278 loops of known tempo, each as it is and untrimmed two ways: the ten breaks from records and the twelve
+  built-in ones right, with the first hit to a few ms and the tempo to 0.4% (untrimmed, the Winstons' four bars read 1.5%
+  fast: the drummer speeds up in them); on trimmed files nothing got worse and 40 more
+  come out right (mostly Amens at 160 to 175 BPM, which the length alone made half of that).
+- **Its limit**: a beat of quarters at 170 and one of eighths at 85 can sound the same. When in doubt above 150 it takes the
+  half; put the tempo in the name if that is wrong.
+- The first hit is taken as the bar's first beat: a loop that starts on a pick-up starts its bars there.
+- Tests: `test_break_fit` (the built-in breaks as they are and untrimmed, and 400 odd sounds under the sanitizers).
+
 **0.21.0** (2026-12-23, from `gen1-ideas-from-aukan.md`, item 3): **the WAV export to a loudness**. Rig → Export MIDI has
 Loudness for the .wav: As it is (the same file as before), -14 LUFS or -10 LUFS; the choice is saved. The bars are rendered,
 measured (BS.1770, as streaming services do), and turned up or down to the target through a look-ahead limiter whose peaks,
@@ -537,7 +553,7 @@ Heavy; `tools/kits/kits.tsv`) and Cut-A-Dor's 12 original breaks, in `app/src/ma
   the ST-224, CC 14 / 15; the pitch moves with it), and say which chop length plays a 2-, 4- or 8-bar break straight.
 - **Your own breaks**: Rig → Built-in sounds → *Choose the breaks folder* (Android's folder picker; the app keeps
   the permission and reads the files where they are, copying nothing). Up to 32 WAVs, by name, any rate, mono or
-  stereo, 8- to 32-bit or float; the tempo from a number in the name ("amen_175"), else from the length. The
+  stereo, 8- to 32-bit or float; the tempo from a number in the name ("amen_175"), else from the sound (0.22.0). The
   commercial breaks (CHOPPAH's classics) and Cyberworm's Amens (edits of the Winstons' record) go here: they are
   not in the app or the repository.
 - `app/snd.c`: the sampler (24 pad voices, linear interpolation, a 1 ms fade in and 3 ms out so a slice doesn't

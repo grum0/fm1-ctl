@@ -61,6 +61,7 @@
  * thread, which places each message on its frame. Or, with no queue (a plug-in's block, a test), snd_midi between
  * calls to snd_run. */
 #pragma once
+#include "beat.h"
 #include "loud.h"
 #include <stddef.h>
 #include <stdint.h>
@@ -107,7 +108,12 @@ enum { SD_BD, SD_SD, SD_RS, SD_CP, SD_TT, SD_CO, SD_CB, SD_CL, SD_HH, SD_OH, SD_
 #define SND_NPAD 24                              /* pads, notes 36..59: 16 kit pads, then 8 slices */
 #define SND_CC_KIT 20                            /* the sampler's kit (0..) */
 #define SND_CC_BREAK 21                          /* its break: the built-in ones, then the player's (slot SND_USER0..) */
-typedef struct { const int16_t *pcm; uint32_t frames, rate; uint16_t bpm10; } snd_sample_t;   /* (fixed once set) */
+typedef struct {
+    const int16_t *pcm;
+    uint32_t frames, rate;
+    uint16_t bpm10;
+    uint8_t cut;                                 /* (0.22.0) a break's bars out of a longer sound: pcm starts inside it */
+} snd_sample_t;                                  /* (fixed once set) */
 typedef struct {
     const snd_sample_t *smp;                     /* what it plays (checked against its slot every block) */
     uint32_t ip, end, fade;                      /* frame, the end (a slice's), frames of fade before it */
@@ -364,3 +370,7 @@ int snd_break_slot(int b);                       /* the slot of break b (CC 21's
  * and a guess from its length (the bars, 1 2 4 or 8, that put it nearest 80-160 BPM) */
 int snd_name_bpm10(const char *name);
 int snd_guess_bpm10(uint32_t frames, uint32_t rate);
+/* 0.22.0: what of a player's break to play, and its tempo, into d (its pcm, frames and rate set: the whole sound): the
+ * tempo in its name and all of it, as before; without one, the tempo and the bars found in the sound (beat.h; w its
+ * memory, NULL not to look), and only if nothing sure is in it, the guess from its length. Off the audio thread. */
+void snd_break_fit(snd_sample_t *d, const char *name, beat_work_t *w);

@@ -202,13 +202,17 @@ int gen1_snd_load(int slot, const uint8_t *wav, size_t len, const char *name)
         free(d);
         return -1;
     }
-    bpm10 = slot < SND_USER0 ? snd_kits_bpm(slot) * 10 : snd_name_bpm10(name ? name : "");
-    if (slot >= SND_USER0 && !bpm10)
-        bpm10 = snd_guess_bpm10(frames, rate);
     d->pcm = (const int16_t *)(d + 1);
     d->frames = frames;
     d->rate = rate;
-    d->bpm10 = (uint16_t)bpm10;
+    d->bpm10 = (uint16_t)(snd_kits_bpm(slot) * 10);
+    d->cut = 0;
+    if (slot >= SND_USER0) {                     /* (0.22.0: the tempo and the bars from the sound itself, if need be) */
+        beat_work_t *w = malloc(sizeof *w);
+        snd_break_fit(d, name ? name : "", w);
+        free(w);
+    }
+    bpm10 = d->bpm10;
     pthread_mutex_lock(&lmu);
     r = put(slot, d);
     pthread_mutex_unlock(&lmu);
@@ -228,12 +232,13 @@ void gen1_snd_clear(int slot)
     pthread_mutex_unlock(&lmu);
 }
 
-void gen1_snd_info(int slot, int32_t out[3])
+void gen1_snd_info(int slot, int32_t out[4])
 {
     const snd_sample_t *d = snd_slot_get(&gen1_snd, slot);
     out[0] = d ? (int32_t)d->frames : 0;
     out[1] = d ? (int32_t)d->rate : 0;
     out[2] = d ? d->bpm10 : 0;
+    out[3] = d ? d->cut : 0;
 }
 
 void gen1_audio_init(void)

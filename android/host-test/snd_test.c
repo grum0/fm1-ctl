@@ -32,6 +32,7 @@
 #include "../app/src/main/cpp/gen1_engine.c"
 #include "../../app/snd.c"
 #include "../../app/loud.c"
+#include "../../app/beat.c"
 
 #define RATE 48000
 #define MS 1000000LL
@@ -71,7 +72,7 @@ static void load_assets(void)
         CHECK(snd_wav_info(b, (size_t)n, &frames, &rate) == 0 && rate == SNDK_SAMPLE[i].rate, "%s: rate %u", path, rate);
         PCM[i] = malloc(frames * sizeof(int16_t));
         CHECK(snd_wav_decode(b, (size_t)n, PCM[i], frames) == (int)frames, "%s: decode", path);
-        SMP[i] = (snd_sample_t){PCM[i], frames, rate, (uint16_t)(snd_kits_bpm(i) * 10)};
+        SMP[i] = (snd_sample_t){PCM[i], frames, rate, (uint16_t)(snd_kits_bpm(i) * 10), 0};
         free(b);
     }
 }
@@ -557,7 +558,7 @@ static void test_sampler(void)
         uint32_t e;
         for (int i = 0; i < RATE; i++)
             tone[i] = (int16_t)(12000.0 * sin(i * 0.05));
-        a = (snd_sample_t){tone, RATE, RATE, 1200};
+        a = (snd_sample_t){tone, RATE, RATE, 1200, 0};
         b = a;
         kit();
         snd_slot_set(&S, SND_USER0, &a);
@@ -666,6 +667,68 @@ static size_t make_wav(uint8_t *w, int ch, int bits, int fmt, int frames, int ex
 #undef P32
 #undef P16
     return at;
+}
+
+/* 0.22.0: a player's break without a tempo in its name. Every built-in break, twice over, as it is (all of it, the tempo
+ * its length says), and untrimmed: a third of a second of hiss before it and some after, or running on into the next
+ * bar: the tempo to 0.7%, the first hit to 5 ms, its two bars. A tempo in the name still wins; a sound with no beat in
+ * it gets the guess from its length; nothing makes it read outside the sound. */
+static void test_break_fit(void)
+{
+    static beat_work_t w;
+    double worst = 0.0;
+    uint32_t r = 1;
+    for (int b = 0; b < snd_kits(2); b++) {
+        const snd_sample_t *d = PCM[snd_break_slot(b)] ? &SMP[snd_break_slot(b)] : 0;
+        const double bpm = snd_kits_bpm(snd_break_slot(b));
+        if (!d)
+            continue;
+        for (int k = 0; k < 3; k++) {
+            const uint32_t n = d->frames, lead = k ? d->rate * (k == 1 ? 34 : 90) / 100 : 0;
+            const uint32_t tail = k == 1 ? d->rate / 5 : k == 2 ? n * 3 / 10 : 0, all = lead + 2 * n + tail;
+            int16_t *x = malloc(sizeof *x * all);
+            snd_sample_t s = {.pcm = x, .frames = all, .rate = d->rate};
+            for (uint32_t i = 0; i < all; i++) {
+                int v = i < lead || (k == 1 && i >= lead + 2 * n) ? 0 : d->pcm[(i - lead) % n];
+                r = r * 1664525u + 1013904223u;
+                v += k ? (int)(r >> 16) % 65 - 32 : 0;
+                x[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+            }
+            snd_break_fit(&s, "my break", &w);
+            {
+                const double off = s.bpm10 / 10.0 / bpm - 1.0, first = ((double)(s.pcm - x) - lead) / d->rate;
+                if (k)
+                    worst = fmax(worst, fabs(off));
+                CHECK(fabs(off) < 0.007 && s.pcm >= x && s.pcm + s.frames <= x + all, "break %d, %d: %.1f BPM, not %.0f", b, k,
+                      s.bpm10 / 10.0, bpm);
+                CHECK(k ? s.cut && fabs(first) < 0.005 && fabs((double)s.frames / (2.0 * n) - 1.0) < 0.01
+                        : !s.cut && s.pcm == x && s.frames == all, "break %d, %d: from %.3f s, %u frames of %u", b, k, first,
+                      s.frames, 2 * n);
+            }
+            s = (snd_sample_t){.pcm = x, .frames = all, .rate = d->rate};
+            snd_break_fit(&s, "my break 97.5", &w);
+            CHECK(s.bpm10 == 975 && s.pcm == x && s.frames == all && !s.cut, "the tempo in the name doesn't win");
+            free(x);
+        }
+    }
+    printf("  untrimmed breaks: the tempo to %.2f%% at worst\n", 100.0 * worst);
+    for (int k = 0; k < 400; k++) {              /* (silence, hiss, clicks, full scale; any length and rate) */
+        static const uint32_t RT[6] = {8000, 11025, 22050, 44100, 96000, 192000};
+        const uint32_t rate = RT[k % 6], n = 2 + (uint32_t)((k * 7919u) % (k % 40 ? rate * 3 : rate * 34));
+        int16_t *x = malloc(sizeof *x * n);
+        snd_sample_t s = {.pcm = x, .frames = n, .rate = rate};
+        for (uint32_t i = 0; i < n; i++) {
+            r = r * 1664525u + 1013904223u;
+            x[i] = (int16_t)(k % 5 == 0 ? 0 : k % 5 == 1 ? (int)(r >> 16) - 32768 : k % 5 == 2 ? (r >> 8) % 5000 == 0 ? -32768 : 0
+                             : k % 5 == 3 ? -32768 : i * 5 / n % 2 ? (int)(r >> 20) : 0);
+        }
+        snd_break_fit(&s, "", &w);
+        CHECK(s.frames >= 2 && s.pcm >= x && s.pcm + s.frames <= x + n, "a sound of %u frames at %u Hz: %u from %d", n, rate,
+              s.frames, (int)(s.pcm - x));
+        if (k % 5 == 0)
+            CHECK(s.bpm10 == snd_guess_bpm10(n, rate) && !s.cut, "silence: not the guess from its length");
+        free(x);
+    }
 }
 
 static void test_wav(void)
@@ -1896,6 +1959,7 @@ int main(int argc, char **argv)
     printf("snd: the sampler\n");
     test_sampler();
     test_wav();
+    test_break_fit();
     printf("snd: the bass and the kick\n");
     test_bass();
     test_kick();

@@ -391,7 +391,7 @@ class Store(ctx: Context) {
     val kitNames: List<String> by lazy { List(Native.nSndKits(1)) { Native.nSndKitsName(1, it) } }
     private val builtInBreaks: List<String> by lazy { List(Native.nSndKits(2)) { Native.nSndKitsName(2, it) } }
     fun breakNames(): List<String> =
-        builtInBreaks + sounds.userBreaks.map { "${it.name} (${it.bpm10 / 10} BPM, ${it.bars} bar${if (it.bars == 1) "" else "s"})" }
+        builtInBreaks + sounds.userBreaks.map { "${it.name} (${it.bpm10 / 10} BPM, ${it.bars} bar${if (it.bars == 1) "" else "s"}${if (it.cut) ", cut" else ""})" }
     fun kitChoice() = if (kitsIndex < 0) 0 else ccVals["${INSTRUMENTS[kitsIndex].key}:${F.SND_CC_KIT}"] ?: 0
     fun breakChoice() = if (kitsIndex < 0) 0 else ccVals["${INSTRUMENTS[kitsIndex].key}:${F.SND_CC_BREAK}"] ?: 0
     fun setKit(k: Int) { if (kitsIndex >= 0) setCc(kitsIndex, F.SND_CC_KIT, k) }

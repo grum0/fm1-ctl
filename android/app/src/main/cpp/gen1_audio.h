@@ -19,7 +19,8 @@ void gen1_audio_poll(void);                      /* the clock thread, outside th
  * longer be reading it (gen1_audio_poll). Clearing a slot the same way. */
 int gen1_snd_load(int slot, const uint8_t *wav, size_t len, const char *name);
 void gen1_snd_clear(int slot);
-void gen1_snd_info(int slot, int32_t out[3]);   /* a slot's frames, rate, tempo x 10 (0s if empty) */
+void gen1_snd_info(int slot, int32_t out[4]);   /* a slot's frames, rate, tempo x 10, and (0.22.0) 1 for a break's bars
+                                                 * out of a longer sound (0s if empty) */
 
 /* 0.16.0, the WAV export, off the audio thread: replaced sounds kept (not freed) while held; and dst made a silent
  * copy of the sounds (their settings, programs, the mix: snd_copy), by the audio thread between two blocks, or here
