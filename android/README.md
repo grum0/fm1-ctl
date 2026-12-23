@@ -298,6 +298,26 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.19.0** (2026-12-23, the style accuracy round, part B: batch [F]; with MPC plugin 0.10.0): **three new styles**, 92 in
+all, after Classic disco; the designs are in `fm1-build-status.md`:
+
+- **James Brown funk** (FNK, 95-115 BPM, straight; hidden for the Tanzbär), measured from the "Funky Drummer" break: the
+  kick on 1, 3, 11 and 14 and in about a third of the bars 9, the snare's ghosts on 8, 10 and 16, 16th hats accented on 7
+  and 15 and open on 8 and 14. The bass accents every 1. Its fill (`FILL_STOP`) is a snare on 13 and a kick on 14,
+  then nothing, and the other parts stop with it (`SFX_STOP`, `band_stop`), so the One lands alone.
+- **New jazz** (FNK, 75-100 BPM; hidden for the Tanzbär): eight bars straight, eight in Dilla time (the snare 7 subticks
+  early, the kick 3 late, a swing of its own on every beat: `nj_loose`, `drum_sw`), over a bass that stays on the grid.
+  No reliable grid of the real thing exists: **the pattern is our own design**.
+- **Old School B** (HIP, 95-115 BPM, straight; a drum-machine style), measured from "Sucker M.C.'s": kick 1, 2, 11,
+  snare 5, 8, 13, soft claps 3, 6, 9, 12, no hats and no cowbell. Old School stays as it was.
+- **Written dynamics** (`LEVELS` in `gen.c`): a lane can carry a level per step, in tenths of a full hit, as the measured
+  patterns need (the weights only know full, light and ghost). Used by the two measured styles and Punk-funk's cowbell.
+- From Grumo's listening to 0.18.0: **Punk-funk's cowbell** softer (velocity about 70, was about 90), the **open hat of the
+  built-in kits** 3 to 4 dB down, **Dilla's kick** never on the sixteenth before a snare (with the snare rushed it came
+  out as a flam) and, in the live fill, together with the snare.
+- Grids: the digits 1-6 in a `.grid` file are hits that play only now and then.
+- Golden fingerprints: 30 new; changed only Dilla (the kick) and Punk-funk (the cowbell).
+
 **0.18.0** (2026-12-23, the style accuracy round, part A; Grumo's list, from `gen1-style-accuracy.md`; with MPC plugin
 0.9.0):
 

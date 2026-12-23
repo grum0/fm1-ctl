@@ -3823,6 +3823,139 @@ static void test_acc_018(void)
     printf("0.18.0: corrected styles, written steps, hats' levels ok\n");
 }
 
+/* 0.19.0, batch [F]: James Brown funk and Old School B as measured from the records, New jazz as designed; and
+ * Grumo's notes on 0.18.0 (Dilla's kick never on the sixteenth before a snare, Punk-funk's cowbell softer) */
+static int step_vel(int note, int bar, int step, int early)     /* the loudest hit written about there; 0: none */
+{
+    int i, best = 0;
+    for (i = 0; i < nlog; i++) {
+        const int64_t pos = (log_[i].t - pf_t0) / pf_per + early - bar * 384 - step * 24;
+        if (log_[i].n == 3 && log_[i].m[0] == 0x91 && log_[i].m[2] > best && log_[i].m[1] == note && pos >= 0 && pos < 24)
+            best = log_[i].m[2];
+    }
+    return best;
+}
+static void test_batch_f_0190(void)
+{
+    const int CH = 43, OH = 39, SN = 37, KK = 36, CP = 41, CB = 45;
+    int b, i, k, n, nine = 0, bad, hi = 0, lo = 0, nh = 0, nl = 0, sn = 0, gh10 = 0, gh8 = 0;
+    CHECK(GS_JBFUNK == 89 && GS_NEWJAZZ == 90 && GS_OLDSCHOOLB == 91 && GEN_NSTYLES == 92, "the new styles' numbers");
+    CHECK(!gen_style_tanz(GS_JBFUNK) && !gen_style_tanz(GS_NEWJAZZ) && gen_style_tanz(GS_OLDSCHOOLB) &&
+          gen_style_cat(GS_JBFUNK) == CAT_FNK && gen_style_cat(GS_NEWJAZZ) == CAT_FNK && gen_style_cat(GS_OLDSCHOOLB) == CAT_HIP,
+          "the new styles' genres and the Tanzbär switch");
+    /* James Brown funk */
+    hat_run(GS_JBFUNK, DM_STYLE, 64, 32);
+    for (b = bad = 0; b < 32; b++) {
+        const unsigned kk = lane_bits(KK, b, 6), ss = lane_bits(SN, b, 6), cc = lane_bits(CH, b, 6), oo = lane_bits(OH, b, 6);
+        if (b % 4 == 3) {                                /* the fill: 13 and 14, then nothing */
+            CHECK((ss >> 12) == 1 && (kk >> 12) == 2 && !(cc >> 12) && !(oo >> 12), "James Brown bar %d: the stop: %04x %04x %04x %04x",
+                  b, kk, ss, cc, oo);
+            continue;
+        }
+        nine += kk >> 8 & 1;
+        bad += (kk & ~0x100u) != 0x2405 || ss != 0x9290 || cc != 0xDF7F || oo != 0x2080;
+        for (k = 0; k < 16; k++) {
+            const int v = step_vel(CH, b, k, 6);
+            if (k == 6 || k == 14)
+                hi += v, nh++;
+            else if (v)
+                lo += v, nl++;
+        }
+        sn += step_vel(SN, b, 4, 6), gh10 += step_vel(SN, b, 9, 6), gh8 += step_vel(SN, b, 7, 6);
+    }
+    CHECK(!bad && nine >= 4 && nine <= 18, "James Brown: %d bars off the measured pattern, the kick on 9 in %d of 24", bad, nine);
+    CHECK(abs(hi / nh - 80) <= 4 && abs(lo / nl - 40) <= 4, "James Brown's hats: accents %d, the others %d", hi / nh, lo / nl);
+    CHECK(gh10 * 100 / sn >= 42 && gh10 * 100 / sn <= 56 && gh8 * 100 / sn >= 23 && gh8 * 100 / sn <= 36,
+          "James Brown's ghosts: 10 at %d%%, 8 at %d%% of the backbeat", gh10 * 100 / sn, gh8 * 100 / sn);
+    hat_run(GS_JBFUNK, DM_STYLE, 120, 0);
+    eng_set(F_HAT_DENS, 3, vnow);
+    pf_run(3 * 384);
+    for (b = bad = 0; b < 3; b++)
+        bad += (lane_bits(CH, b, 6) & 0x2080) != 0;
+    CHECK(!bad, "James Brown: a closed hat on its open ones with Hat density in %d bars", bad);
+    /* ... and the whole band stops with the drums: no note starts or goes on in the last eighth; the bass on the One loud */
+    for (k = 0; k < 2; k++) {
+        int acc = 0, on = 0, ons = 0;
+        int64_t held[16][128];
+        memset(held, 0, sizeof held);
+        pf_begin(GS_JBFUNK);
+        eng_set(F_PART(GP_BASS, PF_DEV), DV_GENERIC, vnow);
+        eng_set(F_PART(GP_CHORD, PF_MODE), k ? CM_PAD : CM_STYLE, vnow);
+        pf_run(8 * 384);
+        for (i = bad = 0; i < nlog; i++) {
+            const int64_t pos = (log_[i].t - pf_t0) / pf_per;
+            const int st = log_[i].m[0] & 0xF0, c = log_[i].m[0] & 15, d1 = log_[i].m[1];
+            if (log_[i].n != 3 || (st != 0x90 && st != 0x80))
+                continue;
+            if (st == 0x90 && log_[i].m[2]) {
+                held[c][d1] = pos + 1;
+                bad += (pos % 1536) >= 1152 + 336 - 6 && (pos % 1536) < 1530;
+                if (c == GP_BASS + 1 && pos % 384 <= 6)
+                    ons++, acc += log_[i].m[2] >= 110;
+            } else if (held[c][d1]) {
+                const int64_t from = held[c][d1] - 1;
+                on += from / 1536 == pos / 1536 && from % 1536 < 1152 + 336 && pos % 1536 > 1152 + 336 + 2;
+                on += from / 1536 != pos / 1536;
+                held[c][d1] = 0;
+            }
+        }
+        CHECK(!bad && !on, "James Brown's stop (chords %s): %d notes start in it, %d sound through it", k ? "held" : "short", bad, on);
+        CHECK(ons >= 6 && acc == ons, "James Brown's bass: %d of %d Ones accented", acc, ons);
+    }
+    /* New jazz: eight bars on the grid, eight with the snare early and every beat's swing its own; the bass never moves */
+    hat_run(GS_NEWJAZZ, DM_STYLE, 64, 0);
+    eng_set(F_PART(GP_BASS, PF_ON), 1, vnow);
+    pf_run(32 * 384);
+    {
+        int off = 0, early = 0, ne = 0, nb = 0, sw_lo = 99, sw_hi = -99;
+        for (i = 0; i < nlog; i++) {
+            const int64_t pos = (log_[i].t - pf_t0) / pf_per;
+            const int bar = (int)(pos / 384), d = (int)((pos + 12) % 24) - 12, step = (int)((pos + 12) / 24 % 16);
+            if (log_[i].n != 3 || (log_[i].m[0] & 0xF0) != 0x90 || !log_[i].m[2] || bar >= 32)
+                continue;
+            if (log_[i].m[0] == 0x94)
+                nb++, off += d != 0;
+            else if (log_[i].m[0] == 0x91 && !(bar & 8))
+                off += abs(d) > 2;
+            else if (log_[i].m[0] == 0x91 && log_[i].m[1] == SN && step == 4 && log_[i].m[2] > 100)
+                ne++, early += d >= -9 && d <= -5;
+            else if (log_[i].m[0] == 0x91 && log_[i].m[1] == CH && (step & 1))
+                sw_lo = d < sw_lo ? d : sw_lo, sw_hi = d > sw_hi ? d : sw_hi;
+        }
+        CHECK(!off && nb > 40, "New jazz: %d hits off the grid in the straight bars or the bass (%d notes)", off, nb);
+        CHECK(ne >= 10 && early == ne, "New jazz: %d of %d snares early in Dilla time", early, ne);
+        CHECK(sw_lo <= 4 && sw_hi >= 8, "New jazz's uneven swing: %d to %d subticks", sw_lo, sw_hi);
+    }
+    /* Old School B, every bar alike: kick 1 2 11, snare 5 8 13, clap 3 6 9 12 about half as loud; no hats, no cowbell */
+    hat_run(GS_OLDSCHOOLB, DM_STYLE, 64, 8);
+    for (b = bad = 0, hi = lo = 0, n = 0; b < 8; b++) {
+        if (b % 4 == 3)
+            continue;
+        bad += lane_bits(KK, b, 6) != 0x403 || lane_bits(SN, b, 6) != 0x1090 || lane_bits(CP, b, 6) != 0x924 ||
+               lane_bits(CH, b, 6) || lane_bits(OH, b, 6) || lane_bits(CB, b, 6);
+        for (k = 4; k <= 12; k++) {
+            const int v = step_vel(SN, b, k, 6), c = step_vel(CP, b, k, 6);
+            bad += (v && abs(v - 116) > 2) || (c && abs(c - 69) > 2);
+        }
+    }
+    CHECK(!bad, "Old School B: %d bars or hits off the measured pattern", bad);
+    /* Dilla's kick leaves the sixteenth before a snare alone; Punk-funk's cowbell */
+    hat_run(GS_DILLA, DM_STYLE, 127, 16);
+    for (b = bad = 0; b < 16; b++)
+        if (b % 4 != 3)
+            for (k = 3; k <= 11; k += 8)
+                bad += dilla_kick(k) != '0';
+    for (bb = 0; bb < 64; bb++)
+        bad += dilla_kick(3) != '0' || dilla_kick(11) != '0';
+    CHECK(!bad, "Dilla: a kick on the sixteenth before a snare in %d bars", bad);
+    hat_run(GS_PUNKFUNK, DM_STYLE, 64, 4);
+    for (i = n = lo = 0; i < nlog; i++)
+        if (log_[i].n == 3 && log_[i].m[0] == 0x91 && log_[i].m[2] && log_[i].m[1] == CB)
+            n++, lo += log_[i].m[2];
+    CHECK(n > 20 && abs(lo / n - 70) <= 3, "Punk-funk's cowbell: %d hits at %d", n, n ? lo / n : 0);
+    printf("0.19.0: batch [F] ok\n");
+}
+
 int main(void)
 {
     test_ranges();
@@ -3871,6 +4004,7 @@ int main(void)
     test_cowb_080();
     test_style_inst_089();
     test_acc_018();
+    test_batch_f_0190();
     test_panic();
     printf(fails ? "FAILED (%d)\n" : "ok\n", fails);
     free(log_);

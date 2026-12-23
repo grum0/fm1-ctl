@@ -93,3 +93,6 @@ GS_FREESTYLE	Tanzbär: syncopated kick, gated snare on the MIDIverb; Simmons zap
 GS_PUNKFUNK	Tanzbär: stiff, dry kit; cowbell and congas up front	Hades: dry, plucky riff (held for 8 bars)	JV 1: thin, scratchy clav stabs	Monologue: sparse and short (the lead is almost silent)	JV 2: Wurlitzer	-	# Punk-funk
 GS_ACIDTECH	Tanzbär: hard four on the floor, open hats, claps	MB-33: the 303 line through the RAT and the Lust delay; cutoff and resonance by hand	JV 1: sparse house-chord stab	Off	JV 2: dark pad	-	# Acid techno
 GS_DISCO	Tanzbär: four on the floor, off-beat open hats, claps	Hades: octave-jumping disco bass	JV 1: chicken-scratch clav	JV 1: brass section	JV 1: harp run (arp); JV 2: strings (Marble)	-	# Classic disco
+GS_JBFUNK	ST-224 kit (dry, tight funk kit) or break (Funky Drummer)	Hades: short, plucky fingered bass, the One accented	JV 1: scratchy clav, very short	JV 1: brass section stabs	JV 2: organ	-	# James Brown funk
+GS_NEWJAZZ	ST-224 kit (dry snare, loose hats)	Hades: warm, round, on the grid	JV 1: jazz Rhodes	Monologue: soft lead, filter low (#1 Soulquarians)	Volca FM: mellow FM piano fragments (#1 Dilla EP)	-	# New jazz
+GS_OLDSCHOOLB	Tanzbär: punchy kick, hard snare, soft claps; no hats	MBase: boom doubling the kick	JV 1: orchestra hit	Monologue: gritty square riff (#11 Old School)	Off	-	# Old School B

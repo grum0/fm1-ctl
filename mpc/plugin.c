@@ -140,6 +140,7 @@ enum {
     P_LNOTE0, P_LNOTE_LAST = P_LNOTE0 + L_SIM1 - 1,   /* 0.7.3: the note of each kit lane, Kick .. Cymbal (Simmons: above) */
     P_COWBCH, P_COWBOCT,                                /* 0.7.4: the cowbell's own channel (pitched notes) and octave */
     P_HATLEVEL,                                         /* 0.9.0: a trim on every hat's level, percent */
+    P_STYLES,                                           /* 0.10.0: the style, on a scale with room to grow (below) */
     NPAR
 };
 
@@ -182,9 +183,17 @@ static const char *const PAR_NAME[NPAR] = {
     "Kick note", "Snare note", "Rim note", "Clap note", "CH hat note", "OH hat note", "Lo tom note", "Hi tom note",
     "Lo conga nt", "Hi conga nt", "Cowbell note", "Claves note", "Cymbal note",
     "Cowbell ch", "Cowbell oct",
-    "Hat level"
+    "Hat level", "Styles"
 };
-static const int PAR_STEPS[NPAR] = { 3, 3, 16, 16, 16, 16, 5, 1, 2, 41, 2, 3, 8, 3, 4, 2, 2, GEN_NSTYLES, 12, 2, 10000, 5,
+/* 0.10.0: a host keeps a parameter as a fraction of its range, so three styles more on Style's 89 steps would have moved
+ * recorded automation and Q-Link values to other styles (from the 16th on), and the Hip-hop and Funk pickers' too. So
+ * Style and the nine genre pickers stay as released, on the first 89 styles; Styles, appended, is the one the page and
+ * the Q-Links use: 128 steps for good, the styles from 0. They follow each other. A new style is shown by Styles only:
+ * Style then rests on its last step (with the playing style's name), the pickers on "-". */
+#define OLD_NSTYLES 89
+#define STYLE_STEPS 128
+_Static_assert(GEN_NSTYLES <= STYLE_STEPS && GEN_NSTYLES >= OLD_NSTYLES, "the Styles parameter's scale");
+static const int PAR_STEPS[NPAR] = { 3, 3, 16, 16, 16, 16, 5, 1, 2, 41, 2, 3, 8, 3, 4, 2, 2, OLD_NSTYLES, 12, 2, 10000, 5,
                                      /* 0.4.0: from the engine's ranges at load (g_steps) */ };
 
 /* 0.4.0: plugin parameters that are GEN-1 settings one to one (value = the engine's low end + the step). The
@@ -290,7 +299,7 @@ static const char *const DSET_TXT[GEN_NDSET] = { "All", "Kit", "Simmons", "Kick"
 static int par_for(int id, int val, int *par, int *k)
 {
     if (id == F_STYLE)
-        *par = P_STYLE, *k = val;
+        *par = P_STYLES, *k = val < GEN_NSTYLES ? val : GEN_NSTYLES - 1;
     else if (id == F_ROOT)
         *par = P_KEY, *k = val;
     else if (id == F_MINOR)
@@ -558,9 +567,10 @@ static void genre_follow(Inst *s, int style)
 {
     style = style < 0 ? 0 : style % GEN_NSTYLES;
     const int c = gen_style_cat(style) % GEN_NCATS;
+    par_set(s, P_STYLE, style < OLD_NSTYLES ? style : OLD_NSTYLES - 1);   /* (0.10.0) */
     par_set(s, P_GENRE, c);
     for (int g = 0; g < GEN_NCATS; g++)
-        par_set(s, P_GSTYLE0 + g, g == c ? g_style_pos[style] + 1 : 0);
+        par_set(s, P_GSTYLE0 + g, g == c && style < OLD_NSTYLES ? g_style_pos[style] + 1 : 0);
 }
 static int32_t st_get(const Inst *s, int i) { return __atomic_load_n(&s->st[i], __ATOMIC_RELAXED); }
 static void st_set(Inst *s, int i, int32_t v) { __atomic_store_n(&s->st[i], v, __ATOMIC_RELAXED); }
@@ -1027,7 +1037,7 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
         /* the page's changes; not in a block where a preset was picked meanwhile (0.5.1: the host's thread sets the
          * preset's page at once, and the preset itself comes in with the next block, at its bar line) */
         if (!__atomic_load_n(&s->prog_req, __ATOMIC_ACQUIRE)) {
-            if (par_get(s, P_STYLE) != s->applied[P_STYLE]) br_set(F_STYLE, s->applied[P_STYLE] = par_get(s, P_STYLE), block_ns);
+            if (par_get(s, P_STYLES) != s->applied[P_STYLES]) br_set(F_STYLE, s->applied[P_STYLES] = par_get(s, P_STYLES), block_ns);
             if (par_get(s, P_KEY) != s->applied[P_KEY]) br_set(F_ROOT, s->applied[P_KEY] = par_get(s, P_KEY), block_ns);
             if (par_get(s, P_SCALE) != s->applied[P_SCALE]) br_set(F_MINOR, (s->applied[P_SCALE] = par_get(s, P_SCALE)) == 0, block_ns);
             if (par_get(s, P_SEED) != s->applied[P_SEED]) br_set(F_SEED, s->applied[P_SEED] = par_get(s, P_SEED), block_ns);
@@ -1041,8 +1051,8 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
             }
             const int steps = __atomic_exchange_n(&s->pad_style, 0, __ATOMIC_RELAXED) % GEN_NSTYLES;
             if (steps) {
-                par_set(s, P_STYLE, (par_get(s, P_STYLE) + steps + GEN_NSTYLES) % GEN_NSTYLES);
-                br_set(F_STYLE, s->applied[P_STYLE] = par_get(s, P_STYLE), block_ns);
+                par_set(s, P_STYLES, (par_get(s, P_STYLES) + steps + GEN_NSTYLES) % GEN_NSTYLES);
+                br_set(F_STYLE, s->applied[P_STYLES] = par_get(s, P_STYLES), block_ns);
             }
             const int mu = __atomic_load_n(&s->pad_mute, __ATOMIC_RELAXED) & 0x7F,
                       so = __atomic_load_n(&s->pad_solo, __ATOMIC_RELAXED) & 0x7F;
@@ -1051,9 +1061,9 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
             if (so != s->solo_sent)
                 br_set(F_PART_SOLO, s->solo_sent = so, block_ns);
             /* 0.5.7: the genre pickers follow Style however it moved (pads, programs, presets, a restore) */
-            if (par_get(s, P_STYLE) != __atomic_load_n(&s->genre_style, __ATOMIC_RELAXED)) {
-                genre_follow(s, par_get(s, P_STYLE));
-                __atomic_store_n(&s->genre_style, par_get(s, P_STYLE), __ATOMIC_RELAXED);
+            if (par_get(s, P_STYLES) != __atomic_load_n(&s->genre_style, __ATOMIC_RELAXED)) {
+                genre_follow(s, par_get(s, P_STYLES));
+                __atomic_store_n(&s->genre_style, par_get(s, P_STYLES), __ATOMIC_RELAXED);
             }
             const int ld = __atomic_exchange_n(&s->lock_dirty, 0, __ATOMIC_ACQ_REL);
             for (int l = 0; l < GEN_NLANES && ld; l++)   /* (0.6.2: the grid's locks, at once as the app's grid) */
@@ -1358,7 +1368,7 @@ static void write_report(Inst *s, worker_t *w, long uptime_ms)
     fprintf(f, "source: %s%s; GEN-1 style %s, key %s %s, seed %d, band %s\n",
             SOURCE_TXT[par_get(s, P_SOURCE) & 1],
             (par_get(s, P_SOURCE) == 1 && !__atomic_load_n(&s->owner, __ATOMIC_ACQUIRE)) ? " (another copy has the engine: silent)" : "",
-            gen_style_name(par_get(s, P_STYLE)), KEY_TXT[par_get(s, P_KEY) % 12], SCALE_TXT[par_get(s, P_SCALE) & 1],
+            gen_style_name(par_get(s, P_STYLES)), KEY_TXT[par_get(s, P_KEY) % 12], SCALE_TXT[par_get(s, P_SCALE) & 1],
             par_get(s, P_SEED), BAND_TXT[par_get(s, P_BAND) % 5]);
     fprintf(f, "settings: Timing %s, Delay %d ms, Pattern %s, Routing %s, Parts %s, channels A%d B%d C%d D%d\n",
             TIMING_TXT[par_get(s, P_TIMING) & 1], par_get(s, P_DELAY), PATTERN_TXT[par_get(s, P_PATTERN) & 1],
@@ -1738,13 +1748,17 @@ static void set_parameter(AEffect *e, int32_t i, float v)
     if (i >= P_GSTYLE0 && i <= P_GSTYLE_LAST && k != par_get(s, i)) {
         if (k > 0 && k <= g_cat_n[i - P_GSTYLE0]) { /* (0.5.7: a style picked in a genre's list sets Style) */
             const int st = g_cat_style[i - P_GSTYLE0][k - 1];
-            par_set(s, P_STYLE, st);
+            par_set(s, P_STYLES, st);
             genre_follow(s, st);
         }
         return;
     }
-    if (i == P_STYLE && k != par_get(s, P_STYLE))
+    if (i == P_STYLES && k >= GEN_NSTYLES)      /* (0.10.0: the room left on its scale: the last style) */
+        k = GEN_NSTYLES - 1;
+    if ((i == P_STYLE || i == P_STYLES) && k != par_get(s, i)) {
+        par_set(s, P_STYLES, k);
         genre_follow(s, k);
+    }
     if (i >= P_INST0 && i <= P_INST_LAST && k != par_get(s, i))
         par_set(s, P_CH_DRUMS + (i - P_INST0), INST[k % NINST].chan - 1);   /* (0.5.7: its channel, as the app) */
     if (i == P_GRID_LANE && k != par_get(s, i)) {
@@ -1835,6 +1849,8 @@ static void param_text(Inst *s, int i, char *dst)
             snprintf(b, sizeof b, v ? "%d" : "Drums", v);
         else if (i == P_COWBOCT)                   /* (0.7.4: the octave of its notes: C3 + 12 x this) */
             snprintf(b, sizeof b, "C%d", 3 + v);
+        else if (i == P_STYLES)                    /* (0.10.0) */
+            snprintf(b, sizeof b, "%s", v < GEN_NSTYLES ? gen_style_short(v) : "-");
         else if (i == P_HATLEVEL)                  /* (0.9.0) */
             snprintf(b, sizeof b, v ? "%+d%%" : "0%%", v);
         else if (i <= P_FLAIR_LAST || (i >= P_GLEN0 && i <= P_GROT_LAST) || (i == P_MBTUNE && v))
@@ -1899,7 +1915,9 @@ static void param_text(Inst *s, int i, char *dst)
     case P_CV_TIME: snprintf(b, sizeof b, "%s", TIME_TXT[k & 3]); break;
     case P_REPORT: snprintf(b, sizeof b, "%s", k ? "On" : "Off"); break;
     case P_SOURCE: snprintf(b, sizeof b, "%s", SOURCE_TXT[k & 1]); break;
-    case P_STYLE: snprintf(b, sizeof b, "%s", gen_style_short(k)); break;   /* (0.5.2: 12 characters at most) */
+    case P_STYLE:                               /* (0.5.2: 12 characters at most) */
+        snprintf(b, sizeof b, "%s", gen_style_short(k == OLD_NSTYLES - 1 && par_get(s, P_STYLES) > k ? par_get(s, P_STYLES) : k));
+        break;
     case P_GENRE: snprintf(b, sizeof b, "%s", GENRE_TXT[k % GEN_NCATS]); break;
     case P_GRID_LANE: snprintf(b, sizeof b, "%s", gen_lane_name(k)); break;
     case P_SND_INST: snprintf(b, sizeof b, "%s", INST[k % NINST].name); break;
@@ -2105,6 +2123,10 @@ static void set_chunk(Inst *s, const char *data, intptr_t size)
             par_for(EMAP[m].id, s->pend_vals[EMAP[m].id], &par, &k))
             par_set(s, par, k);
     }
+    if (!saw_par[P_STYLES])                     /* (0.10.0: a state from before: Style is the style) */
+        par_set(s, P_STYLES, par_get(s, P_STYLE));
+    else if (par_get(s, P_STYLES) >= GEN_NSTYLES)
+        par_set(s, P_STYLES, GEN_NSTYLES - 1);
     __atomic_store_n(&s->genre_style, -1, __ATOMIC_RELAXED);   /* (0.5.7: the pickers follow the restored Style) */
     snd_load(s, par_get(s, P_SND_INST));       /* (0.5.8: the slots as the state's controls; sent after the restore) */
     for (int l = 0; l < GEN_NLANES; l++) {      /* (0.6.2: the state's locks, this copy's from now on) */
@@ -2190,7 +2212,7 @@ static void set_program(Inst *s, int idx)
             if (best >= 0)
                 par_set(s, P_INST0 + p, best);
         }
-        genre_follow(s, par_get(s, P_STYLE));
+        genre_follow(s, par_get(s, P_STYLES));
         grid_load(s, par_get(s, P_GRID_LANE));
         rep_sync(s);                            /* (0.5.9: hosts read the parameters again after a program change) */
         __atomic_store_n(&s->prog_req, idx, __ATOMIC_RELEASE);
@@ -2198,7 +2220,7 @@ static void set_program(Inst *s, int idx)
     }
     for (int st = 0; st < GEN_NSTYLES; st++)
         if (!strcmp(gen_style_short(st), PROGRAMS[idx])) {
-            par_set(s, P_STYLE, st);
+            par_set(s, P_STYLES, st);
             genre_follow(s, st);
             rep_sync(s);
             break;
@@ -2370,8 +2392,13 @@ __attribute__((visibility("default"))) AEffect *VSTPluginMain(audioMasterCallbac
             g_cat_style[c][g_cat_n[c]++] = (uint8_t)st;
         }
         g_steps[P_GENRE] = GEN_NCATS;
-        for (int c = 0; c < GEN_NCATS; c++)
-            g_steps[P_GSTYLE0 + c] = g_cat_n[c] + 1;
+        for (int c = 0; c < GEN_NCATS; c++) {     /* (0.10.0: a genre's first 89 only; the enum's later ones come after) */
+            int n89 = 0;
+            for (int j = 0; j < g_cat_n[c]; j++)
+                n89 += g_cat_style[c][j] < OLD_NSTYLES;
+            g_steps[P_GSTYLE0 + c] = n89 + 1;
+        }
+        g_steps[P_STYLES] = STYLE_STEPS;
         int ours[ENG_NINST], n = 0;              /* (each of the core's instruments' place here, -1 the app's own) */
         for (int j = 0; j < ENG_NINST; j++) {   /* (0.6.6: the core's instrument list; 0.8.1: the app's own left out) */
             ours[j] = -1;
@@ -2448,11 +2475,11 @@ __attribute__((visibility("default"))) AEffect *VSTPluginMain(audioMasterCallbac
         s->par[P_ON0 + p] = (int)(BAND_PARTS[s->par[P_BAND] % 5] >> p & 1u);
     for (int i = 0; i < NPAR; i++)
         s->applied[i] = -1;
-    s->par[P_STYLE] = g_def[F_STYLE];       /* (cached: reading a default touches the engine, which may be playing) */
+    s->par[P_STYLES] = g_def[F_STYLE];      /* (cached: reading a default touches the engine, which may be playing) */
     s->par[P_KEY] = g_def[F_ROOT];
     s->par[P_SCALE] = g_def[F_MINOR] ? 0 : 1;
     s->par[P_SEED] = g_def[F_SEED] % 10000;
-    genre_follow(s, s->par[P_STYLE]);       /* (0.5.7) */
+    genre_follow(s, s->par[P_STYLES]);      /* (0.5.7) */
     if (!g_pdef_ok) {
         g_pdef_ok = 1;
         memcpy(g_pdef, s->par, sizeof g_pdef);

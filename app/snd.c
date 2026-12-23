@@ -491,6 +491,9 @@ static const float PAD_PLACE[16] = {0.50f, 0.50f, 0.52f, 0.45f, 0.58f, 0.58f, 0.
  * fraction of a dB off the one before, as a player's are. (0.18.0: the metal follows its level as the other pads do,
  * and darkens less, from 3 kHz: the hats are now written with their own dynamics, and the steeper law on top lost
  * the soft ones.) These are the metal pads' tails at the loudest (ms to -40 dB; 0 none) */
+/* 0.19.0 (Grumo: "the open hat on the kits is a bit loud"): the open hat's trim per kit. Measured at one level, its
+ * loudest 50 ms stood 2 to 11 dB over the closed hat's; 0.71 is -3 dB, 0.63 -4 dB */
+static const float OPEN_HAT[SNDK_NKITS] = {0.71f, 0.63f, 0.71f, 0.71f, 0.71f, 0.71f, 0.63f, 0.71f, 0.71f};
 static const uint16_t PAD_TAIL[16] = {0, 0, 0, 0, 400, 1200, 2500, 0, 0, 0, 0, 0, 0, 0, 400, 0};
 
 int snd_kits(int what) { return what == 0 ? SNDK_NSAMPLES : what == 1 ? SNDK_NKITS : what == 2 ? SNDK_NBREAKS : 0; }
@@ -711,6 +714,8 @@ static void pad_hit(snd_t *s, int pad, int vel)
         s->vary = s->vary * 1664525u + 1013904223u;
         r2 = (float)(int32_t)s->vary * (1.0f / 2147483648.0f);
         v->gain = SAMPLER_GAIN * l * sqrtf(l) * (1.0f + 0.06f * r2);
+        if (pad == 5)
+            v->gain *= OPEN_HAT[s->scc[SND_CC_KIT] % SNDK_NKITS];
         v->step *= exp2f((PAD_TAIL[pad] ? 22.0f : 8.0f) * r1 * (1.0f / 1200.0f));
         if (fc < 0.4f * (float)s->rate)
             v->lpa = 1.0f - expf(-6.2831853f * fc * s->inv);

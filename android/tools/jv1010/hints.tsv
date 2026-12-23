@@ -90,3 +90,6 @@ GS_FREESTYLE	9	14	-	-	# Latin freestyle
 GS_PUNKFUNK	4	3	-	-	# Punk-funk
 GS_ACIDTECH	16	9	-	-	# Acid techno
 GS_DISCO	4	8	15	13	# Classic disco
+GS_JBFUNK	4	6	-	13	# James Brown funk
+GS_NEWJAZZ	1	3	-	-	# New jazz
+GS_OLDSCHOOLB	14	13	-	-	# Old School B

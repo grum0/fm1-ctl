@@ -80,6 +80,7 @@ static void one(const char *dir, const char *name)
     e->dispatcher(e, effSetChunk, 0, (intptr_t)sn, old, 0.0f);
     blocks(e, 40);
     Inst *s = self(e);
+    const int had_styles = strstr(pars, "Styles\t") != NULL;   /* (0.10.0 on) */
     const int had_hat = strstr(pars, "Hat level\t") != NULL;    /* (0.9.0 on) */
     const int had_grid = strstr(pars, "Grid lane\t") != NULL;   /* (0.6.2 on; before strtok cuts it up) */
 
@@ -106,6 +107,8 @@ static void one(const char *dir, const char *name)
         seen++;
     }
     CHECK(seen >= 30, "only %d parameters compared", seen);
+    CHECK(had_styles || (par_get(s, P_STYLES) == par_get(s, P_STYLE) && par_get(s, P_STYLES) < OLD_NSTYLES),
+          "Styles %d, Style %d in a project from before it", par_get(s, P_STYLES), par_get(s, P_STYLE));
     CHECK(had_hat || (br_get(F_HAT_LEVEL) == 0 && g_lo[P_HATLEVEL] + par_get(s, P_HATLEVEL) == 0),
           "Hat level %d in a project from before it", br_get(F_HAT_LEVEL));
 

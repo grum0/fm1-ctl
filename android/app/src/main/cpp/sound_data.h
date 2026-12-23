@@ -5,7 +5,7 @@
 #pragma once
 #include "gen.h"
 
-#define SOUND_NSTYLES 89
+#define SOUND_NSTYLES 92
 _Static_assert(SOUND_NSTYLES == GEN_NSTYLES, "sound_data.h: run make_sounds.py");
 /* per style, in the style enum's order: drums, bass and melodic kick, chords, lead, arp / Marble, note ("" = none) */
 static const char *const SOUND_HINT[SOUND_NSTYLES][6] = {
@@ -98,6 +98,9 @@ static const char *const SOUND_HINT[SOUND_NSTYLES][6] = {
     /* PUNKFUNK */ {"Tanzbär: stiff, dry kit; cowbell and congas up front", "Hades: dry, plucky riff (held for 8 bars)", "JV 1: thin, scratchy clav stabs", "Monologue: sparse and short (the lead is almost silent)", "JV 2: Wurlitzer", ""},
     /* ACIDTECH */ {"Tanzbär: hard four on the floor, open hats, claps", "MB-33: the 303 line through the RAT and the Lust delay; cutoff and resonance by hand", "JV 1: sparse house-chord stab", "Off", "JV 2: dark pad", ""},
     /* DISCO */ {"Tanzbär: four on the floor, off-beat open hats, claps", "Hades: octave-jumping disco bass", "JV 1: chicken-scratch clav", "JV 1: brass section", "JV 1: harp run (arp); JV 2: strings (Marble)", ""},
+    /* JBFUNK */ {"ST-224 kit (dry, tight funk kit) or break (Funky Drummer)", "Hades: short, plucky fingered bass, the One accented", "JV 1: scratchy clav, very short", "JV 1: brass section stabs", "JV 2: organ", ""},
+    /* NEWJAZZ */ {"ST-224 kit (dry snare, loose hats)", "Hades: warm, round, on the grid", "JV 1: jazz Rhodes", "Monologue: soft lead, filter low (#1 Soulquarians)", "Volca FM: mellow FM piano fragments (#1 Dilla EP)", ""},
+    /* OLDSCHOOLB */ {"Tanzbär: punchy kick, hard snare, soft claps; no hats", "MBase: boom doubling the kick", "JV 1: orchestra hit", "Monologue: gritty square riff (#11 Old School)", "Off", ""},
 };
 
 /* (0.13.0) the Volca FM program (1-32, the GEN-1 Styles bank) each style names for its chords, lead and
@@ -192,6 +195,9 @@ static const uint8_t SOUND_FMPROG[SOUND_NSTYLES][3] = {
     /* PUNKFUNK */ {0, 0, 0},
     /* ACIDTECH */ {0, 0, 0},
     /* DISCO */ {0, 0, 0},
+    /* JBFUNK */ {0, 0, 0},
+    /* NEWJAZZ */ {0, 0, 1},
+    /* OLDSCHOOLB */ {0, 0, 0},
 };
 
 /* (0.17.0) each part's built-in instrument when instruments follow the style (an index into the instrument
@@ -287,4 +293,7 @@ static const uint8_t SOUND_INST[SOUND_NSTYLES][7] = {
     /* PUNKFUNK */ {10, 16, 15, 18, 14, 13, 17},   /* gen1drums gen1jv gen1fm gen1hades gen1lead gen1kick gen1jvb */
     /* ACIDTECH */ {10, 16, 15, 12, 14, 13, 17},   /* gen1drums gen1jv gen1fm gen1bass gen1lead gen1kick gen1jvb */
     /* DISCO */ {10, 16, 15, 18, 17, 13, 19},   /* gen1drums gen1jv gen1fm gen1hades gen1jvb gen1kick gen1fm2 */
+    /* JBFUNK */ {11, 16, 15, 18, 17, 13, 19},   /* gen1kits gen1jv gen1fm gen1hades gen1jvb gen1kick gen1fm2 */
+    /* NEWJAZZ */ {11, 16, 15, 18, 14, 13, 19},   /* gen1kits gen1jv gen1fm gen1hades gen1lead gen1kick gen1fm2 */
+    /* OLDSCHOOLB */ {10, 16, 15, 12, 14, 13, 17},   /* gen1drums gen1jv gen1fm gen1bass gen1lead gen1kick gen1jvb */
 };

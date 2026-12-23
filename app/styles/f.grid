@@ -1,0 +1,21 @@
+# Batch [F] (0.19.0): the style accuracy round's three new styles, from fm1-build-status.md. James Brown funk and Old
+# School B are measured from the records (gen1-style-accuracy.md), New jazz is Claude's own design. How loud each hit
+# is: LEVELS in gen.c, for the lanes listed there.
+
+style JBFUNK
+kick     X.X. .... 4.X. .X..
+snare    .... X..x .r.. X..x
+chat     rrrr rrX. rrrr r.Xr
+ohat     .... ...r .... .X..
+
+style NEWJAZZ
+kick     X... ...x ..6. .5..
+snare    ..o. X..o .o.. X.o.
+rim      .... .... ...o ....
+chat     x.xx x.xo x.xx x.x.
+ohat     .... .... .... ...4
+
+style OLDSCHOOLB
+kick     XX.. .... ..X. ....
+snare    .... X..X .... X...
+clap     ..X. .X.. X..X ....

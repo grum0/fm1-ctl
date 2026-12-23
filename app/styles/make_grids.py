@@ -5,7 +5,7 @@
 
 A lane string is 16 weights, as gen.c reads them (wdec): '0' rest, '1'..'9' a hit of that weight, 'a'..'e' a ghost
 of weight 5..9. From the grids: X -> 9 (accent), x -> 7 (hit), r -> 8 (a hit the style's ratchets may double),
-o -> b (ghost), . -> 0."""
+o -> b (ghost), . -> 0; a digit 1..6 is that weight, a hit that only plays now and then (0.19.0)."""
 import glob, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -13,7 +13,7 @@ OUT = os.path.join(HERE, '..', 'style_grids.h')
 LANES = {'kick': 'L_KICK', 'snare': 'L_SNARE', 'rim': 'L_RIM', 'clap': 'L_CLAP', 'chat': 'L_CHH', 'ohat': 'L_OHH',
          'tom': 'L_TOML', 'conga': 'L_CONGH', 'cowbell': 'L_COWB', 'claves': 'L_CLAVE', 'cymbal': 'L_CYM',
          'zap': 'L_SIM1', 'noise': 'L_SIM2'}
-CODE = {'X': '9', 'x': '7', 'r': '8', 'o': 'b', '.': '0'}
+CODE = {'X': '9', 'x': '7', 'r': '8', 'o': 'b', '.': '0', **{d: d for d in '123456'}}
 
 
 def parse(path):
@@ -31,7 +31,7 @@ def parse(path):
             sys.exit('%s:%d: expected "style NAME" or a lane (%s)' % (path, n, ' '.join(LANES)))
         steps = ''.join(words[1:])
         if len(steps) != 16 or any(c not in CODE for c in steps):
-            sys.exit('%s:%d: a lane is 16 steps of X x r o .' % (path, n))
+            sys.exit('%s:%d: a lane is 16 steps of X x r o . or 1-6' % (path, n))
         if any(l == words[0] for l, _ in cur[1]):
             sys.exit('%s:%d: lane %s twice' % (path, n, words[0]))
         cur[1].append((words[0], ''.join(CODE[c] for c in steps)))

@@ -11,8 +11,8 @@ static int fails;
 
 static VstTimeInfo ti;
 
-static int automated[200], updates;   /* 0.5.9: what the plugin reported (from its worker thread) */
-static float reported[200];           /* 0.6.7: the last value reported */
+static int automated[512], updates;   /* 0.5.9: what the plugin reported (from its worker thread) */
+static float reported[512];           /* 0.6.7: the last value reported */
 
 static float rep_of(int i)
 {
@@ -24,7 +24,7 @@ static float rep_of(int i)
 static intptr_t host(AEffect *e, int32_t op, int32_t idx, intptr_t val, void *ptr, float opt)
 {
     (void)val; (void)ptr;
-    if (op == 0 && idx >= 0 && idx < 200) {
+    if (op == 0 && idx >= 0 && idx < 512) {
         __atomic_store(&reported[idx], &opt, __ATOMIC_RELAXED);
         __atomic_fetch_add(&automated[idx], 1, __ATOMIC_RELAXED);
         e->setParameter(e, idx, opt);   /* (0.6.7: as the MPC does, from inside audioMasterAutomate) */
@@ -85,7 +85,7 @@ int main(void)
     CHECK(e && e->magic == kEffectMagic && e->object && e->resvd2 == 0, "identity");
     if (!e)
         return 1;
-    CHECK(e->numParams == NPAR && NPAR == 247 && P_HATLEVEL == 246 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
+    CHECK(e->numParams == NPAR && NPAR == 248 && P_HATLEVEL == 246 && P_STYLES == 247 && e->numInputs == 0 && e->numOutputs == 2 && e->uniqueID == PT_UID, "shape");
     CHECK(e->processReplacing && e->setParameter && e->getParameter && e->process, "functions");
 
     char buf[64];
@@ -165,7 +165,7 @@ int main(void)
     {
         int longest = 0;
         for (int st = 0; st < GEN_NSTYLES; st++) {
-            e->setParameter(e, P_STYLE, (float)st / (float)(GEN_NSTYLES - 1));
+            e->setParameter(e, P_STYLES, (float)st / (float)(STYLE_STEPS - 1));
             e->dispatcher(e, effGetParamDisplay, P_STYLE, 0, buf, 0.0f);
             if ((int)strlen(buf) > longest)
                 longest = (int)strlen(buf);
@@ -194,7 +194,7 @@ int main(void)
     {
         e->setParameter(e, P_SOURCE, 1.0f);
         e->setParameter(e, P_BAND, 1.0f);   /* all 7 parts */
-        e->setParameter(e, P_STYLE, 3.0f / (float)(GEN_NSTYLES - 1));
+        e->setParameter(e, P_STYLES, 3.0f / (float)(STYLE_STEPS - 1));
         CHECK(s->owner, "the first copy has the engine");
         unsigned long before = s->out.sent + s->out.failed;
         int loud = 0, first_st = -1;
@@ -255,12 +255,12 @@ int main(void)
                       strstr(saved, "\nengine.PHRASE=2\n") && !strstr(saved, "engine.TEMPO=") &&
                       !strstr(saved, "plugin.Status"), "chunk text:\n%.400s", saved);
                 e->setParameter(e, P_SWING, 0.0f);
-                e->setParameter(e, P_STYLE, 5.0f / (float)(GEN_NSTYLES - 1));
+                e->setParameter(e, P_STYLES, 5.0f / (float)(STYLE_STEPS - 1));
                 br_set(F_PHRASE, 0, 0);
                 e->processReplacing(e, NULL, out, 128);
                 CHECK(br_get(F_STYLE) == 5 && br_get(F_SWING) == g_lo[P_SWING], "changed before restore");
                 e->dispatcher(e, effSetChunk, 0, (intptr_t)n, saved, 0.0f);
-                CHECK(par_get(s, P_SWING) == 10 && par_get(s, P_STYLE) == 3, "parameters restored at once");
+                CHECK(par_get(s, P_SWING) == 10 && par_get(s, P_STYLES) == 3, "parameters restored at once");
                 e->processReplacing(e, NULL, out, 128);
                 CHECK(br_get(F_STYLE) == 3 && br_get(F_SWING) == g_lo[P_SWING] + 10 && br_get(F_PHRASE) == 2 &&
                       br_get(F_PART(GP_DRUMS, PF_DENS)) == 100, "engine restored: style %d swing %d phrase %d",
@@ -280,7 +280,7 @@ int main(void)
             e->dispatcher(e, effSetChunk, 0, (intptr_t)(sizeof old - 1), (void *)old, 0.0f);
             e->processReplacing(e, NULL, out, 128);
             e->dispatcher(e, effSetChunk, 0, 5, (void *)"junk\n", 0.0f);
-            CHECK(par_get(s, P_STYLE) == 7, "junk ignored");
+            CHECK(par_get(s, P_STYLES) == 7, "junk ignored");
             /* 0.5.5: the parts' own switches. A 0.5.4 state (no switches) keeps its exact parts: drums and lead,
              * which no Band plays alone; Band shows the nearest. The switches send their own; Band sets them. */
             {
@@ -326,16 +326,16 @@ int main(void)
             {
                 const int c = gen_style_cat(GS_ELECTRO);
                 CHECK(c == CAT_ELC && g_cat_n[c] >= 3 && g_cat_style[c][g_style_pos[GS_ELECTRO]] == GS_ELECTRO, "genre table");
-                const int st0 = par_get(s, P_STYLE);
+                const int st0 = par_get(s, P_STYLES);
                 e->setParameter(e, P_GENRE, (float)CAT_ELC / (float)(GEN_NCATS - 1));
-                CHECK(par_get(s, P_GENRE) == CAT_ELC && par_get(s, P_STYLE) == st0, "Genre alone changes no style");
+                CHECK(par_get(s, P_GENRE) == CAT_ELC && par_get(s, P_STYLES) == st0, "Genre alone changes no style");
                 const float v = (float)(g_style_pos[GS_ELECTRO] + 1) / (float)(g_steps[P_GSTYLE0 + c] - 1);
                 e->setParameter(e, P_GSTYLE0 + c, v);
                 int others = 0;
                 for (int g = 0; g < GEN_NCATS; g++)
                     others += g != c && par_get(s, P_GSTYLE0 + g) != 0;
-                CHECK(par_get(s, P_STYLE) == GS_ELECTRO && par_get(s, P_GENRE) == c && !others,
-                      "picked in the ELC list: style %d genre %d, %d other pickers set", par_get(s, P_STYLE),
+                CHECK(par_get(s, P_STYLES) == GS_ELECTRO && par_get(s, P_GENRE) == c && !others,
+                      "picked in the ELC list: style %d genre %d, %d other pickers set", par_get(s, P_STYLES),
                       par_get(s, P_GENRE), others);
                 e->dispatcher(e, effGetParamDisplay, P_GSTYLE0 + c, 0, buf, 0.0f);
                 CHECK(!strcmp(buf, "Electro"), "ELC picker text '%s'", buf);
@@ -343,7 +343,7 @@ int main(void)
                 CHECK(!strcmp(buf, "-"), "HIP picker text '%s'", buf);
                 e->processReplacing(e, NULL, out, 128);
                 CHECK(br_get(F_STYLE) == GS_ELECTRO, "the engine has Electro");
-                e->setParameter(e, P_STYLE, (float)GS_GFUNK / (float)(GEN_NSTYLES - 1));   /* a Q-Link on Style */
+                e->setParameter(e, P_STYLES, (float)GS_GFUNK / (float)(STYLE_STEPS - 1));   /* a Q-Link on Style */
                 e->processReplacing(e, NULL, out, 128);
                 CHECK(par_get(s, P_GENRE) == gen_style_cat(GS_GFUNK) &&
                           par_get(s, P_GSTYLE0 + gen_style_cat(GS_GFUNK)) == g_style_pos[GS_GFUNK] + 1 &&
@@ -509,8 +509,8 @@ int main(void)
                     }
                     e->setParameter(e, P_HATLEVEL, 0.5f);
                 }
-                CHECK(!bad && moved == NPAR - P_MODE0 - 1, "0.6.9's settings: %d wrong, %d of %d back", bad, moved,
-                      NPAR - P_MODE0 - 1);        /* (- 1: Bell line, 0.7.3, below) */
+                CHECK(!bad && moved == NPAR - P_MODE0 - 2, "0.6.9's settings: %d wrong, %d of %d back", bad, moved,
+                      NPAR - P_MODE0 - 2);        /* (- 2: Bell line, 0.7.3, and Styles, 0.10.0, below) */
             }
             /* 0.7.3: Bell line picks the cowbell's mode when the Tanzbaer's sound is sent (it used to set the engine's
              * F_BELL, which the next sound set back from the style): On = a line in any style, Off = the style's */
@@ -518,7 +518,7 @@ int main(void)
                 int st = 0;
                 while (st < GEN_NSTYLES && gen_style_bell(st))
                     st++;                                   /* (a style without a cowbell line) */
-                e->setParameter(e, P_STYLE, (float)st / (float)(g_steps[P_STYLE] - 1));
+                e->setParameter(e, P_STYLES, (float)st / (float)(g_steps[P_STYLES] - 1));
                 e->setParameter(e, P_BELL, 1.0f);
                 for (int b = 0; b < 4; b++)
                     e->processReplacing(e, NULL, out, 128);
@@ -529,7 +529,7 @@ int main(void)
                     e->processReplacing(e, NULL, out, 128);
                 const int still = br_get(F_BELL);
                 e->setParameter(e, P_BELL, 0.0f);
-                e->setParameter(e, P_STYLE, (float)st / (float)(g_steps[P_STYLE] - 1));
+                e->setParameter(e, P_STYLES, (float)st / (float)(g_steps[P_STYLES] - 1));
                 for (int b = 0; b < 4; b++)
                     e->processReplacing(e, NULL, out, 128);
                 CHECK(!drums_tanz || (on == 1 && still == 1 && br_get(F_BELL) == 0),
@@ -614,15 +614,49 @@ int main(void)
                 e->setParameter(e, P_GRID_LANE, 0.0f);
                 e->setParameter(e, P_SWING, (float)sw / (float)(nsw - 1));
             }
+            {   /* 0.10.0: the styles added since 0.9.0 move nothing recorded: Style's 89 steps and the pickers' as released,
+                 * each value on the style it had; Styles on its own scale; a new style through Styles, the others at rest */
+                static const int PICK[GEN_NCATS] = { 22, 9, 10, 11, 10, 11, 7, 7, 11 };   /* (0.9.0's steps, "-" and the styles) */
+                char txt[64];
+                int bad = 0, badp = 0;
+                CHECK(g_steps[P_STYLE] == 89 && g_steps[P_STYLES] == 128, "Style %d steps, Styles %d", g_steps[P_STYLE],
+                      g_steps[P_STYLES]);
+                e->setParameter(e, P_STYLE, 50.0f / 88.0f);     /* (so that 0 is a change) */
+                for (int k = 0; k < 89; k++) {
+                    e->setParameter(e, P_STYLE, (float)k / 88.0f);
+                    bad += par_get(s, P_STYLES) != k || par_get(s, P_STYLE) != k || par_get(s, P_GENRE) != gen_style_cat(k);
+                }
+                for (int c = 0; c < GEN_NCATS; c++) {
+                    CHECK(g_steps[P_GSTYLE0 + c] == PICK[c], "picker %d: %d steps, 0.9.0 had %d", c, g_steps[P_GSTYLE0 + c], PICK[c]);
+                    for (int k = 1; k < PICK[c]; k++) {
+                        e->setParameter(e, P_GSTYLE0 + c, (float)k / (float)(PICK[c] - 1));
+                        badp += par_get(s, P_STYLES) != g_cat_style[c][k - 1] || par_get(s, P_STYLES) >= 89;
+                    }
+                }
+                CHECK(!bad && !badp, "old values: %d of Style's, %d of the pickers' on another style", bad, badp);
+                e->setParameter(e, P_STYLES, (float)GS_JBFUNK / 127.0f);
+                e->processReplacing(e, NULL, out, 128);
+                e->dispatcher(e, effGetParamDisplay, P_STYLE, 0, txt, 0.0f);
+                CHECK(br_get(F_STYLE) == GS_JBFUNK && par_get(s, P_GENRE) == CAT_FNK && par_get(s, P_STYLE) == 88 &&
+                          par_get(s, P_GSTYLE0 + CAT_FNK) == 0 && !strcmp(txt, "James Brown"),
+                      "a new style: engine %d, genre %d, Style %d '%s'", br_get(F_STYLE), par_get(s, P_GENRE),
+                      par_get(s, P_STYLE), txt);
+                e->setParameter(e, P_STYLE, 1.0f);              /* (the host sending Style's value back: nothing moves) */
+                CHECK(par_get(s, P_STYLES) == GS_JBFUNK, "Style sent back moved the style to %d", par_get(s, P_STYLES));
+                e->setParameter(e, P_STYLES, 1.0f);             /* (past the last: the last) */
+                CHECK(par_get(s, P_STYLES) == GEN_NSTYLES - 1, "past the end: %d", par_get(s, P_STYLES));
+                e->setParameter(e, P_STYLES, (float)GS_PFUNK / 127.0f);
+                e->processReplacing(e, NULL, out, 128);
+            }
             /* programs: names, a style each, and picking the same one again changes nothing */
             CHECK(e->dispatcher(e, effGetProgramNameIndexed, 2, 0, buf, 0.0f) == 1 && !strcmp(buf, "Boom Bap"), "program 2 '%s'", buf);
             CHECK(e->dispatcher(e, effGetProgramNameIndexed, prog_count(s), 0, buf, 0.0f) == 0, "no program past the end");
             e->dispatcher(e, effSetProgram, 0, 2, NULL, 0.0f);
-            CHECK(!strcmp(gen_style_name(par_get(s, P_STYLE)), "Boom Bap") && e->dispatcher(e, effGetProgram, 0, 0, NULL, 0.0f) == 2,
+            CHECK(!strcmp(gen_style_name(par_get(s, P_STYLES)), "Boom Bap") && e->dispatcher(e, effGetProgram, 0, 0, NULL, 0.0f) == 2,
                   "program 2 picks its style");
             e->setParameter(e, P_STYLE, 0.0f);
             e->dispatcher(e, effSetProgram, 0, 2, NULL, 0.0f);
-            CHECK(par_get(s, P_STYLE) == 0, "the same program again leaves the state");
+            CHECK(par_get(s, P_STYLES) == 0, "the same program again leaves the state");
             for (int i = 1; i < NPROG; i++) {
                 int found = 0;
                 for (int st = 0; st < GEN_NSTYLES; st++)
@@ -644,7 +678,7 @@ int main(void)
                 e->processReplacing(e, NULL, out, 128);
             }
             int sent = st_get(s, S_TZ_SENT);
-            e->setParameter(e, P_STYLE, 12.0f / (float)(GEN_NSTYLES - 1));
+            e->setParameter(e, P_STYLES, 12.0f / (float)(STYLE_STEPS - 1));
             ti.ppqPos = pos;
             e->processReplacing(e, NULL, out, 128);
             pos += 128 * ppf;
@@ -657,9 +691,9 @@ int main(void)
             pos += 128 * ppf;
             sent = st_get(s, S_TZ_SENT);
             const int ahead = st_get(s, S_TZ_AHEAD);
-            e->setParameter(e, P_STYLE, 24.0f / (float)(GEN_NSTYLES - 1));
+            e->setParameter(e, P_STYLES, 24.0f / (float)(STYLE_STEPS - 1));
             double at_q = -1.0;
-            for (int b = 0; b < 2000 && at_q < 0.0; b++, pos += 128 * ppf) {
+            for (int b = 0; b < 5120 && at_q < 0.0; b++, pos += 128 * ppf) {
                 ti.ppqPos = pos;
                 e->processReplacing(e, NULL, out, 128);
                 if (st_get(s, S_TZ_SENT) > sent)
@@ -889,7 +923,7 @@ int main(void)
                     /* 0.5.6: A04 Mutate (the most while held), A05 New seed, A06 / A07 style down / up, A09 drums
                      * muted while held, A08 Solo + A10: bass soloed */
 #define PAD(i, st_, n_, v_) (m[i].midiData[0] = (char)(st_), m[i].midiData[1] = (char)(24 + (n_)), m[i].midiData[2] = (char)(v_))
-                    const int seed0 = par_get(s, P_SEED), style0 = par_get(s, P_STYLE);
+                    const int seed0 = par_get(s, P_SEED), style0 = par_get(s, P_STYLES);
                     PAD(0, 0x90, 3, 100); PAD(1, 0x90, 4, 100); PAD(2, 0x90, 6, 100); PAD(3, 0x90, 8, 100);
                     ep->numEvents = 4;
                     e->dispatcher(e, effProcessEvents, 0, 0, ep, 0.0f);
@@ -898,10 +932,10 @@ int main(void)
                     pos += 128 * ppf;
                     CHECK(br_get(F_MUTATE) == g_lo[P_MUTATE] + g_steps[P_MUTATE] - 1 && par_get(s, P_SEED) != seed0 &&
                               par_get(s, P_SEED) < 1000 && br_get(F_SEED) == par_get(s, P_SEED) &&
-                              par_get(s, P_STYLE) == (style0 + 1) % GEN_NSTYLES && br_get(F_STYLE) == par_get(s, P_STYLE) &&
+                              par_get(s, P_STYLES) == (style0 + 1) % GEN_NSTYLES && br_get(F_STYLE) == par_get(s, P_STYLES) &&
                               br_get(F_PART_MUTE) == 1 << GP_DRUMS && br_get(F_PART_SOLO) == 0,
                           "pads: mutate %d, seed %d -> %d, style %d -> %d, mute %02x solo %02x", br_get(F_MUTATE), seed0,
-                          par_get(s, P_SEED), style0, par_get(s, P_STYLE), br_get(F_PART_MUTE), br_get(F_PART_SOLO));
+                          par_get(s, P_SEED), style0, par_get(s, P_STYLES), br_get(F_PART_MUTE), br_get(F_PART_SOLO));
                     PAD(0, 0x80, 3, 0); PAD(1, 0x80, 8, 0); PAD(2, 0x90, 7, 100); PAD(3, 0x90, 9, 100);
                     e->dispatcher(e, effProcessEvents, 0, 0, ep, 0.0f);
                     ti.ppqPos = pos;
@@ -915,8 +949,8 @@ int main(void)
                     ti.ppqPos = pos;
                     e->processReplacing(e, NULL, out, 128);
                     pos += 128 * ppf;
-                    CHECK(br_get(F_PART_SOLO) == 0 && par_get(s, P_STYLE) == (style0 + GEN_NSTYLES - 1) % GEN_NSTYLES,
-                          "solo let go; style down twice: %d", par_get(s, P_STYLE));
+                    CHECK(br_get(F_PART_SOLO) == 0 && par_get(s, P_STYLES) == (style0 + GEN_NSTYLES - 1) % GEN_NSTYLES,
+                          "solo let go; style down twice: %d", par_get(s, P_STYLES));
                     void *pst = NULL;
                     e->dispatcher(e, effGetChunk, 0, 0, &pst, 0.0f);
                     CHECK(pst && !strstr((const char *)pst, "PART_MUTE") && !strstr((const char *)pst, "PART_SOLO"),
@@ -927,9 +961,9 @@ int main(void)
                     {
                         struct timespec w = { 0, 350000000L };
                         nanosleep(&w, NULL);
-                        const int a_style = __atomic_load_n(&automated[P_STYLE], __ATOMIC_RELAXED),
+                        const int a_style = __atomic_load_n(&automated[P_STYLES], __ATOMIC_RELAXED),
                                   a_seed = __atomic_load_n(&automated[P_SEED], __ATOMIC_RELAXED),
-                                  a_genre = __atomic_load_n(&automated[P_GSTYLE0 + gen_style_cat(par_get(s, P_STYLE))],
+                                  a_genre = __atomic_load_n(&automated[P_GSTYLE0 + gen_style_cat(par_get(s, P_STYLES))],
                                                             __ATOMIC_RELAXED),
                                   a_base = __atomic_load_n(&automated[P_PAD_BASE], __ATOMIC_RELAXED);
                         CHECK(a_style >= 1 && a_seed >= 1 && a_genre >= 1 && a_base == 0 &&
@@ -937,7 +971,7 @@ int main(void)
                               "reported: style %d seed %d genre picker %d, Pads from (host-set) %d, updates %d", a_style,
                               a_seed, a_genre, a_base, updates);
                     }
-                    e->setParameter(e, P_STYLE, (float)style0 / (float)(GEN_NSTYLES - 1));
+                    e->setParameter(e, P_STYLES, (float)style0 / (float)(STYLE_STEPS - 1));
                     /* 0.6.7: a held pad lights its button (reported, and read back by the host) without becoming the
                      * value: A01 Hold fill, A04 Mutate, A09 drums muted; then Panic lit while A03 is held */
                     {
@@ -1042,7 +1076,7 @@ int main(void)
                 CHECK(!strcmp(buf, "10"), "Simmons ch text '%s'", buf);
                 e->dispatcher(e, effGetParamDisplay, P_DSET, 0, buf, 0.0f);
                 CHECK(!strcmp(buf, "All"), "Drum set text '%s'", buf);   /* (0.5.5: All for a new copy) */
-                e->setParameter(e, P_STYLE, (float)GS_ELECTRO / (float)(GEN_NSTYLES - 1));
+                e->setParameter(e, P_STYLES, (float)GS_ELECTRO / (float)(STYLE_STEPS - 1));
                 int sim[3] = { 0, 0, 0 }, kit[3] = { 0, 0, 0 }, badport[3] = { 0, 0, 0 }, badnote[3] = { 0, 0, 0 };
                 for (int phase = 0; phase < 3; phase++) {
                     e->setParameter(e, P_DSET, phase == 0 ? 0.25f : phase == 1 ? 0.0f : 0.5f);   /* Kit, All, Simmons */
@@ -1100,8 +1134,8 @@ int main(void)
             e->processReplacing(e, NULL, out, 128);
             const int feel = br_get(F_FEEL), slots = st_get(s, S_SLOT);
             e->dispatcher(e, effSetProgram, 0, NPROG, NULL, 0.0f);
-            CHECK(par_get(s, P_STYLE) == 7 && par_get(s, P_SEED) == 3210 && par_get(s, P_BAND) == 3 && s->prog_req == NPROG,
-                  "the page shows the preset at once (0.5.1): style %d", par_get(s, P_STYLE));
+            CHECK(par_get(s, P_STYLES) == 7 && par_get(s, P_SEED) == 3210 && par_get(s, P_BAND) == 3 && s->prog_req == NPROG,
+                  "the page shows the preset at once (0.5.1): style %d", par_get(s, P_STYLES));
             e->processReplacing(e, NULL, out, 128);
             unsigned on = 0;
             for (int p = 0; p < GEN_NPARTS; p++)
@@ -1110,10 +1144,10 @@ int main(void)
                   br_get(F_SWING) == swing_lo + 6 && br_get(F_PART(GP_LEAD, PF_CHAN)) == 5 && br_get(F_FEEL) == feel,
                   "preset: style %d seed %d phrase %d swing %d lead ch %d", br_get(F_STYLE), br_get(F_SEED), br_get(F_PHRASE),
                   br_get(F_SWING), br_get(F_PART(GP_LEAD, PF_CHAN)));
-            CHECK(on == (1u << GP_DRUMS | 1u << GP_LEAD) && par_get(s, P_BAND) == 3 && par_get(s, P_STYLE) == 7 &&
+            CHECK(on == (1u << GP_DRUMS | 1u << GP_LEAD) && par_get(s, P_BAND) == 3 && par_get(s, P_STYLES) == 7 &&
                   par_get(s, P_SEED) == 3210 && par_get(s, P_CH_LEAD) == 5 && par_get(s, P_SWING) == 6,
                   "preset's parts %02x, band %d, page: style %d seed %d lead ch %d", on, par_get(s, P_BAND),
-                  par_get(s, P_STYLE), par_get(s, P_SEED), par_get(s, P_CH_LEAD));
+                  par_get(s, P_STYLES), par_get(s, P_SEED), par_get(s, P_CH_LEAD));
             e->processReplacing(e, NULL, out, 128);
             CHECK(br_get(F_SEED) == 43210 && on == (1u << GP_DRUMS | 1u << GP_LEAD), "the page doesn't undo it");
             /* the project keeps it exactly (seed past 9999, parts no Band plays), and the preset by name */
@@ -1150,7 +1184,7 @@ int main(void)
             }
             const int seed = br_get(F_SEED);
             e->dispatcher(e, effSetProgram, 0, NPROG + 1, NULL, 0.0f);
-            CHECK(par_get(s, P_STYLE) == 24, "Zeta on the page at once");
+            CHECK(par_get(s, P_STYLES) == 24, "Zeta on the page at once");
             ti.ppqPos = pos;
             e->processReplacing(e, NULL, out, 128);
             pos += 128 * ppf;
@@ -1159,8 +1193,8 @@ int main(void)
                 ti.ppqPos = pos;
                 e->processReplacing(e, NULL, out, 128);
             }
-            CHECK(br_get(F_STYLE) == 24 && br_get(F_SEED) == seed && par_get(s, P_STYLE) == 24,
-                  "Zeta landed: style %d (page %d), seed %d (was %d)", br_get(F_STYLE), par_get(s, P_STYLE), br_get(F_SEED), seed);
+            CHECK(br_get(F_STYLE) == 24 && br_get(F_SEED) == seed && par_get(s, P_STYLES) == 24,
+                  "Zeta landed: style %d (page %d), seed %d (was %d)", br_get(F_STYLE), par_get(s, P_STYLES), br_get(F_SEED), seed);
             ti.flags = kVstPpqPosValid | kVstTempoValid;
             for (int b = 0; b < 3; b++)
                 e->processReplacing(e, NULL, out, 128);

@@ -81,7 +81,7 @@ steps through a page's groups):
   PLAY      Swing Feel Mutate Fill-every | the four densities | Key Seed Source Scale |
             Space Changes Macro Macro-to
   SONG      Phrase, With kick, Voicing, Make room | Spread Bias Shape Steps | Shuffle Length Rhythm Memory
-  STYLE     Genre Style            SUGGESTED  Genre Style
+  STYLE     Genre Styles           SUGGESTED  Genre Styles
   PARTS     instruments Drums..Lead | instruments Arp Kick Marble | channels Drums..Lead | channels Arp Kick
             Marble, Band
   PART SET  a column each: bass, chords, lead, arp (Mode, Var, Flair, Oct); drums, kick, Marble by touch
@@ -445,7 +445,12 @@ app's new second FM part is the app's own: the plugin's instrument choices stay 
 0.9.0 (app 0.18.0's generator, Grumo's list of 2026-12-23) Jersey club, Ballroom, Dilla, Soulquarians, Punk-funk,
 Detroit techno and Acid house corrected after their records, quieter and less stiff hats in every style, and
 Hat level (EXTRAS): every hat -50 to +50 %, 0 as written. Projects saved before load with Hat level at 0, and
-play these styles the new way.
+play these styles the new way;
+0.10.0 (app 0.19.0's generator) three styles more: James Brown (funk), New jazz (funk) and Old School B (hip-hop);
+a softer cowbell in Punk-funk, a tidier kick in Dilla. The page and the Q-Links now set the style with a new
+parameter, Styles, whose scale never changes when styles are added. The old Style and the pickers per genre stay,
+on the 89 styles they had: automation recorded with them, and Q-Links you assigned by hand, still land on the same
+style. For the new styles in automation, record Styles. Saved projects load as before.
 
 Remove
 ------

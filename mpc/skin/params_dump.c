@@ -58,7 +58,7 @@ int main(void)
         const int n = g_steps[i], keep = par_get(s, i);
         /* options for short lists the plugin names; numbers otherwise (the Sound slots change meaning with
          * "Sounds of", so they stay numbers) */
-        if (n >= 2 && n <= 100 && !(i >= P_SND0 && i <= P_SND_LAST)) {
+        if (((n >= 2 && n <= 100) || i == P_STYLES) && !(i >= P_SND0 && i <= P_SND_LAST)) {
             printf(", \"options\": [");
             for (int k = 0; k < n; k++) {
                 par_set(s, i, k);
@@ -96,6 +96,7 @@ int main(void)
         eng_jv_hint(st, jv);
         printf("    {\"name\": ");
         json_str(gen_style_name(st));
+        printf(", \"cat\": %d", gen_style_cat(st));   /* (0.10.0: the STYLE page's tiles, a genre's in the enum's order) */
         printf(", \"bpm\": [%d, %d], \"jv\": [", lo, hi);
         for (int k = 0; k < 4; k++) {
             printf("%s[%d, ", k ? ", " : "", jv[k]);

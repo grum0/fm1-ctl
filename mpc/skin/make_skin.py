@@ -632,10 +632,15 @@ def build(params, out, version, params_extra):
     pg.panel(16, 168, 1002, 452, "STYLE", DRUMS)
     pg.note(1004, 185, "pads: A06 style down · A07 style up")
     genres = sk.param("genre")["options"]
+    # (0.10.0: every tile sets Styles, whose scale never changes; the nine genre pickers stay for old automation)
+    names = sk.param("styles")["options"]
     for g in range(len(genres)):
-        key = "style_" + ("hip fnk rnb elc brk hse bas idm wld".split()[g])
-        pg.radio(30, 210, 188, 74, key, 5, DRUMS, gap=8, skip=(0,), when=[sk.enabled("genre", g)], small=True)
-    pg.qlinks = ["genre", "style"]
+        mine = [st for st, info in enumerate(sk.styles) if info["cat"] == g]
+        assert len(mine) <= 25, "more styles in a genre than the page has room for"
+        for n, st in enumerate(mine):
+            pg.button(30 + n % 5 * 196, 210 + n // 5 * 82, 188, 74, "styles", st, len(names), names[st], DRUMS,
+                      when=[sk.enabled("genre", g)], small=True)
+    pg.qlinks = ["genre", "styles"]
     pages.append(pg)
 
     # STYLE's second page (0.7.1, round 54): the style guide's suggested instrument and sound for each part of the
@@ -643,7 +648,7 @@ def build(params, out, version, params_extra):
     pg = Page(sk, "SUGGESTED", 1, 1)
     pg.panel(16, 8, 1002, 612, "SUGGESTED SOUNDS FOR THE STYLE: STARTING POINTS TO TUNE BY EAR")
     pg.knob(30, 44, "genre")
-    pg.knob(164, 44, "style")
+    pg.knob(164, 44, "styles")
     pg.note(1004, 25, "pads: A06 style down · A07 style up")
     rows = [("DRUMS", DRUMS, 0), ("BASS + KICK", PART_COL["bass"], 1), ("CHORDS", PART_COL["chords"], 2),
             ("LEAD", LEAD, 3), ("ARP + MARBLE", PART_COL["arp"], 4), ("NOTE", TOP, 5)]
@@ -677,7 +682,7 @@ def build(params, out, version, params_extra):
                 d.text((X(30), xy[1] + 2), label[0], font=lab_f, fill=label[1])
             pg.baked("%s_%d" % (tag, n), im, when)
     for st, info in enumerate(sk.styles):
-        when, tag = [sk.enabled("style", st)], "s%02d" % st
+        when, tag = [sk.enabled("styles", st)], "s%02d" % st
         line(tag + "name", (X(312), 58), [info["name"]], big, TOP, when)
         lo, hi = info["bpm"]
         line(tag + "bpm", (X(312), 104), ["%d-%d BPM" % (lo, hi)], mid, LABEL, when)
@@ -689,7 +694,7 @@ def build(params, out, version, params_extra):
             if t:
                 line(tag + "r%d" % k, (X(196), 196 + k * 68), wrap(t, txt_f, X(1004) - X(196), 2), txt_f, (0xE6, 0xE8, 0xEA), when,
                      step=26, label=(name, col) if k == 5 else None)
-    pg.qlinks = ["genre", "style"]
+    pg.qlinks = ["genre", "styles"]
     pages.append(pg)
 
     # PARTS: each part on / off, its instrument and channel; Band as the shortcut
@@ -822,7 +827,7 @@ def build(params, out, version, params_extra):
     pg.qlinks = ["sound_%d" % (c + 1) for c in range(16)]
     pages.append(pg)
 
-    program = ["style", "key", "scale", "seed", "swing", "feel", "mutate", "macro",
+    program = ["styles", "key", "scale", "seed", "swing", "feel", "mutate", "macro",
                "drums_dens", "bass_dens", "chord_dens", "lead_dens", "fill_every", "space", "band", "changes"]
     # 0.6.9: the app's other settings (Grumo, 2026-12-10), a page more on four keys
     pg = Page(sk, "SONG", 0, 1)
@@ -932,7 +937,7 @@ def build(params, out, version, params_extra):
     sk.over = {}
     # (0.7.1) the SUGGESTED page for a style with a note: Dubstep
     sug_pg = next(p for p in pages if p.name == "SUGGESTED")
-    sk.over = {sk.idx("style"): next(n for n, st in enumerate(sk.styles) if st["name"] == "Dubstep")}
+    sk.over = {sk.idx("styles"): next(n for n, st in enumerate(sk.styles) if st["name"] == "Dubstep")}
     sug_pg.preview().save(os.path.join(out, "preview", "suggested_dubstep.png"))
     return pages
 

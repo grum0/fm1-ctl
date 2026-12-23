@@ -117,7 +117,7 @@ object F {
 
     const val NPARTS = 7
     const val NLANES = 15
-    const val NSTYLES = 89
+    const val NSTYLES = 92
     const val NDEV = 9
     const val NDSET = 5
     const val NTRACKS = 4

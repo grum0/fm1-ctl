@@ -124,7 +124,7 @@ static const gdev_t DEV[GEN_NDEV] = {
 };
 
 /* styles */
-enum { FILL_NONE, FILL_SNARE, FILL_TOMS, FILL_ELECTRO, FILL_LIVE, FILL_DROP, FILL_DNB, FILL_BUSY, FILL_CAD };
+enum { FILL_NONE, FILL_SNARE, FILL_TOMS, FILL_ELECTRO, FILL_LIVE, FILL_DROP, FILL_DNB, FILL_BUSY, FILL_CAD, FILL_STOP };
 enum { V_TRIAD, V_SEVENTH, V_RICH, V_QUARTAL, V_POWER, V_TIGHT, V_WIDE, V_OCT };   /* (the last three: the Voicing setting's) */
 enum { DM_STYLE, DM_GRIDS, DM_TURING, DM_CAD0, NDM = DM_CAD0 + CAD_NSTYLES };       /* DM_CAD0 + n: Cut-A-Dor's style n */
 enum { CP_FREE, CP_FOLLOW, CP_LOCK };    /* the bass and the kick */
@@ -593,6 +593,21 @@ static const style_t STYLE[GEN_NSTYLES] = {
     [GS_DISCO] = {"Classic disco", GRID_DISCO,
         2, 0, 1, 0, 1, 0, FILL_DROP, {{33, 33, 33, 33}, {0, 0, 0, 0}}, V_TIGHT, "0707070707070707", 1, BM_LIVE, LM_CALL,
         "0000000000000070", 76, 0, 1, CP_FREE, 0},
+    /* 0.19.0, batch [F]: drums from app/styles/f.grid, their dynamics from LEVELS */
+    /* James Brown funk (the "Funky Drummer" break as measured): straight, the weight on the One, ghosted snare, 16th
+     * hats accented on 7 and 15, a scratchy one-chord vamp, a busy bass; the fill stops the band before the One */
+    [GS_JBFUNK] = {"James Brown funk", GRID_JBFUNK,
+        0, 0, 0, 0, 1, 0, FILL_STOP, {{0, 16, 20, 1}, {4, 5, 9, 13}}, V_TIGHT, "0070070000700070", 1, BM_LIVE, LM_CALL,
+        "9009000070000000", 72, 1, 1, CP_FREE, 0},
+    /* New jazz (Glasper, Chris Dave; the pattern is Claude's own): eight bars straight, eight in Dilla time with a
+     * swing of its own on every beat (nj_loose, drum_sw), over a bass that stays on the grid */
+    [GS_NEWJAZZ] = {"New jazz", GRID_NEWJAZZ,
+        6, 0, 0, 0, 2, 0, FILL_LIVE, {{8, 13, 22, 19}, {1, 7, 14, 3}}, V_RICH, "9000007000000300", 0, BM_LIVE, LM_CALL,
+        "0070000070000700", 74, 0, 2, CP_FREE, 0},
+    /* Old School B (Run-DMC, "Sucker M.C.'s" as measured): three full snares, soft claps in threes, no hats */
+    [GS_OLDSCHOOLB] = {"Old School B", GRID_OLDSCHOOLB,
+        0, 0, 0, 0, 0, 0, FILL_TOMS, {{11, 24, 10, 6}, {12, 6, 4, 9}}, V_OCT, "9000000000000000", 2, BM_ROOT, LM_CALL,
+        "9070900000000000", 72, 1, 2, CP_LOCK, 0},
 };
 
 /* the styles' families, the tempos they sit at (as set on the MPC: half-time styles are counted fast), whether they
@@ -608,7 +623,8 @@ static const style_t STYLE[GEN_NSTYLES] = {
 #define SFX_SECT 256u                    /* 8-bar sections: bass and stabs, then the lead (Grime) */
 #define SFX_WARBLE 512u                  /* the chords' and lead's pitch drifts like worn tape (Boards of Canada) */
 #define SFX_DRIFT 1024u                  /* the drums on the Grids map, its X/Y drifting bar by bar (Autechre) */
-/* (2048 was SFX_TRIP, Jersey club's triplet kicks, until 0.18.0) */
+#define SFX_STOP 2048u                   /* the whole band silent for the fill's last eighth (0.19.0; until 0.18.0 this bit
+                                          * was Jersey club's triplet kicks) */
 #define SFX_HOLD 4096u                   /* the bass riff held unchanged for 8 bars, Mutate only at 8-bar lines (0.5.2) */
 #define SFX_MACH 8192u                   /* a drum machine's hats: nearly the same level every time (0.18.0, hat_vel) */
 static const struct { uint8_t cat, lo, hi, tanz; uint16_t fx; const char *ref; } STYLE_META[GEN_NSTYLES] = {
@@ -701,6 +717,21 @@ static const struct { uint8_t cat, lo, hi, tanz; uint16_t fx; const char *ref; }
     [GS_PUNKFUNK] = {CAT_FNK, 105, 125, 1, SFX_HOLD, "ESG, Liquid Liquid, A Certain Ratio"},
     [GS_ACIDTECH] = {CAT_HSE, 135, 150, 1, SFX_HOLD | SFX_WOBBLE | SFX_MACH, "Liberator, Hardfloor"},
     [GS_DISCO] = {CAT_RNB, 110, 125, 1, SFX_HARP, "Chic, Philadelphia"},
+    [GS_JBFUNK] = {CAT_FNK, 95, 115, 0, SFX_STOP, "James Brown, Clyde Stubblefield"},
+    [GS_NEWJAZZ] = {CAT_FNK, 75, 100, 0, 0, "Robert Glasper, Chris Dave, Hiatus Kaiyote"},
+    [GS_OLDSCHOOLB] = {CAT_HIP, 95, 115, 1, SFX_MACH, "Run-DMC, Sucker M.C.'s"},
+};
+/* A lane's written dynamics (0.19.0), for a pattern measured from a record: each step in tenths of a full hit, X full,
+ * '.' none. The weights only know full, light and ghost. The other styles have none; one lane is trimmed by it. */
+static const struct { uint8_t style, lane; const char *lv; } LEVELS[] = {
+    {GS_JBFUNK, L_KICK, "X.8.....7.9..8.."},
+    {GS_JBFUNK, L_SNARE, "....X..3.5..X..3"},
+    {GS_JBFUNK, L_CHH, "555555X.55555.X5"},
+    {GS_JBFUNK, L_OHH, ".......6.....X.."},
+    {GS_OLDSCHOOLB, L_KICK, "XX........X....."},
+    {GS_OLDSCHOOLB, L_SNARE, "....X..X....X..."},
+    {GS_OLDSCHOOLB, L_CLAP, "..6..6..6..6...."},
+    {GS_PUNKFUNK, L_COWB, "6.66.6.66.66.6.6"},      /* (Grumo: "cowbell a bit loud"; it was at 8) */
 };
 static const char *const CAT_NAME[GEN_NCATS] = {"Hip-hop", "Funk", "R&B and pop", "Electro", "Breaks and beats",
                                                 "House and techno", "UK bass", "IDM", "Caribbean and world"};
@@ -832,8 +863,11 @@ static int wlevel(int w) { return w >= 9 ? 255 : w * 28; }
 static int feel(int v) { return v * g.c->feel / 8; }
 /* the off sixteenths' delay: the style's own (by Feel), or Swing as an MPC counts it, 50 % straight to 75 %:
  * the off sixteenth that far through its pair (66 % a triplet) */
+static int nj_loose(void);
 static int swing_sub(void)
 {
+    if (!g.c->swing && g.c->style == GS_NEWJAZZ && !nj_loose())
+        return 0;
     return g.c->swing ? (g.c->swing - 1) * 2 * (int)GEN_STEP / 100 : feel(sty()->sw);
 }
 /* a sixteenth's subtick: swing (sw) on the off sixteenths, the lane's lateness and jitter, by Feel */
@@ -1002,6 +1036,8 @@ static int root_note(chord_t c, int base) { return base + ((c.root - base % 12) 
 static int lane_late(int l)
 {
     const style_t *s = sty();
+    if (g.c->style == GS_NEWJAZZ)                        /* (0.19.0: Dilla time in every other eight bars) */
+        return !nj_loose() ? 0 : l == L_KICK ? 3 : l == L_SNARE || l == L_CLAP || l == L_RIM ? -7 : 0;
     return l == L_KICK ? s->lk : l == L_SNARE || l == L_CLAP || l == L_RIM || l == L_SIM2 ? s->ls : s->lh;
 }
 /* the ST-224 (0.5.5): the lanes on Grumo's pad layout, bank 1 the kit (kick, snare, clap, rim, closed hat, open hat,
@@ -1030,10 +1066,19 @@ static int lane_sent(int l)
 static int is_hat(int l) { return l == L_CHH || l == L_OHH; }
 /* the hats' share of a swing: Hat swing takes some of it off */
 static int hat_sw(int sw) { return sw * (100 - gclamp(g.c->hat_straight, 0, 100)) / 100; }
+/* New jazz (0.19.0): eight bars straight, eight in Dilla time, from the song's start; there every beat swings by its
+ * own amount, 3 to 10 subticks (by Feel), from seed, bar and beat. Swing set by hand replaces that. */
+static int nj_loose(void) { return g.c->style == GS_NEWJAZZ && (bb >> 3 & 1u); }
+static int drum_sw(int step)
+{
+    if (g.c->swing || !nj_loose())
+        return swing_sub();
+    return feel(3 + (int)(gh(pseed(GP_DRUMS, 0x4B1u), bb * 4u + (uint32_t)(step >> 2)) % 8u));
+}
 /* a drum lane's sixteenth: as tpos, with the lane's swing */
 static int dpos(int l, int step, int late, int jit, rng_t *r)
 {
-    return tpos_sw(step, is_hat(l) ? hat_sw(swing_sub()) : swing_sub(), late, jit, r);
+    return tpos_sw(step, is_hat(l) ? hat_sw(drum_sw(step)) : drum_sw(step), late, jit, r);
 }
 /* Pocket (0.3.4): Cut-A-Dor's per-position pocket (its Boom Bap's) for the styles' own drums, in 96ths of a quarter,
  * scaled like its Human by Feel (8: as shipped): off-beat kicks a little late, the backbeat late, ghost snares
@@ -1042,8 +1087,8 @@ static int dpos(int l, int step, int late, int jit, rng_t *r)
 static int style_pocket(int l, int s, int v)
 {
     int f;
-    if ((l == L_SNARE || l == L_CLAP) && (g.c->style == GS_DILLA || g.c->style == GS_SOULQ))
-        return 0;                                        /* (0.18.0: where these two put the backbeat is the style) */
+    if ((l == L_SNARE || l == L_CLAP) && (g.c->style == GS_DILLA || g.c->style == GS_SOULQ || g.c->style == GS_NEWJAZZ))
+        return 0;                                        /* (0.18.0: where these put the backbeat is the style) */
     if (l == L_KICK)
         f = s % 4 == 0 ? 0 : 1;
     else if (l == L_SNARE)
@@ -1077,14 +1122,19 @@ static int hat_contour(int u)                    /* sixteenths of a velocity ste
     int a = (int)(gh(sd, k) % 13u) - 6, z = (int)(gh(sd, k + 1u) % 13u) - 6;
     return a * 16 + (z - a) * 16 * (u % 96) / 96;
 }
-static int hat_vel(int l, int u, int v, int full)   /* full 0: v is meant as it is (Cut-A-Dor's hats are at the targets) */
+static int hat_hand(int l, int u, int x, int t)      /* x: the level meant, in sixteenths; t: a full one's */
 {
-    const int t = hat_target(l, u), mach = (STYLE_META[g.c->style % GEN_NSTYLES].fx & SFX_MACH) != 0;
-    int x = full ? v * t * 16 / full : v * 16, amp = mach ? 3 : 8, d;
+    const int mach = (STYLE_META[g.c->style % GEN_NSTYLES].fx & SFX_MACH) != 0;
+    int amp = mach ? 3 : 8, d;
     d = (int)(gh(pseed(GP_DRUMS, 0x4A7u + (l == L_OHH)), bb * GEN_BAR + (uint32_t)u) % (uint32_t)(32 * amp + 1)) - 16 * amp;
     if (!mach)
         d += hat_contour(u);
     return gclamp((x + d * gclamp(x, 0, t * 16) / (t * 16) + 8) / 16, 1, 127);
+}
+static int hat_vel(int l, int u, int v, int full)   /* full 0: v is meant as it is (Cut-A-Dor's hats are at the targets) */
+{
+    const int t = hat_target(l, u);
+    return hat_hand(l, u, full ? v * t * 16 / full : v * 16, t);
 }
 /* a drum lane's hit written on sixteenth s, sounding at pos. Hat level (0.18.0, percent) trims every hat here. */
 static void drum_put(int l, int s, int pos, int vel)
@@ -1158,13 +1208,26 @@ static const cad_pat_t *cad_pat(int cs)
  * the seed and the bar. */
 static char dilla_kick(int step)
 {
+    /* (0.19.0, Grumo: "a tiny touch sloppy every now and then": none on the sixteenth before a snare, where the rushed
+     * snare came 20 to 40 ms after it, like a flam) */
     static const char *const FIG[2][7] = {
-        {"90000007", "90000050", "90000057", "90070000", "90500007", "90000070", "90030006"},
-        {"07200030", "00700003", "07000050", "00070030", "05000007", "00500700", "00000070"}};
+        {"90000007", "90000050", "90000057", "90000500", "90500007", "90000070", "90700006"},
+        {"07200030", "00700003", "07000050", "00700030", "05000007", "00500700", "00000070"}};
     const int half = step >> 3;
     const uint32_t h = gh(pseed(GP_DRUMS, 0x2F0u + (uint32_t)half), bb % 16u + epoch() * 64u);
     const uint32_t own = pseed(GP_DRUMS, 0x2F2u + (uint32_t)half);
     return FIG[half][(h % 100u < 45u ? own : h >> 8) % 7u][step & 7];
+}
+/* a step's written level (LEVELS), in tenths; 0: the lane has none, or none here */
+static int lane_lv(int l, int step)
+{
+    unsigned i;
+    for (i = 0; i < sizeof LEVELS / sizeof *LEVELS; i++)
+        if (LEVELS[i].style == g.c->style && LEVELS[i].lane == l) {
+            const char c = LEVELS[i].lv[step & 15];
+            return c == 'X' ? 10 : c >= '1' && c <= '9' ? c - '0' : 0;
+        }
+    return 0;
 }
 /* a lane's step in the style: 0 no hit, else its velocity. The same for the drum part and the melodic kick. */
 static int style_hit(int l, int step, int dens)
@@ -1180,12 +1243,22 @@ static int style_hit(int l, int step, int dens)
         return 0;
     lev = wlevel(w);
     if (w < 9) {                         /* the variation: which of the lighter hits; and a little per bar */
-        lev += (int)(gh(pseed(GP_DRUMS, 0x100u + (uint32_t)l), (uint32_t)step) % 81u) - 40;
-        lev += (int)(gh(pseed(GP_DRUMS, 0x200u + (uint32_t)l * 16u + (uint32_t)step), pb + epoch() * 64u) % 25u) - 12;
+        const uint32_t sd = pseed(GP_DRUMS, 0x200u + (uint32_t)l * 16u + (uint32_t)step);
+        const int jb = g.c->style == GS_JBFUNK && l == L_KICK;   /* (0.19.0: by hand, every bar anew, as New jazz's kit; */
+        if (!jb)                                                 /* the same in every song: a third of the bars) */
+            lev += (int)(gh(pseed(GP_DRUMS, 0x100u + (uint32_t)l), (uint32_t)step) % 81u) - 40;
+        if (jb || g.c->style == GS_NEWJAZZ)
+            lev += (int)(gh(sd, bb + epoch() * 64u) % 121u) - 60;
+        else
+            lev += (int)(gh(sd, pb + epoch() * 64u) % 25u) - 12;
     }
     if (lev < 255 - dens * 2)
         return 0;
     r.s = gh(pseed(GP_DRUMS, 0x300u + (uint32_t)l), bb * 16u + (uint32_t)step);
+    if ((lev = lane_lv(l, step)) != 0) {                 /* (0.19.0: written; a drum machine's hits nearly alike) */
+        const int amp = STYLE_META[g.c->style % GEN_NSTYLES].fx & SFX_MACH ? 2 : 4;
+        return gclamp(116 * lev / 10 + (int)rnd(&r, 2u * (uint32_t)amp + 1u) - amp, 1, 127);
+    }
     if (ghost)
         return 30 + (int)rnd(&r, 20);
     return (w >= 8 ? 108 : 82) + (int)rnd(&r, 14) + ((step & 3) == 0 ? 4 : 0);
@@ -1328,7 +1401,7 @@ static void drums_busier(int to, int x)
     for (s = 0; s < to; s++) {
         const uint32_t h = gh(pseed(GP_DRUMS, 0xB06u), bb * 16u + (uint32_t)s);
         const int near = (snare >> s & 1u) || (s > 0 && (snare >> (s - 1) & 1u)) || (s < 15 && (snare >> (s + 1) & 1u));
-        if (st->lane[L_CHH] && hat_keep(s) && !(hats >> s & 1u) && (int)(h % 64u) < x)
+        if (st->lane[L_CHH] && hat_keep(s) && !(hats >> s & 1u) && !lane_lv(L_OHH, s) && (int)(h % 64u) < x)
             drum_hit(L_CHH, s, dpos(L_CHH, s, lane_late(L_CHH), 0, &r),
                      hat_vel(L_CHH, s * (int)GEN_STEP, (s & 1) ? 46 : 64, hat_full(L_CHH, s * (int)GEN_STEP)));
         if ((s & 1) && !near && !(kick >> s & 1u) && (int)(h / 64u % 128u) < x)
@@ -1395,7 +1468,7 @@ static void drums_fill(int f, int from, rng_t *r)
                 drum_hit(L_SNARE, s, pos, s == 15 ? 100 : 35 + (int)rnd(r, 30));
             }
         drum_hit(L_OHH, 14, tpos(14, 0, 1, r), hat_vel(L_OHH, 14 * (int)GEN_STEP, 95, hat_full(L_OHH, 14 * (int)GEN_STEP)));
-        drum_hit(L_KICK, 15, tpos(15, 0, 1, r), 85);
+        drum_hit(L_KICK, 15, tpos(15, sty()->ls < 0 ? sty()->ls : 0, 1, r), 85);   /* (0.19.0: with a rushed snare) */
         break;
     case FILL_DROP:
         drum_hit(L_CLAP, 14, tpos(14, 0, 0, r), 105);
@@ -1423,9 +1496,13 @@ static void drums_fill(int f, int from, rng_t *r)
         for (s = from; s < 16; s++)                      /* over the pattern, which goes on under them */
             drum_hit((s & 1) ? L_SNARE : L_CONGH, s, tpos(s, 0, 0, r), 50 + (s * (int)GEN_STEP) % 31);
         break;
+    case FILL_STOP:                                      /* 0.19.0: snare and kick by turns, then silence before the One */
+        for (s = from; s < 14; s++)
+            drum_hit((s & 1) ? L_KICK : L_SNARE, s, tpos(s, 0, 1, r), 112 + (int)rnd(r, 10));
+        break;
     default: break;
     }
-    if (f != FILL_ELECTRO && f != FILL_NONE && f != FILL_DROP && f != FILL_CAD && chance(r, 30 + fl / 3))
+    if (f != FILL_ELECTRO && f != FILL_NONE && f != FILL_DROP && f != FILL_CAD && f != FILL_STOP && chance(r, 30 + fl / 3))
         drum_hit(L_SIM1, 15, tpos(15, 0, 0, r), 105);      /* the laser tom: a zap at the phrase's end */
 }
 
@@ -1485,7 +1562,7 @@ static void build_drums(void)
             hfrom = 16;
     }
     if (ftype != FILL_NONE && fill_bar(bb) && ht == GEN_FT_BAR_END)
-        from = chance(&fr, 25 + pt->flair / 4) ? 8 : 12;
+        from = chance(&fr, 25 + pt->flair / 4) && ftype != FILL_STOP ? 8 : 12;
     if (cs >= 0) {
         /* Cut-A-Dor's two bars: this one's half, each hit in its pocket (Feel: 8 its Human as shipped), swing as
          * the Swing setting or its own 58 % */
@@ -1606,8 +1683,9 @@ static void build_drums(void)
                     hats |= (uint16_t)(1u << s);
                 if (is_hat(l)) {                             /* the closed hat in three levels: the beat, the eighth, */
                     const int u = s * (int)GEN_STEP;         /* the sixteenth (0.18.0: by hat_vel, from the weight) */
+                    const int lv = lane_lv(l, s);        /* (or as written: tenths of 80) */
                     v = v >= 108 ? hat_full(l, u) : loud ? hat_full(l, u) * 77 / 100 : 40;
-                    v = hat_vel(l, u, v, hat_full(l, u));
+                    v = lv ? hat_hand(l, u, 128 * lv, 80) : hat_vel(l, u, v, hat_full(l, u));
                 }
                 drum_hit(l, s, pos, v);
                 if ((l == L_CHH || l == L_SNARE) && loud && chance(&r, rat)) {
@@ -1622,7 +1700,7 @@ static void build_drums(void)
     }
     if (cs < 0 && g.c->hat_dens)                         /* Hat density: the steps the pattern left empty */
         for (s = 0; s < (from < gap ? from : gap); s++)
-            if (hat_keep(s) && !(hats >> s & 1u))
+            if (hat_keep(s) && !(hats >> s & 1u) && !(pt->mode == DM_STYLE && lane_lv(L_OHH, s)))   /* (not on its open hat) */
                 drum_hit(L_CHH, s, dpos(L_CHH, s, st->lh, 0, &r),
                          hat_vel(L_CHH, s * (int)GEN_STEP, (s & 3) == 0 ? 100 : (s & 1) == 0 ? 84 : 62,
                                  hat_full(L_CHH, s * (int)GEN_STEP)));
@@ -1695,7 +1773,15 @@ static int voicing(chord_t c, int type, int base, int poly, uint8_t *out)
 
 /* 0.18.0: how far behind the drums a style's bass and chords sit, whatever their mode (Soulquarians: dragging against
  * a snare on the grid; BM_LAZY's own lateness is other styles' too) */
-static int style_drag(void) { return g.c->style == GS_SOULQ ? 6 : 0; }
+static int style_drag(void) { return g.c->style == GS_SOULQ ? 6 : nj_loose() ? 3 : 0; }
+/* the bass's own place: by the kick's lateness when locked to it, else its mode's; New jazz's stays straight on the grid
+ * whatever the drums do (0.19.0; Swing set by hand still swings it) */
+static int bass_pos(int s, int late, int jit, rng_t *r)
+{
+    if (g.c->style == GS_NEWJAZZ)
+        return tpos_sw(s, g.c->swing ? swing_sub() : 0, 0, 0, r);
+    return tpos(s, late, jit, r);
+}
 static void build_chords(void)
 {
     const gen_part_t *pt = &g.c->part[GP_CHORD];
@@ -1952,6 +2038,8 @@ static void build_bass(void)
         rf[8].kind = BK_ROOT;
         rf[8].fl = 0;
     }
+    if (g.c->style == GS_JBFUNK && rf[0].kind != BK_NONE)   /* (0.19.0: the weight on the One) */
+        rf[0].fl = (uint8_t)((rf[0].fl & ~(unsigned)MF_GHOST) | MF_ACC);
     if (cp != CP_FREE)                                   /* with the kick: a note on each of its hits; locked: only there */
         for (s = 0; s < 16; s++) {
             int k = kick_src(s, g.c->part[GP_DRUMS].dens) > 60;
@@ -1996,7 +2084,7 @@ static void build_bass(void)
         if (nt > base + 19)
             nt -= 12;
         m[n].step = (uint8_t)s;
-        m[n].pos = (int16_t)tpos(s, cp == CP_LOCK ? sty()->lk : late, sty()->jit / 2, &r);
+        m[n].pos = (int16_t)bass_pos(s, cp == CP_LOCK ? sty()->lk : late, sty()->jit / 2, &r);
         m[n].note = (uint8_t)gclamp(nt, 0, 127);
         m[n].fl = rf[s].fl;
         k = (nexthit - s) * (int)GEN_STEP;
@@ -2014,7 +2102,7 @@ static void build_bass(void)
             n--;
         for (k = 0; k < 4 && n < 16; k++) {
             m[n].step = (uint8_t)(12 + k);
-            m[n].pos = (int16_t)tpos(12 + k, late, 0, &r);
+            m[n].pos = (int16_t)bass_pos(12 + k, late, 0, &r);
             m[n].note = (uint8_t)ladder(target + (up ? 0 : 12), up ? k - 4 : 4 - k, mm);
             m[n].fl = (uint8_t)(k < 3 ? MF_SLIDE : 0);
             m[n].len = (int16_t)(GEN_STEP - 4);
@@ -3100,6 +3188,26 @@ static void sections(int p)
         drum_put(L_CLAP, 12, B, 110);
     }
 }
+/* The stop (SFX_STOP, James Brown funk; 0.19.0): in a bar whose fill stops the drums, the other parts stop with them:
+ * nothing on the last two sixteenths, held notes let go there, so the One lands alone. A pure function of the bar. */
+static void band_stop(int p)
+{
+    gev_t *e = &wb->ev[GEV_OFF[p]];
+    const gen_part_t *dr = &g.c->part[GP_DRUMS];
+    const int B = 14 * (int)GEN_STEP;
+    int i, j;
+    if (p == GP_DRUMS || !(STYLE_META[g.c->style % GEN_NSTYLES].fx & SFX_STOP) || !dr->on || dr->mode != DM_STYLE || !fill_bar(bb) ||
+        (g.c->hold_fill && g.c->fill_type != GEN_FT_BAR_END))
+        return;
+    for (i = 0, j = 0; i < wb->n[p]; i++) {
+        if (e[i].kind == EV_NOTE && (int)e[i].pos >= B - (int)GEN_STEP / 4)
+            continue;
+        if (e[i].kind == EV_NOTE && (int)e[i].pos + e[i].dur > B)
+            e[i].dur = (uint16_t)gclamp(B - (int)e[i].pos, 1, B);
+        e[j++] = e[i];
+    }
+    wb->n[p] = (uint16_t)j;
+}
 /* The wobble (SFX_WOBBLE, Dubstep): the bass part's cutoff (its device's CC, 74 without one) rides a triangle LFO, its
  * rate picked by the seed each bar (1/4, 1/8, 1/8 triplet, 1/16), a CC every 32nd triplet; it replaces the bass's
  * own Flair moves on that CC. Bar events on the bass part's channel. */
@@ -3198,6 +3306,7 @@ void gen_service(void)
         }
         chop(p);
         sections(p);
+        band_stop(p);
         warble(p);
         if (p == GP_DRUMS) {
             break_edits();
@@ -3472,7 +3581,7 @@ static const char *const STYLE_SHORT[GEN_NSTYLES] = {
     [GS_UKG] = "UKG 2-step", [GS_REGGAETON] = "Rgtn classic", [GS_REGGAETON2] = "Rgtn modern", [GS_DNB] = "Drum & bass",
     [GS_JUKE] = "Ghetto/juke", [GS_APHEX] = "Aphex acid", [GS_BOC] = "BoC haze", [GS_AUTECHRE] = "Autechre",
     [GS_WARP] = "Warp ambient", [GS_BALLROOM] = "Ballroom", [GS_TRIBAL] = "Guarachero", [GS_GHETTOTECH] = "Ghettotech",
-    [GS_FREESTYLE] = "Freestyle", [GS_DISCO] = "Disco",
+    [GS_FREESTYLE] = "Freestyle", [GS_DISCO] = "Disco", [GS_JBFUNK] = "James Brown",
 };
 const char *gen_style_short(int s)
 {
