@@ -209,6 +209,7 @@ static const prof_cc_t PROF_CC[] = {
     {"Drive", "General", "", PK_CC, 28, 0, 127, 20, 0},
     {"Glide", "General", "", PK_CC, 5, 0, 127, 20, 0},
     {"Glide on every note", "General", "", PK_CC, 82, 0, 127, 0, 1},
+    {"Mod wheel (vibrato)", "General", "", PK_CC, 1, 0, 127, 0, 1},
     {"Volume", "General", "", PK_CC, 7, 0, 127, 100, 0},
     {"Level trim", "General", "", PK_CC, 83, 0, 127, 64, 1},
     {"Program", "Program", "Dilla EP|NJS EP|Funk Clav|Muted Clav|Blaxp Wah|BombSq Brs|BoomBp Brs|NeptClubBr|GoGo Brass|Mpls Stab|GFunk Bell|Dark Bell|Trap Pluck|Detrt Bell|Sonar Ping|Dusty Bell|Glitch FM|Madlib Org|WuTang Pno|Horror Pno|ElectroStb|Rave Stab|DubTch Chd|Vox Chop|Kraftw Arp|Italo Arp|Chip Sqr|Warp Arp|Timb Koto|LA Harp|Cold Glass|Melodica", PK_PC, 0, 0, 31, 0, 0},
@@ -357,12 +358,12 @@ static const prof_t PROF[] = {
     {"gen1kits", "GEN-1 kits (built in)", "own/gen1kits.csv", 11, PV_DRUM, 1, -1, 154, 2, 50, 24},
     {"gen1bass", "GEN-1 bass (built in)", "own/gen1bass.csv", 14, PV_MONO, 1, 74, 156, 9, 74, 0},
     {"gen1kick", "GEN-1 kick (built in)", "own/gen1kick.csv", 15, PV_MONO, 1, -1, 165, 9, 74, 0},
-    {"gen1lead", "GEN-1 lead (built in)", "own/gen1lead.csv", 5, PV_MONO, 1, 43, 174, 33, 74, 0},
-    {"gen1fm", "GEN-1 FM (built in)", "own/gen1fm.csv", 6, PV_POLY, 1, -1, 207, 11, 74, 0},
-    {"gen1jv", "GEN-1 JV (built in)", "own/gen1jv.csv", 13, PV_POLY, 16, 74, 218, 9, 74, 0},
-    {"gen1jvb", "GEN-1 JV, 2nd part (built in)", "own/gen1jv.csv", 7, PV_POLY, 16, 74, 227, 9, 74, 0},
-    {"gen1hades", "GEN-1 Hades (built in)", "own/gen1hades.csv", 9, PV_MONO, 1, 1, 236, 15, 74, 0},
-    {"gen1fm2", "GEN-1 FM, 2nd part (built in)", "own/gen1fm.csv", 2, PV_POLY, 1, -1, 251, 11, 74, 0},
+    {"gen1lead", "GEN-1 lead (built in)", "own/gen1lead.csv", 5, PV_MONO, 1, 43, 174, 34, 74, 0},
+    {"gen1fm", "GEN-1 FM (built in)", "own/gen1fm.csv", 6, PV_POLY, 1, -1, 208, 11, 74, 0},
+    {"gen1jv", "GEN-1 JV (built in)", "own/gen1jv.csv", 13, PV_POLY, 16, 74, 219, 9, 74, 0},
+    {"gen1jvb", "GEN-1 JV, 2nd part (built in)", "own/gen1jv.csv", 7, PV_POLY, 16, 74, 228, 9, 74, 0},
+    {"gen1hades", "GEN-1 Hades (built in)", "own/gen1hades.csv", 9, PV_MONO, 1, 1, 237, 15, 74, 0},
+    {"gen1fm2", "GEN-1 FM, 2nd part (built in)", "own/gen1fm.csv", 2, PV_POLY, 1, -1, 252, 11, 74, 0},
 };
 #define PROF_N 19
 

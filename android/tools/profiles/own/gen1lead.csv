@@ -30,5 +30,6 @@ GEN-1,GEN-1 lead (built in),LFO,LFO target,Cutoff / shape / pitch (thirds),56,,0
 GEN-1,GEN-1 lead (built in),General,Drive,,28,,0,127,20,,,,,,0-based,,,cc,
 GEN-1,GEN-1 lead (built in),General,Glide,On legato notes: 5-500 ms,5,,0,127,20,,,,,,0-based,,,cc,
 GEN-1,GEN-1 lead (built in),General,Glide on every note,Below 64 on legato notes only; from 64 always,82,,0,127,0,,,,,,0-based,app 0.26.0,app,cc,
+GEN-1,GEN-1 lead (built in),General,Mod wheel (vibrato),"0 none; the lead's own singing notes move it (Flair)",1,,0,127,0,,,,,,0-based,app 0.27.0,app,cc,
 GEN-1,GEN-1 lead (built in),General,Volume,The lead's level,7,,0,127,100,,,,,,0-based,,,cc,
 GEN-1,GEN-1 lead (built in),General,Level trim,"The sound's own level, set by the style: 64 none, 12 dB either way",83,,0,127,64,,,,,,0-based,app 0.26.0,app,cc,

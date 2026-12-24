@@ -4141,6 +4141,87 @@ static void test_melodic_0250(void)
     printf("0.25.0: Miami bass, Soulquarians, Jazz-funk ok\n");
 }
 
+/* 0.27.0: the singing leads (G-Funk and its kind): notes held over into the next, across the bar line too; ornaments;
+ * vibrato on the mod wheel, up on a note that stands and always back down; Flair 0 plain; only what each device takes */
+static void sing_run(int style, int dev, int flair, int seed, int bars)
+{
+    pf_begin(style);
+    for (int p = 0; p < GEN_NPARTS; p++)
+        eng_set(F_PART(p, PF_ON), p == GP_LEAD, vnow);
+    eng_set(F_PART(GP_LEAD, PF_CHAN), 4, vnow);
+    eng_set(F_PART(GP_LEAD, PF_DEV), dev, vnow);
+    eng_set(F_PART(GP_LEAD, PF_FLAIR), flair, vnow);
+    eng_set(F_SEED, seed, vnow);
+    nlog = 0;
+    pf_run((uint32_t)bars * 384);
+}
+static void test_sing_0270(void)
+{
+    static const int DEVS[4] = {DV_MONOLOGUE, DV_JV1010, DV_HADES, DV_MB33};
+    static const int STY[4] = {GS_GFUNK, GS_PFUNK, GS_CHOPPED, GS_JAZZFUNK};
+    int notes[4] = {0}, legato[4] = {0}, wheel[4] = {0}, gn = 0, gl = 0, over = 0, lines = 0, plain = 0, sung = 0;
+    for (int d = 0; d < 4; d++)
+        for (int seed = 0; seed < 60; seed++) {
+            const int st = STY[seed & 3];
+            int held = 0, w = 0, most = 0;
+            sing_run(st, DEVS[d], 65, seed, 8);
+            for (int i = 0; i < nlog; i++) {
+                const uint8_t *m = log_[i].m;
+                const int64_t pos = (log_[i].t - pf_t0) / pf_per;
+                if ((m[0] & 0xF0) == 0x90 && m[2]) {
+                    notes[d]++;
+                    legato[d] += held > 0;
+                    if (st == GS_GFUNK && !d)
+                        gn++, gl += held > 0;
+                    if (st == GS_GFUNK && !d && pos >= 384 && pos % 384 < 12)
+                        lines++, over += held > 0;
+                    held++;
+                } else if ((m[0] & 0xF0) == 0x80 || (m[0] & 0xF0) == 0x90)
+                    held--;
+                else if ((m[0] & 0xF0) == 0xB0 && m[1] == 1 && DEVS[d] != DV_HADES) {
+                    w = m[2];
+                    wheel[d] += w > 0;
+                }
+                CHECK(held >= 0 && held <= 2, "style %d seed %d device %d: %d notes held", st, seed, DEVS[d], held);
+                if (held > most)
+                    most = held;
+            }
+            CHECK(w == 0, "style %d seed %d: the wheel left at %d", st, seed, w);
+        }
+    CHECK(gl * 5 > gn * 3, "G-Funk: %d of %d notes held over", gl, gn);
+    CHECK(legato[0] * 3 > notes[0] && legato[1] == 0 && legato[2] > 0 && legato[3] > 0, "held over: %d of %d, %d, %d, %d",
+          legato[0], notes[0], legato[1], legato[2], legato[3]);
+    CHECK(wheel[0] > 500 && wheel[1] > 500 && !wheel[3], "the wheel: %d, %d, %d", wheel[0], wheel[1], wheel[3]);
+    CHECK(over * 2 > lines && lines > 60, "over the bar line: %d of %d", over, lines);
+    /* Flair 0: no wheel, no ornaments, nothing but notes; and more notes with it than without */
+    for (int seed = 0; seed < 40; seed++) {
+        int n0 = 0, n1 = 0, other = 0;
+        sing_run(GS_GFUNK, DV_MONOLOGUE, 0, seed, 8);
+        for (int i = 0; i < nlog; i++) {
+            n0 += (log_[i].m[0] & 0xF0) == 0x90 && log_[i].m[2];
+            other += (log_[i].m[0] & 0xF0) == 0xB0 || (log_[i].m[0] & 0xF0) == 0xE0;
+        }
+        CHECK(!other, "Flair 0: %d controllers or bends", other);
+        sing_run(GS_GFUNK, DV_MONOLOGUE, 100, seed, 8);
+        for (int i = 0; i < nlog; i++)
+            n1 += (log_[i].m[0] & 0xF0) == 0x90 && log_[i].m[2];
+        plain += n0, sung += n1;
+    }
+    CHECK(sung > plain * 5 / 4, "ornaments: %d notes, %d plain", sung, plain);
+    /* the part switched off in the middle of a vibrato: the wheel back down */
+    sing_run(GS_GFUNK, DV_MONOLOGUE, 127, 7, 1);
+    {
+        int down = 0;
+        nlog = 0;
+        eng_set(F_PART(GP_LEAD, PF_ON), 0, vnow);
+        pf_run(4);
+        for (int i = 0; i < nlog; i++)
+            down += log_[i].m[0] == 0xB4 && log_[i].m[1] == 1 && log_[i].m[2] == 0;
+        CHECK(down > 0, "the wheel back down with the part");
+    }
+    printf("0.27.0: singing leads ok (G-Funk: %d of %d notes held over, %d of %d bar lines; %d wheel moves)\n", gl, gn, over, lines, wheel[0]);
+}
+
 int main(void)
 {
     test_ranges();
@@ -4192,6 +4273,7 @@ int main(void)
     test_batch_f_0190();
     test_join_0230();
     test_melodic_0250();
+    test_sing_0270();
     test_panic();
     printf(fails ? "FAILED (%d)\n" : "ok\n", fails);
     free(log_);

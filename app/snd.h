@@ -27,6 +27,7 @@
  * 2-pole low-pass, the drive, one envelope (gate, A/G/D or A/D) on the cutoff or the pitch, an LFO (one-shot, slow,
  * fast) on the cutoff, the shape or the pitch; last-note priority, a glide on legato notes, the bend range by RPN 0. App
  * 0.26.0: what a Minimoog has and a monologue doesn't: a third oscillator, a 4-pole low-pass, a glide on every note.
+ * App 0.27.0: vibrato on the mod wheel (CC 1), with an oscillator of its own.
  *
  * Kit 6, the FM (app 0.13.0): a six-operator FM synth standing in for the Korg Volca FM, playing DX7 voices: program
  * change 0-31 picks one of the GEN-1 Styles bank's 32 (snd_fm.h, the bank on Grumo's Volca), and the Volca's controllers
@@ -76,7 +77,7 @@ enum { SND_B_ENV = 12, SND_B_ACCENT = 16, SND_B_DRIVE = 17, SND_B_WAVE = 70, SND
  * the cutoff (74), which the monologue's CC 43 now moves around (the core's Flair, macro and wobble: 64 none, so they
  * no longer leave their own cutoff behind); a third oscillator, a 4-pole filter, how far the cutoff follows the key, a
  * glide on every note, and a trim to make sounds as loud as each other (SND_TRIM, also the basses' and the kick's) */
-enum { SND_L_GLIDE = 5, SND_L_ATTACK = 16, SND_L_DECAY = 17, SND_L_LFORATE = 24, SND_L_EGINT = 25, SND_L_LFOINT = 26,
+enum { SND_L_MOD = 1, SND_L_GLIDE = 5, SND_L_ATTACK = 16, SND_L_DECAY = 17, SND_L_LFORATE = 24, SND_L_EGINT = 25, SND_L_LFOINT = 26,
        SND_L_DRIVE = 28, SND_L_V2PITCH = 35, SND_L_V1SHAPE = 36, SND_L_V2SHAPE = 37, SND_L_V1LEVEL = 39,
        SND_L_V2LEVEL = 40, SND_L_CUTOFF = 43, SND_L_RES = 44, SND_L_V2OCT = 49, SND_L_V1WAVE = 50, SND_L_V2WAVE = 51,
        SND_L_LFOTGT = 56, SND_L_LFOWAVE = 58, SND_L_LFOMODE = 59, SND_L_SYNC = 60, SND_L_EGTYPE = 61, SND_L_EGTGT = 62,
@@ -176,6 +177,7 @@ typedef struct {                                 /* the lead's voice (0.12.0) */
     float nz, last, click, cdec;                 /* (VCO 2's noise, filtered) */
     snd_svf_t f;
     float st[4];                                 /* (0.26.0) the 4-pole filter's states */
+    float vib, vph;                              /* (0.27.0) the mod wheel's vibrato: its depth now (octaves), its phase */
     uint8_t note, gate, stage, held[8], nheld, rpn[2], brange, lfo_done;
 } snd_lead_t;
 typedef struct {                                 /* a DX7 voice, unpacked (0.13.0); [k] OP6 first, as stored */

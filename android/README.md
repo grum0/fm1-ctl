@@ -298,6 +298,24 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.27.0** (2026-12-24, Grumo, on the G-Funk lead: "I'm missing overlapping legato notes and 'mod wheel to vibrato' style
+flairs"):
+
+- **Singing leads** (`lead_sing`, `RM_SING` in `gen.c`), in G-Funk, P-Funk, Talkbox, Chopped & screwed, Boogie, Modern boogie,
+  Jazz-funk, Blaxploitation, Trip-hop, Wonky and Neptunes Tongue-click, and in any style with the lead's Mode on *Whine*:
+  - **legato**: most notes are held over into the next, however long, and over the bar line, so they glide;
+  - **vibrato on the mod wheel** (CC 1): it comes up once a long note stands and goes back down as it ends;
+  - **ornaments**: a short note a step below (or above) that slides into the real one, and on long notes a turn to the step
+    above and back, all of it overlapping;
+  - the filter moves of Flair are smaller there, so a dark lead stays dark.
+
+  The lead's **Flair** sets how much; at 0 the line is plain. CC 1 goes to the instruments whose mod wheel is a vibrato (not the
+  Hades, whose wheel is its filter; MIDI Guide lists no such controller for the monologue, so a real one may ignore it).
+- **The built-in lead has a mod wheel**: a vibrato of its own, 5.6 Hz, up to 70 cents either way. The styles' sounds that had
+  a constant one (Boogie, Modern boogie, Chopped & screwed, Trip-hop) leave it to the wheel. G-Funk's glide is a little longer.
+- **Fixed**: in Chopped & screwed's chop a filter move or bend cut off at the half bar stayed where it was until the next one.
+- Tests: `test_sing_0270`, the vibrato in `snd_test`. Fingerprints: these eleven styles only.
+
 **0.26.0** (2026-12-24, Grumo: "I would like for the styles to also change the built in instrument controls, flair and other
 relevant settings when selecting them"):
 

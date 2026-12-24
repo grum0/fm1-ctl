@@ -1,4 +1,4 @@
-# The built-in instruments' sounds per style (app 0.26.0, "Settings follow the style"): make_sounds.py turns this into
+# The built-in instruments' sounds per style (app 0.26.0, "Settings follow the style"): make_patches.py turns this into
 # app/src/main/cpp/patch_data.h, read by the core (eng_style_sound, eng_style_flair, eng_style_fx). After editing, run it
 # and commit the output. Starting points to tune by ear.
 #
@@ -13,9 +13,10 @@
 # "gfunk" is matched to Reverb's Minimoog patch (gen1-style-accuracy.md), at the cutoff Grumo liked best.
 
 sound	lead	soul	v1wave=tri v1level=100 v2wave=saw v2level=50 v2pitch=-6c v3wave=sq v3oct=-1 v3level=30 cutoff=60 res=22 poles=4 ktrack=43 attack=8 decay=65 egint=78 glide=25 lfoint=70 lforate=92
-sound	lead	gfunk	v1wave=sq v1level=60 v2wave=saw v2level=60 v2oct=8 v2pitch=5c v3wave=saw v3oct=-2 v3level=42 cutoff=67 res=40 poles=4 ktrack=43 egtype=gate egint=64 glide=40 glideall=on drive=0 trim=78
+sound	lead	gfunk	v1wave=sq v1level=60 v2wave=saw v2level=60 v2oct=8 v2pitch=5c v3wave=saw v3oct=-2 v3level=42 cutoff=67 res=40 poles=4 ktrack=43 egtype=gate egint=64 glide=48 glideall=on drive=0 trim=78
 sound	lead	siren	v1wave=saw v2wave=saw v2level=75 v2pitch=35c sync=sync cutoff=100 res=80 drive=88 egtype=gate egint=64 lforate=62 lfoint=92 trim=35
 sound	lead	nepmin	v1wave=sq v1shape=37 v2level=0 cutoff=77 res=27 egtype=ad decay=60 egint=96 trim=96
+sound	lead	nepwhine	v1wave=sq v1shape=37 v2level=0 cutoff=74 res=27 egtype=gate decay=60 egint=84 glide=35 trim=43
 sound	lead	nepclub	v1wave=sq v1shape=25 v2wave=saw v2oct=16 v2pitch=0c v2level=32 cutoff=75 res=37 egtype=ad decay=72 egint=94 trim=93
 sound	lead	nepsynth	v1wave=sq v1shape=32 v2wave=tri v2level=50 v2pitch=5c cutoff=80 res=40 decay=60 egint=91 glide=35 trim=39
 sound	lead	nepdark	v1wave=sq v1shape=52 v2wave=saw v2level=88 v2pitch=-14c cutoff=59 res=22 decay=75 egint=75 lfotgt=shape lforate=50 lfoint=79 trim=48
@@ -23,16 +24,16 @@ sound	lead	nepstomp	v1wave=sq v1shape=19 v2wave=saw v2oct=16 v2pitch=0c v2level=
 sound	lead	nerd	v1wave=saw v2wave=saw v2level=112 v2pitch=-9c cutoff=85 res=19 decay=60 egint=85 drive=112 trim=33
 sound	lead	abstract	v1wave=saw v1shape=62 v2wave=saw v2level=106 v2pitch=70c sync=ring cutoff=95 res=52 egtype=ad decay=62 egint=101 drive=106 trim=90
 sound	lead	oldschool	v1wave=sq v1shape=31 v2wave=saw v2oct=16 v2pitch=0c v2level=65 cutoff=75 res=19 decay=55 egint=89 drive=81 trim=33
-sound	lead	screwed	v1wave=sq v1level=60 v2wave=saw v2level=60 v2oct=8 v2pitch=7c v3wave=saw v3oct=-2 v3level=42 cutoff=62 res=36 poles=4 ktrack=43 egtype=gate egint=64 lfoint=70 lforate=84 glide=65 glideall=on drive=0 trim=80
-sound	lead	pfunk	v1wave=saw v1level=90 v2wave=saw v2level=75 v2pitch=-8c v3wave=saw v3oct=-1 v3level=50 cutoff=47 res=88 poles=4 egtype=gate decay=84 egint=108 drive=47 glide=30 trim=51
+sound	lead	screwed	v1wave=sq v1level=60 v2wave=saw v2level=60 v2oct=8 v2pitch=7c v3wave=saw v3oct=-2 v3level=42 cutoff=62 res=36 poles=4 ktrack=43 egtype=gate egint=64 glide=65 glideall=on drive=0 trim=80
+sound	lead	pfunk	v1wave=saw v1level=90 v2wave=saw v2level=75 v2pitch=-8c v3wave=saw v3oct=-1 v3level=50 cutoff=47 res=88 poles=4 egtype=gate decay=84 egint=108 drive=47 glide=40 trim=56
 sound	lead	jazz	v1wave=sq v1shape=22 v1level=100 v2wave=saw v2level=75 v2pitch=6c cutoff=60 res=60 poles=4 egtype=gate decay=80 egint=99 drive=30 glide=20 trim=48
-sound	lead	talkbox	v1wave=saw v1level=100 v2wave=saw v2level=87 v2pitch=-5c cutoff=52 res=96 poles=4 egtype=gate egint=64 lfotgt=cut lforate=66 lfoint=88 glide=45 glideall=on trim=61
-sound	lead	modboogie	v1wave=sq v1shape=40 v1level=95 v2wave=saw v2level=62 v2pitch=7c v3wave=saw v3oct=-1 v3level=40 cutoff=72 res=45 poles=4 attack=30 decay=65 egint=84 lfoint=71 lforate=95 glide=35 trim=54
+sound	lead	talkbox	v1wave=saw v1level=100 v2wave=saw v2level=87 v2pitch=-5c cutoff=52 res=96 poles=4 egtype=gate egint=64 lfotgt=cut lforate=66 lfoint=88 glide=45 glideall=on trim=64
+sound	lead	modboogie	v1wave=sq v1shape=40 v1level=95 v2wave=saw v2level=62 v2pitch=7c v3wave=saw v3oct=-1 v3level=40 cutoff=72 res=45 poles=4 attack=30 decay=65 egint=84 glide=35 trim=54
 sound	lead	quincy	v1wave=saw v2wave=saw v2level=100 v2pitch=8c cutoff=96 res=22 decay=62 egint=82 lfoint=71 lforate=96 glide=15 trim=48
 sound	lead	mpls	v1wave=saw v2wave=saw v2level=118 v2pitch=12c cutoff=86 res=15 attack=8 decay=75 egint=84 drive=25 lfoint=70 lforate=92 trim=45
 sound	lead	npg	v1wave=sq v1shape=30 v2wave=saw v2level=87 v2pitch=6c cutoff=80 res=32 decay=58 egint=89 drive=31 glide=20 trim=37
 sound	lead	njs	v1wave=sq v1shape=19 v2wave=saw v2oct=4 v2pitch=0c v2level=40 cutoff=86 res=20 decay=48 egint=86 trim=40
-sound	lead	boogie	v1wave=saw v1level=90 v2wave=saw v2level=85 v2pitch=-6c v3wave=saw v3oct=-1 v3level=45 cutoff=70 res=30 poles=4 ktrack=43 attack=10 decay=75 egint=80 lfoint=71 lforate=92 glide=30 trim=59
+sound	lead	boogie	v1wave=saw v1level=90 v2wave=saw v2level=85 v2pitch=-6c v3wave=saw v3oct=-1 v3level=45 cutoff=70 res=30 poles=4 ktrack=43 attack=10 decay=75 egint=80 glide=30 trim=59
 sound	lead	justified	v1wave=sq v1shape=44 v2level=0 cutoff=80 res=35 egtype=ad decay=66 egint=95 trim=114
 sound	lead	gated	v1wave=saw v2wave=saw v2level=106 v2pitch=10c cutoff=66 res=25 attack=45 decay=88 egint=79 lfoint=72 lforate=88 glide=25 trim=53
 sound	lead	electro	v1wave=sq v1shape=12 v2wave=saw v2level=56 v2pitch=-10c cutoff=82 res=30 decay=42 egint=91 trim=39
@@ -48,7 +49,7 @@ sound	lead	glitch	v1wave=sq v1shape=37 v2wave=saw v2level=87 cutoff=40 res=97 po
 sound	lead	flat	v1wave=sq v1shape=15 v2level=0 cutoff=65 res=12 egtype=ad decay=52 egint=89 drive=0 trim=105
 sound	lead	bigbeat	v1wave=saw v2wave=saw v2level=100 v2pitch=15c cutoff=97 res=47 drive=75 attack=95 decay=80 egtgt=pitch egint=104 trim=36
 sound	lead	hoover	v1wave=saw v1shape=75 v2wave=saw v2oct=16 v2pitch=-25c v2level=125 cutoff=95 res=19 egtype=gate decay=70 egtgt=pitch egint=44 lfotgt=shape lforate=78 lfoint=100 drive=50 glide=25 trim=46
-sound	lead	theremin	v1wave=tri v2level=0 cutoff=70 res=0 egtype=gate egint=64 drive=0 lfoint=76 lforate=94 glide=62 glideall=on trim=75
+sound	lead	theremin	v1wave=tri v2level=0 cutoff=70 res=0 egtype=gate egint=64 drive=0 glide=62 glideall=on trim=77
 sound	lead	chop	v1wave=saw v2wave=saw v2level=100 v2pitch=-12c cutoff=57 res=87 egtype=ad decay=60 egint=96 trim=90
 sound	lead	detroit	v1wave=saw v2wave=saw v2level=87 v2pitch=8c cutoff=81 res=31 decay=58 egint=86 trim=52
 sound	lead	robot	v1wave=sq v1shape=37 v2wave=saw v2oct=4 v2pitch=0c v2level=75 sync=sync cutoff=75 res=62 egtype=gate egint=64 lfowave=sq lfomode=fast lforate=40 lfotgt=cut lfoint=80 trim=45
@@ -135,7 +136,7 @@ fx	club	size=70 room=98 time=8d fb=55 echo=102
 # style	lead	hades	bass	kick	kit	break	flair	fx
 GS_DILLA	soul	round	round	round	7	1	60,35,30,40,40,40	room
 GS_SOULQ	soul	warm	round	round	7	7	60,45,30,45,45,40	jazz
-GS_GFUNK	gfunk	gfunk	funk	boom	8	6	35,30,20,55,0,20	std
+GS_GFUNK	gfunk	gfunk	funk	boom	8	6	35,30,20,55,65,20	std
 GS_BOMB	siren	dirt	hard	hard	9	9	75,60,60,50,80,40	slap
 GS_QUINCY	quincy	punch	funk	funk	2	11	40,45,25,40,45,30	big
 GS_JUSTIFIED	justified	tight	funk	dry	8	5	45,30,30,40,35,30	dry
@@ -159,7 +160,7 @@ GS_RAVE	hoover	reese	hard	hard	9	11	75,60,55,60,65,35	big
 GS_ACIDDREAM	detroit	slap	line	punch	5	11	35,25,30,60,30,15	club
 GS_BOOMBAP	soul	round	round	round	7	8	55,25,25,35,35,30	dry
 GS_NEP_MIN	nepmin	sub	dark	boom	4	3	25,15,10,20,20,10	dry
-GS_NEP_CLICK	nepmin	sub	dark	boom	4	1	25,15,10,25,20,10	dry
+GS_NEP_CLICK	nepwhine	sub	dark	boom	4	1	25,15,10,25,20,10	dry
 GS_NEP_CLUB	nepclub	punch	funk	short	8	5	45,35,30,40,40,25	dry
 GS_NEP_SYNTH	nepsynth	tight	funk	dry	8	5	40,35,40,45,50,25	std
 GS_NEP_DARK	nepdark	sub	dark	short	6	7	25,25,20,30,30,10	room
@@ -179,7 +180,7 @@ GS_BELLFUNK	vox	electro	dark	boom	4	11	45,25,25,40,35,15	std
 GS_MIAMIBELL	miami	sub	dark	long	4	11	45,20,20,15,25,5	std
 GS_DETBELL	detroit	disco	line	punch	5	11	30,40,30,25,30,15	club
 GS_AFROBELL	npg	pluck	funk	funk	2	9	65,45,45,60,50,40	room
-GS_TALKBOX	talkbox	punch	funk	funk	2	9	45,40,30,60,95,30	room
+GS_TALKBOX	talkbox	punch	funk	funk	2	9	45,40,30,60,80,30	room
 GS_MODBOOGIE	modboogie	gfunk	funk	round	3	9	40,60,40,65,80,30	big
 GS_GOGO	jazz	pluck	funk	funk	2	9	75,45,40,55,55,40	room
 GS_BLAX	jazz	round	funk	funk	3	9	60,60,45,50,55,35	room

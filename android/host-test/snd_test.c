@@ -992,6 +992,26 @@ static void test_lead(void)
         snd_run(&S, buf, RATE / 200);
         CHECK((S.lead.lf < S.lead.lt - 0.1f) == (on == 1), "glide on every note %d: %.2f to %.2f", on, S.lead.lf, S.lead.lt);
     }
+    /* 0.27.0: the mod wheel's vibrato: the pitch counted 5 ms at a time, 5.6 Hz up and down, up to 70 cents; at rest none */
+    for (int k = 0; k < 2; k++) {
+        double lo = 1e9, hi = 0.0;
+        int turns = 0, was = 0;
+        lead_plain();
+        midi3(0xB4, SND_L_MOD, k * 127);
+        midi3(0x94, 93, 100);                    /* (A6, 1760 Hz: enough cycles in 10 ms) */
+        snd_run(&S, buf, RATE / 2);
+        snd_run(&S, buf, RATE);
+        for (int i = 0; i + RATE / 50 <= RATE; i += RATE / 100) {
+            const double c = freq(buf, i, i + RATE / 50);
+            const int up = c > 1760.0;
+            lo = c < lo ? c : lo, hi = c > hi ? c : hi;
+            turns += i && up != was;
+            was = up;
+        }
+        const double cents = 600.0 * log2(hi / lo);
+        CHECK(k ? cents > 50.0 && cents < 75.0 && turns >= 10 && turns <= 13 : cents < 6.0, "vibrato, wheel %d: +-%.1f cents, %d turns a second",
+              k * 127, cents, turns);
+    }
     printf("  lead: in tune, VCO 2 octave, glide, last note, envelope types, bend range, the same every time\n");
 }
 
@@ -2263,7 +2283,7 @@ static void test_patches(void)
         for (int st = 0; st < GEN_NSTYLES; st++) {
             CHECK(eng_style_sound(st, KITS[k], cc, val) == n, "style %d kit %d: another number of knobs", st, KITS[k]);
             for (int i = 0; i < n; i++)
-                CHECK(cc[i] < 120 && val[i] < 128 && cc[i] != 7 && cc[i] != 117 && !(KITS[k] == SND_LEAD && cc[i] == SND_L_CUTOFF) &&
+                CHECK(cc[i] < 120 && val[i] < 128 && cc[i] != 7 && cc[i] != 117 && !(KITS[k] == SND_LEAD && (cc[i] == SND_L_CUTOFF || cc[i] == SND_L_MOD)) &&
                       !(KITS[k] == SND_HADES && cc[i] == 1), "style %d kit %d: controller %d is %d", st, KITS[k], cc[i], val[i]);
             if (KITS[k] == SND_SAMPLER)
                 CHECK(val[0] < SNDK_NKITS && val[1] < SNDK_NBREAKS, "style %d: kit %d, break %d", st, val[0], val[1]);

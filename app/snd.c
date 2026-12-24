@@ -1102,6 +1102,18 @@ static float lead_voice(snd_t *s)
         p1 += ei * fabsf(ei) * 2.0f * l->eg;
     if (ltgt == 2)
         p1 += li * fabsf(li) * lfo;
+    {                                            /* (0.27.0) the mod wheel: a vibrato of its own, 5.6 Hz, up to 70 cents */
+        const float w = cl(s, SND_L_MOD);
+        l->vib += (w * sqrtf(w) * (70.0f / 1200.0f) - l->vib) * (40.0f * s->inv);   /* (25 ms: no steps) */
+        if (l->vib > 1e-5f) {
+            const float t = l->vph < 0.5f ? 4.0f * l->vph - 1.0f : 3.0f - 4.0f * l->vph;
+            p1 += l->vib * t * (1.5f - 0.5f * t * t);
+            l->vph += 5.6f * s->inv;
+            if (l->vph >= 1.0f)
+                l->vph -= 1.0f;
+        } else
+            l->vph = 0.25f;                      /* (from the note's own pitch) */
+    }
     {
         const float d = bip(s, SND_L_V2PITCH);
         p2 = p1 + (float)((s->lcc[SND_L_V2OCT] * 4) / 128 - 1) + d * d * d;   /* (16' 8' 4' 2'; ±1 octave, fine near the middle) */

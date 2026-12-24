@@ -482,7 +482,10 @@ the first beat again;
 progression. Jazz-funk: a chord a bar in Minor, and a bass line of its own while the bass's Mode is Style (Herbie
 is the old one). Nothing on the page changes, and saved projects load as before;
 0.10.4 the plugin's own notes, should the MPC play them back into its track, no longer press the pads (the
-report's "pads:" line says how many came back). Nothing on the page changes.
+report's "pads:" line says how many came back). Nothing on the page changes;
+0.10.5 (app 0.27.0's generator) singing leads in G-Funk, P-Funk, Talkbox, Boogie and seven other styles: notes held
+over into the next, short sliding notes, and vibrato on the mod wheel (CC 1), so a synth on the lead's track needs its
+mod wheel set to vibrato. The lead's Flair sets how much, 0 for none.
 
 Remove
 ------

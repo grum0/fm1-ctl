@@ -114,17 +114,18 @@ static const prog_t PROG_MAJ[] = {
 /* devices */
 #define DF_NOVEL 1u                      /* no velocity: a ghost note is a short gate, an accent the controller */
 #define DF_LEGATO 2u                     /* a slide is an overlap */
-typedef struct { const char *name; uint8_t lo, hi, poly, acc, vmax, cc, rest, bend, flags; } gdev_t;
+/* mod (0.27.0): the mod wheel gives it vibrato (0: it has none, or does something else with it, as the Hades) */
+typedef struct { const char *name; uint8_t lo, hi, poly, acc, vmax, cc, rest, bend, flags, mod; } gdev_t;
 static const gdev_t DEV[GEN_NDEV] = {
-    {"Generic", 0, 127, 8, 120, 110, 74, 64, 2, DF_LEGATO},
-    {"MB-33", 24, 72, 1, 127, 112, 0, 0, 0, DF_LEGATO},      /* accent: velocity above 120; slide: overlap */
-    {"Hades", 24, 84, 1, 100, 100, 1, 0, 3, DF_NOVEL | DF_LEGATO},   /* mod wheel to a CV; bend 3 semitones */
-    {"Monologue", 24, 96, 1, 122, 110, 43, 64, 255, DF_LEGATO},      /* cutoff; glide on legato (portamento Auto) */
-    {"JV-1010", 24, 108, 8, 120, 108, 74, 64, 2, 0},
-    {"Volca FM", 24, 96, 3, 120, 108, 1, 0, 0, 0},
-    {"MBase 11", 24, 72, 1, 127, 110, 0, 0, 0, 0},
-    {"Tanzbar", 0, 127, 16, 127, 115, 0, 0, 0, 0},
-    {"ST-224", 0, 127, 8, 127, 115, 0, 0, 0, 0},              /* velocity ignored: levels by poly pressure (0.5.5) */
+    {"Generic", 0, 127, 8, 120, 110, 74, 64, 2, DF_LEGATO, 1},
+    {"MB-33", 24, 72, 1, 127, 112, 0, 0, 0, DF_LEGATO, 0},      /* accent: velocity above 120; slide: overlap */
+    {"Hades", 24, 84, 1, 100, 100, 1, 0, 3, DF_NOVEL | DF_LEGATO, 0},   /* mod wheel to a CV; bend 3 semitones */
+    {"Monologue", 24, 96, 1, 122, 110, 43, 64, 255, DF_LEGATO, 1},      /* cutoff; glide on legato (portamento Auto) */
+    {"JV-1010", 24, 108, 8, 120, 108, 74, 64, 2, 0, 1},
+    {"Volca FM", 24, 96, 3, 120, 108, 1, 0, 0, 0, 1},
+    {"MBase 11", 24, 72, 1, 127, 110, 0, 0, 0, 0, 0},
+    {"Tanzbar", 0, 127, 16, 127, 115, 0, 0, 0, 0, 0},
+    {"ST-224", 0, 127, 8, 127, 115, 0, 0, 0, 0, 0},              /* velocity ignored: levels by poly pressure (0.5.5) */
 };
 
 /* styles */
@@ -630,6 +631,7 @@ static const style_t STYLE[GEN_NSTYLES] = {
 #define SFX_STOP 2048u                   /* the whole band silent for the fill's last eighth (0.19.0; until 0.18.0 this bit
                                           * was Jersey club's triplet kicks) */
 #define SFX_HOLD 4096u                   /* the bass riff held unchanged for 8 bars, Mutate only at 8-bar lines (0.5.2) */
+#define SFX_SING 16384u                  /* the lead sings: held into the next note, turns, vibrato on the wheel (0.27.0) */
 #define SFX_MACH 8192u                   /* a drum machine's hats: nearly the same level every time (0.18.0, hat_vel) */
 static const struct { uint8_t cat, lo, hi, tanz; uint16_t fx; const char *ref; } STYLE_META[GEN_NSTYLES] = {
     [GS_DILLA] = {CAT_HIP, 80, 95, 1, 0, "J Dilla, Slum Village"},
@@ -641,12 +643,12 @@ static const struct { uint8_t cat, lo, hi, tanz; uint16_t fx; const char *ref; }
     [GS_MPLS] = {CAT_RNB, 100, 130, 1, SFX_MACH, "Prince, The Time"},
     [GS_NPG] = {CAT_RNB, 85, 110, 0, 0, "Prince and the NPG"},
     [GS_NJS] = {CAT_RNB, 100, 115, 1, SFX_MACH, "Teddy Riley"},
-    [GS_BOOGIE] = {CAT_RNB, 105, 125, 1, 0, "80s post-disco"},
-    [GS_PFUNK] = {CAT_FNK, 90, 115, 0, 0, "Parliament, Bootsy"},
-    [GS_JAZZFUNK] = {CAT_FNK, 90, 115, 1, 0, "Herbie Hancock"},
+    [GS_BOOGIE] = {CAT_RNB, 105, 125, 1, SFX_SING, "80s post-disco"},
+    [GS_PFUNK] = {CAT_FNK, 90, 115, 0, SFX_SING, "Parliament, Bootsy"},
+    [GS_JAZZFUNK] = {CAT_FNK, 90, 115, 1, SFX_SING, "Herbie Hancock"},
     [GS_ELECTRO] = {CAT_ELC, 110, 130, 1, SFX_MACH, "Afrika Bambaataa, Egyptian Lover"},
     [GS_ELECTRO2] = {CAT_ELC, 120, 140, 1, SFX_MACH, "Drexciya, Dopplereffekt"},
-    [GS_WONKY] = {CAT_BRK, 85, 130, 1, 0, "Hudson Mohawke, Rustie"},
+    [GS_WONKY] = {CAT_BRK, 85, 130, 1, SFX_SING, "Hudson Mohawke, Rustie"},
     [GS_BIGBEAT] = {CAT_BRK, 100, 135, 0, 0, "Chemical Brothers, Fatboy Slim"},
     [GS_BRAINDANCE] = {CAT_IDM, 150, 190, 0, 0, "Squarepusher, Venetian Snares"},
     [GS_DETROIT] = {CAT_HSE, 120, 135, 1, SFX_MACH, "Juan Atkins, Derrick May"},
@@ -673,15 +675,15 @@ static const struct { uint8_t cat, lo, hi, tanz; uint16_t fx; const char *ref; }
     [GS_ABSTRACT] = {CAT_HIP, 85, 100, 0, 0, "El-P, Company Flow"},
     [GS_OLDSCHOOL] = {CAT_HIP, 95, 115, 1, SFX_MACH, "Run-DMC, Def Jam"},
     [GS_BOUNCE] = {CAT_HIP, 95, 105, 1, SFX_MACH, "Triggerman beat"},
-    [GS_CHOPPED] = {CAT_HIP, 60, 75, 1, SFX_CHOP, "DJ Screw, Houston"},
+    [GS_CHOPPED] = {CAT_HIP, 60, 75, 1, SFX_CHOP | SFX_SING, "DJ Screw, Houston"},
     [GS_BELLFUNK] = {CAT_ELC, 108, 124, 1, SFX_BELL | SFX_MACH, "Bambaataa-era bell riff"},
     [GS_MIAMIBELL] = {CAT_ELC, 120, 135, 1, SFX_BELL | SFX_MACH, "bell-hook bass music"},
     [GS_DETBELL] = {CAT_HSE, 125, 135, 1, SFX_BELL | SFX_MACH, "looping bell melody"},
     [GS_AFROBELL] = {CAT_FNK, 100, 118, 1, SFX_BELL, "Afrobeat bell over a funk groove"},
     [GS_TALKBOX] = {CAT_FNK, 95, 112, 1, SFX_MACH, "Zapp, Roger Troutman"},
-    [GS_MODBOOGIE] = {CAT_FNK, 95, 115, 1, SFX_MACH, "Dam-Funk"},
+    [GS_MODBOOGIE] = {CAT_FNK, 95, 115, 1, SFX_SING | SFX_MACH, "Dam-Funk"},
     [GS_GOGO] = {CAT_FNK, 95, 120, 1, 0, "Chuck Brown, Washington DC"},
-    [GS_BLAX] = {CAT_FNK, 90, 115, 0, 0, "Isaac Hayes, Curtis Mayfield"},
+    [GS_BLAX] = {CAT_FNK, 90, 115, 0, SFX_SING, "Isaac Hayes, Curtis Mayfield"},
     [GS_TIMBALAND] = {CAT_RNB, 90, 110, 1, 0, "Aaliyah, Missy Elliott"},
     [GS_GATED] = {CAT_RNB, 90, 125, 1, SFX_MACH, "Phil Collins, LinnDrum, Simmons"},
     [GS_KRAFTWERK] = {CAT_ELC, 100, 130, 1, SFX_MACH, "Euro-electro"},
@@ -816,7 +818,7 @@ static struct {
     uint32_t bar;                        /* bars since the start */
     int8_t man_pc;                       /* prog = keys: the chord's pitch class, -1 none yet */
     uint16_t i[GEN_NPARTS];              /* each part's next event */
-    uint8_t moved[GEN_NPARTS];           /* bit 0: the controller, bit 1: the bend is away from rest */
+    uint8_t moved[GEN_NPARTS];           /* bit 0: the controller, bit 1: the bend, bit 2: the mod wheel is away from rest */
 } g;
 
 /* ------------------------------------------------------------ helpers --- */
@@ -1911,15 +1913,21 @@ static void build_arp(void)
 #define MF_SLIDE 2u
 #define MF_GHOST 4u
 #define MF_END 8u                        /* the phrase's last note */
+#define MF_TIE 16u                       /* the bar's last note, held into the next bar's first (0.27.0) */
+#define MF_ORN 32u                       /* an ornament's own short note (0.27.0) */
+enum { RM_WOBBLE = 1, RM_SING = 2 };
 typedef struct { int16_t pos, len; uint8_t note, fl, step, rsv; } mnote_t;
 
 /* a line for one voice, as the device takes it: velocities, accents, slides as overlaps, ghost notes; and the
- * flourishes: filter moves on the device's controller, scoops and falls on the pitch bend */
-static void render_mono(int p, mnote_t *m, int n, rng_t *r, int wobble)
+ * flourishes: filter moves on the device's controller, scoops and falls on the pitch bend. A singing lead's (0.27.0):
+ * vibrato on the mod wheel that comes in on a note already sounding, and smaller filter moves */
+static void render_mono(int p, mnote_t *m, int n, rng_t *r, int how)
 {
     const gen_part_t *pt = &g.c->part[p];
     const gdev_t *d = devp(p);
-    int i, fl = pt->flair, hi = gclamp(d->rest + 40 + fl / 2, 0, 127);
+    const int wobble = how & RM_WOBBLE, sing = (how & RM_SING) != 0, fl = pt->flair;
+    const int hi = gclamp(d->rest + (sing ? 10 + fl / 5 : 40 + fl / 2), 0, 127), top = sing ? gclamp(d->rest + 12 + fl / 6, 0, 127) : 127;
+    int i;
     for (i = 0; i < n; i++) {
         int pos = m[i].pos, gap = i + 1 < n ? m[i + 1].pos - pos : (int)GEN_BAR + 48 - pos, dur = m[i].len, vel;
         int slide = (m[i].fl & MF_SLIDE) && i + 1 < n && (d->flags & DF_LEGATO);
@@ -1927,6 +1935,8 @@ static void render_mono(int p, mnote_t *m, int n, rng_t *r, int wobble)
             dur = gap + 4;                               /* into the next note: legato, the 303's slide */
         else if (dur > gap - 3)
             dur = gap - 3;
+        if ((m[i].fl & MF_TIE) && i + 1 == n && (d->flags & DF_LEGATO))
+            dur = (int)GEN_BAR - pos + 6;
         if (dur < 4)
             dur = 4;
         vel = 86 + (int)rnd(r, 16);
@@ -1941,8 +1951,22 @@ static void render_mono(int p, mnote_t *m, int n, rng_t *r, int wobble)
                 vel = 40 + (int)rnd(r, 12), dur = dur > 10 ? 10 : dur;
         }
         gput_note(p, pos, m[i].note, vel, dur);
-        if (!fl)
+        if (!fl || (m[i].fl & MF_ORN))
             continue;
+        if (sing && d->mod && dur >= 3 * (int)GEN_STEP) {
+            const int go = chance(r, 40 + fl / 2);
+            const int deep = gclamp(40 + fl / 2 + (int)rnd(r, 21) - 10, 0, 127);
+            if (go) {                                    /* the wheel: up once the note stands, down as it ends */
+                const int from = pos + (dur / 3 < 40 ? dur / 3 : 40), up = dur / 3 < 40 ? dur / 3 : 40;
+                int k;
+                for (k = 1; k <= 5; k++)
+                    gput_ev(p, from + up * (k - 1) / 4, EV_CC, 1, deep * k / 5, 1, pt->chan);
+                gput_ev(p, pos + (dur < gap ? dur : gap) - 1, EV_CC, 1, 0, 1, pt->chan);
+                g.moved[p] |= 4u;
+            }
+            if (go || d->cc == 1)
+                goto pitch;
+        }
         if (d->cc) {
             if (wobble && dur >= 2 * (int)GEN_STEP) {    /* a filter wobble through a long note */
                 int rate = (int)GEN_STEP * (chance(r, 50) ? 2 : chance(r, 50) ? 4 : 3), t;
@@ -1951,7 +1975,7 @@ static void render_mono(int p, mnote_t *m, int n, rng_t *r, int wobble)
                 gput_cc(p, pos + dur, d->rest);
                 g.moved[p] |= 1u;
             } else if ((m[i].fl & MF_ACC) && ((d->flags & DF_NOVEL) || chance(r, fl * 100 / 127))) {
-                ramp_cc(p, pos, pos + (dur < 20 ? dur : 20), 127, d->rest + (127 - d->rest) / 5, 4);   /* a quack */
+                ramp_cc(p, pos, pos + (dur < 20 ? dur : 20), top, d->rest + (top - d->rest) / 5, 4);   /* a quack */
                 gput_cc(p, pos + (dur < 22 ? dur + 1 : 22), d->rest);
                 g.moved[p] |= 1u;
             } else if (dur >= 3 * (int)GEN_STEP && chance(r, fl * 70 / 127)) {                       /* a swell */
@@ -1960,6 +1984,7 @@ static void render_mono(int p, mnote_t *m, int n, rng_t *r, int wobble)
                 g.moved[p] |= 1u;
             }
         }
+pitch:
         if (bend_range(p) && !slide && !(m[i].fl & MF_GHOST)) {
             int bq = bend_range(p) * 4;
             if ((m[i].fl & MF_END) && dur >= 2 * (int)GEN_STEP && chance(r, fl * 80 / 127)) {       /* a fall */
@@ -2176,7 +2201,7 @@ static void build_bass(void)
     }
     if (last && n)
         m[n - 1].fl |= MF_END;
-    render_mono(GP_BASS, m, n, &r, mode == BM_WOBBLE);
+    render_mono(GP_BASS, m, n, &r, mode == BM_WOBBLE ? RM_WOBBLE : 0);
 }
 
 static void lead_motif(uint32_t seed, const char *rhy, int dens, int busy, uint8_t *hit, int8_t *deg)
@@ -2196,29 +2221,19 @@ static void lead_motif(uint32_t seed, const char *rhy, int dens, int busy, uint8
     }
 }
 
-static void build_lead(void)
+/* the bar's notes before they have a pitch: which steps, and how far from the anchor; returns which part of the phrase it
+ * is (-1: the bar is left to the others, but for a pickup) */
+static int lead_hits(int mode, const char *rhy, rng_t *r, uint8_t *hit, int8_t *deg)
 {
     const gen_part_t *pt = &g.c->part[GP_LEAD];
-    const style_t *st = sty();
-    int mode = pt->mode == LM_STYLE ? st->lead : pt->mode % NLM;
-    int pl = phrase_len(), pb = (int)(bb % (uint32_t)pl), last = pb == pl - 1, s, n = 0;
-    int base = st->lead_base + 12 * pt->oct, glide, which, anchor;
-    const char *rhy = mode == LM_WHINE ? "9000000000700030" : mode == LM_SOLO ? "9597059790579507" : st->lead_rhy;
-    uint8_t hit[16];
-    int8_t deg[16];
-    mnote_t m[16];
-    rng_t r;
-    r.s = gh(pseed(GP_LEAD, 1), (uint32_t)pb + epoch() * 64u);
-    glide = mode == LM_WHINE ? 70 : mode == LM_SOLO ? 25 : 12;
-    if (mode == LM_WHINE)
-        base = (st->lead == LM_WHINE ? st->lead_base : 79) + 12 * pt->oct;
+    const int pl = phrase_len(), pb = (int)(bb % (uint32_t)pl), last = pb == pl - 1;
+    int which = pl == 1 ? 0 : last ? 1 : (pb & 3) == 1 && pl >= 4 ? 2 : 0, s;
     /* the phrase: the hook, the hook again, and an answer in the last bar (in two bars: hook, answer) */
-    which = pl == 1 ? 0 : last ? 1 : (pb & 3) == 1 && pl >= 4 ? 2 : 0;
     if (mode == LM_CALL && !(pb & 1) && pl > 1)
         which = -1;                                      /* the call is the others': the lead answers in the odd bars */
     if (which < 0) {
-        memset(hit, 0, sizeof hit);
-        if (chance(&r, 40))                              /* a pickup */
+        memset(hit, 0, 16);
+        if (chance(r, 40))                               /* a pickup */
             hit[14] = 1, deg[14] = -1;
     } else if (mode == LM_TURING) {
         for (s = 0; s < 16; s++) {
@@ -2237,6 +2252,75 @@ static void build_lead(void)
                 hit[s] = h2[s], deg[s] = d2[s];
         }
     }
+    return which;
+}
+
+/* 0.27.0: a singing lead's line with its ornaments (into o, room for LEAD_MAX): a short note a step under or over that slides into
+ * the real one; and on a long one, a turn to the step above and back. All of it held over into the next note. */
+#define LEAD_MAX 40
+static int lead_sing(const mnote_t *m, int n, mnote_t *o, rng_t *r, int whine)
+{
+    const int fl = g.c->part[GP_LEAD].flair, pent = sty()->pent, orn = fl * (whine ? 45 : 30) / 127;
+    int i, k = 0;
+    for (i = 0; i < n; i++) {
+        const uint16_t mm = mel_mask(chord_step(m[i].step), pent);
+        const int end = i + 1 < n && (m[i].fl & MF_SLIDE) ? m[i + 1].pos : m[i].pos + m[i].len;
+        const int grace = chance(r, orn);
+        const int under = chance(r, 75);
+        const int turn = chance(r, orn + orn / 3);
+        const int down = chance(r, 30);
+        const int two = chance(r, 35);
+        mnote_t t = m[i];
+        if (k + 4 > LEAD_MAX)
+            break;
+        if (grace && end - t.pos >= 2 * (int)GEN_STEP) {
+            o[k] = t;
+            o[k].note = (uint8_t)ladder(t.note, under ? -1 : 1, mm);
+            o[k].len = 10;
+            o[k++].fl = MF_SLIDE | MF_ORN;
+            t.pos = (int16_t)(t.pos + 10);
+            t.len = (int16_t)(t.len - 10);
+            t.fl &= (uint8_t)~MF_ACC;
+        }
+        if (turn && end - t.pos >= 5 * (int)GEN_STEP) {
+            const int len = end - t.pos >= 8 * (int)GEN_STEP && two ? 2 * (int)GEN_STEP : (int)GEN_STEP;
+            const int at = (end - t.pos) / 2 / (int)GEN_STEP * (int)GEN_STEP;    /* (half way, on a sixteenth of its own) */
+            o[k] = t;
+            o[k].len = (int16_t)at;
+            o[k++].fl = (uint8_t)((t.fl & MF_ACC) | MF_SLIDE);
+            o[k] = t;
+            o[k].pos = (int16_t)(t.pos + at);
+            o[k].note = (uint8_t)ladder(t.note, down ? -1 : 1, mm);
+            o[k].len = (int16_t)len;
+            o[k++].fl = MF_SLIDE | MF_ORN;
+            t.pos = (int16_t)(t.pos + at + len);
+            t.len = (int16_t)(t.len - at - len);
+            t.fl &= (uint8_t)~MF_ACC;
+        }
+        o[k++] = t;
+    }
+    return k;
+}
+
+static void build_lead(void)
+{
+    const gen_part_t *pt = &g.c->part[GP_LEAD];
+    const style_t *st = sty();
+    int mode = pt->mode == LM_STYLE ? st->lead : pt->mode % NLM;
+    int pl = phrase_len(), pb = (int)(bb % (uint32_t)pl), last = pb == pl - 1, s, n = 0;
+    int base = st->lead_base + 12 * pt->oct, glide, which, anchor;
+    const int whine = mode == LM_WHINE;
+    const int sing = whine || ((STYLE_META[g.c->style % GEN_NSTYLES].fx & SFX_SING) && mode != LM_TURING);   /* (0.27.0) */
+    const char *rhy = mode == LM_WHINE ? "9000000000700030" : mode == LM_SOLO ? "9597059790579507" : st->lead_rhy;
+    uint8_t hit[16];
+    int8_t deg[16];
+    mnote_t m[16], o[LEAD_MAX];
+    rng_t r;
+    r.s = gh(pseed(GP_LEAD, 1), (uint32_t)pb + epoch() * 64u);
+    glide = whine ? 85 : sing ? 50 : mode == LM_SOLO ? 25 : 12;
+    if (mode == LM_WHINE)
+        base = (st->lead == LM_WHINE ? st->lead_base : 79) + 12 * pt->oct;
+    which = lead_hits(mode, rhy, &r, hit, deg);
     anchor = (int)(pseed(GP_LEAD, 0x40u) % 3u);
     for (s = 0; s < 16 && n < 16; s++) {
         chord_t c = chord_step(s);
@@ -2262,7 +2346,7 @@ static void build_lead(void)
         m[n].step = (uint8_t)s;
         m[n].pos = (int16_t)tpos(s, mode == LM_WHINE ? 1 : 0, st->jit / 2, &r);
         m[n].note = (uint8_t)gclamp(nt, 0, 127);
-        k = chance(&r, glide) && nexthit - s <= 4 ? MF_SLIDE : 0;   /* (one draw after the other: the same on every compiler) */
+        k = chance(&r, glide) && nexthit - s <= (whine ? 16 : sing ? 8 : 4) ? MF_SLIDE : 0;   /* (one draw after the other: the same on every compiler) */
         m[n].fl = (uint8_t)(k | ((s & 3) == 0 && chance(&r, 30) ? MF_ACC : 0));
         k = (nexthit - s) * (int)GEN_STEP;
         m[n].len = (int16_t)(mode == LM_WHINE || nexthit - s >= 3 ? k * 9 / 10 : k * 6 / 10);
@@ -2272,7 +2356,25 @@ static void build_lead(void)
     }
     if (last && n)
         m[n - 1].fl |= MF_END;
-    render_mono(GP_LEAD, m, n, &r, 0);
+    if (!sing) {
+        render_mono(GP_LEAD, m, n, &r, 0);
+        return;
+    }
+    for (s = 0; s + 1 < n; s++)                          /* (the same note again is struck again, with air before it) */
+        if (m[s].note == m[s + 1].note)
+            m[s].fl &= (uint8_t)~MF_SLIDE;
+    if (n && !last && chance(&r, glide)) {               /* over the bar line, where the next bar starts on its downbeat */
+        rng_t r2;
+        r2.s = 1u;
+        bb++;
+        if (lead_hits(mode, rhy, &r2, hit, deg) >= 0 && hit[0]) {
+            m[n - 1].fl |= MF_TIE;
+            m[n - 1].len = (int16_t)((int)GEN_BAR - m[n - 1].pos);
+        }
+        bb--;
+    }
+    n = lead_sing(m, n, o, &r, whine);
+    render_mono(GP_LEAD, o, n, &r, RM_SING);
 }
 
 /* -------------------------------------------------------- melodic kick --- */
@@ -2498,6 +2600,8 @@ void gen_part_off(int p)
         gsend(0xB0u, g.c->part[p].chan, devp(p)->cc, devp(p)->rest);
     if (g.moved[p] & 2u)
         gsend(0xE0u, g.c->part[p].chan, 0, 64);
+    if (g.moved[p] & 4u)                                 /* (0.27.0: a singing lead's vibrato) */
+        gsend(0xB0u, g.c->part[p].chan, 1, 0);
     g.moved[p] = 0;
 }
 static void note_on(int p, const gev_t *e)
@@ -2634,6 +2738,25 @@ static void swap_in(int b, int late)
 /* Chopped and screwed's chop: in the last bar of each phrase the second half replays the first, every part. A pure
  * function of the bar, so parts recorded one after another still line up. Notes reaching past the half bar are cut
  * there, so a mono part's note never overlaps its own copy. */
+/* 0.27.0: a filter move, a bend or a vibrato the chop cuts off is brought back to rest at the half bar (it used to stay
+ * where it was until the next one) */
+static void chop_rest(int p, int half)
+{
+    const gdev_t *d = devp(p);
+    const gev_t *e = &wb->ev[GEV_OFF[p]];
+    int i, at[3] = {-1, -1, -1}, v[3] = {d->rest, 0, 8192};
+    for (i = 0; i < wb->n[p]; i++) {
+        const int w = e[i].kind == EV_BEND ? 2 : e[i].kind != EV_CC ? -1 : d->cc && e[i].a == d->cc ? 0 : e[i].a == 1 ? 1 : -1;
+        if (w >= 0 && e[i].pos >= at[w])
+            at[w] = e[i].pos, v[w] = w == 2 ? e[i].a | e[i].b << 7 : e[i].b;
+    }
+    if (v[0] != d->rest)
+        gput_cc(p, half - 1, d->rest);
+    if (v[1])
+        gput_ev(p, half - 1, EV_CC, 1, 0, 1, g.c->part[p].chan);
+    if (v[2] != 8192)
+        gput_bend(p, half - 1, 0);
+}
 static void chop(int p)
 {
     gev_t *e = &wb->ev[GEV_OFF[p]];
@@ -2647,7 +2770,10 @@ static void chop(int p)
                 e[k].dur = (uint16_t)(e[k].pos < half ? half - e[k].pos : 1);
             k++;
         }
-    n = k;
+    wb->n[p] = (uint16_t)k;
+    if (p != GP_DRUMS)
+        chop_rest(p, half);
+    n = k = wb->n[p];
     for (i = 0; i < k && n < cap; i++) {                 /* and play it again */
         e[n] = e[i];
         e[n].st = (uint8_t)(e[i].st + 8);
