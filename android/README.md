@@ -298,6 +298,24 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.24.0** (2026-12-24, Grumo):
+
+- **The preset slots keep the mix**: an "all" or "song" slot (Rig → Preset slots) now holds every setting of the built-in
+  sounds' mix, levels, room, echo, compressors, duck and master. It comes in with the slot's other settings, at their bar
+  line while playing; a mix knob turned meanwhile keeps its new value. "Rig" slots don't hold it, and a slot saved by an
+  older version leaves the mix as it is (save over it to add one). The template "Back to the generator's defaults" doesn't
+  touch the mix: *Back to the starting mix* does. In the file: `"mix"`, the settings by number; the MPC plugin skips it.
+- The mix's levels, sends and returns now take 5 ms to a new value instead of jumping, so a slot (or a knob) can't click.
+- **A real orchestra hit** ("sounds nothing like it's supposed to"): the built-in JV's *OrchestraHit*, four sawtooths and
+  noise until now, plays recorded players: strings, brass and woodwinds in four octaves, short, in a hall, on a little tape
+  saturation; under each chord once, below its lowest note, basses, tuba, timpani, bass drum and cymbals. Put together by
+  `tools/kits/make_orch.py` from VS Chamber Orchestra: Community Edition (CC0), not taken from any record or sample CD; four
+  files, 0.3 MB. One key plays octaves, as on the sound modules' own; the style's chord brings the harmony. A short gate
+  shortens its tail; cutoff, resonance, release and the bend work on it. Measured against three open General MIDI ones at
+  middle C: each octave from 60 Hz to 4 kHz within about 4 dB of their average, a similar tail. Twenty styles ask for it:
+  Bomb Squad, Electro, 808 electro, Miami bass, Baile funk, Grime, Ballroom, Latin freestyle, Old School and others
+  (`tools/jv1010/hints.tsv`, 14).
+
 **0.23.0** (2026-12-24, the leftovers that needed no listening):
 
 - **A control moved while it plays no longer doubles or drops notes.** Any setting that shapes the patterns makes the bar
@@ -889,6 +907,9 @@ effects. The rest of the generators (`app/gen.c`) and of the app is GPL-3.0-or-l
   tables), written anew in `app/snd.c`; the licence text ships in the APK under `assets/licenses/`.
 - **Freeverb** by Jezar at Dreampoint (public domain): the built-in sounds' reverb (from 0.16.0) follows its design
   (the comb and all-pass lengths, the damping, the room size), written anew in `app/snd.c`.
+- **VS Chamber Orchestra: Community Edition** by Sam Gossner and Simon Dalzell (CC0 1.0,
+  https://github.com/sgossner/VSCO-2-CE): the players in the built-in JV's orchestra hit (from 0.24.0), put together by
+  `tools/kits/make_orch.py`.
 - **MIDI Guide** (https://midi.guide, Pencil Research and contributors, CC BY-SA 4.0): the controller maps of the
   Tanzbär Lite, MBase 11, Hades, Monologue, JV-1010 and Volca FM, copied unchanged in
   `tools/profiles/midiguide/` (with the licence) and turned into the instrument profiles from 0.5.7.

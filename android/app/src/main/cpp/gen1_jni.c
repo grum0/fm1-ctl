@@ -858,6 +858,20 @@ JNIEXPORT void JNICALL J(nSndMix)(JNIEnv *env, jobject self, jint param, jint va
     snd_mix_set(&gen1_snd, param, value);
 }
 
+/* 0.24.0: a whole mix (a preset slot's), when its bar line comes (ns, the engine's clock) or at once (0) */
+JNIEXPORT void JNICALL J(nSndMixAt)(JNIEnv *env, jobject self, jintArray values, jlong when)
+{
+    jint v[SND_MIX_N];
+    uint8_t b[SND_MIX_N];
+    (void)self;
+    if ((*env)->GetArrayLength(env, values) != SND_MIX_N)
+        return;
+    (*env)->GetIntArrayRegion(env, values, 0, SND_MIX_N, v);
+    for (int p = 0; p < SND_MIX_N; p++)
+        b[p] = (uint8_t)(v[p] < 0 ? 0 : v[p] > 127 ? 127 : v[p]);
+    snd_mix_at(&gen1_snd, b, when);
+}
+
 JNIEXPORT jint JNICALL J(nSndMixDefault)(JNIEnv *env, jobject self, jint param)
 {
     (void)env, (void)self;

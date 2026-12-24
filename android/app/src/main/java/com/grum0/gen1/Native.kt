@@ -76,6 +76,7 @@ object Native {
     external fun nSndKits(what: Int): Int
     external fun nSndKitsName(what: Int, i: Int): String
     external fun nSndMix(param: Int, value: Int)                     // 0.16.0: the built-in sounds' mix (F.SND_MIX_*, 0..127)
+    external fun nSndMixAt(values: IntArray, at: Long)               // 0.24.0: all of it, at a time (ns) or now (0)
     external fun nSndMixDefault(param: Int): Int
     // 0.16.0: a WAV of the built-in sounds (not on the main thread); 0.21.0: at a loudness (LUFS, 0 as it is), info
     // then its loudness before and after and the most the limiter took off (LUFS and dB, x 10)

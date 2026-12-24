@@ -1265,6 +1265,73 @@ static void test_jv(void)
     }
 }
 
+/* 0.24.0: the orchestra hit: every note from C2 to C7 in tune (over the octaves its own pitch class leads all but the
+ * fifth, its third harmonic, by 3 dB or more, and the fifth isn't far above it), a chord's low once and under its lowest note whatever order the notes come in (also a few ms apart), its
+ * end by itself while the notes are held, silent without its recordings, and no trouble when one is replaced */
+static double db(double a, double b);
+static void test_orch(void)
+{
+    static const uint8_t CH[3][4] = {{48, 60, 63, 67}, {67, 63, 60, 48}, {60, 67, 48, 63}};
+    double worst = 99.0;
+    for (int note = 36; note <= 96; note++) {
+        double c[12] = {0}, next = 0.0, own, fifth;
+        int top = 0;
+        kit();
+        midi3(0xCC, 13, 0);
+        midi3(0x9C, note, 100);
+        snd_run(&S, buf, RATE / 2);
+        for (int m = 43; m < 104; m++) {         /* (Goertzel at each semitone, frames 1/50 s to 0.35 s) */
+            const double w = 6.283185307179586 * 440.0 * pow(2.0, (m - 69) / 12.0) / RATE, k = 2.0 * cos(w);
+            double a = 0.0, b = 0.0;
+            for (int i = RATE / 50; i < RATE * 35 / 100; i++) {
+                const double x = buf[2 * i] * (0.5 - 0.5 * cos(6.283185307179586 * (i - RATE / 50) / (RATE * 33 / 100))) + k * a - b;
+                b = a;
+                a = x;
+            }
+            c[m % 12] += a * a + b * b - k * a * b;
+        }
+        own = c[note % 12];
+        for (int i = 0; i < 12; i++)
+            if (i != note % 12 && i != (note + 7) % 12 && c[i] > next)
+                next = c[i], top = i;
+        fifth = db(sqrt(c[(note + 7) % 12]), sqrt(own));
+        worst = fmin(worst, db(sqrt(own), sqrt(next)));
+        CHECK(db(sqrt(own), sqrt(next)) > 3.0 && fifth < 6.0, "orchestra hit %d: %.1f dB over pitch class %d, the fifth at %+.1f",
+              note, db(sqrt(own), sqrt(next)), top, fifth);
+    }
+    for (int k = 0; k < 6; k++) {
+        int lows = 0, under = -1;
+        kit();
+        midi3(0xCC, 13, 0);
+        for (int i = 0; i < 4; i++) {
+            midi3(0x9C, CH[k % 3][i], 100);
+            if (k >= 3)
+                snd_run(&S, buf, RATE / 200);
+        }
+        for (int i = 0; i < SND_JV_NV; i++)
+            if (S.jv[i].on && S.jv[i].sm[1].d)
+                lows++, under = S.jv[i].note;
+        CHECK(lows == 1 && under == 48, "orchestra hit, order %d: %d lows, under %d", k, lows, under);
+        for (int i = 0; i < 6; i++)
+            snd_run(&S, buf, RATE / 2);
+        CHECK(jv_sounding(&S) == 0, "orchestra hit: %d voices 3 s after a held chord", jv_sounding(&S));
+    }
+    kit();
+    midi3(0xCC, 13, 0);
+    midi3(0x9C, 60, 100);
+    snd_run(&S, buf, RATE / 10);
+    for (int i = 0; i < 4; i++)
+        snd_slot_set(&S, SNDK_ORCH + i, 0);
+    snd_run(&S, buf, RATE / 2);
+    CHECK(jv_sounding(&S) == 0 && isfinite(buf[0]), "orchestra hit: still sounding without its recordings");
+    midi3(0x9C, 60, 100);
+    memset(buf, 0, sizeof buf);
+    snd_run(&S, buf, RATE / 10);
+    CHECK(jv_sounding(&S) == 0 && peak_of(buf, RATE / 10) < 1e-2f, "orchestra hit: sounds without its recordings");
+    printf("  orchestra hit: C2 to C7 in tune (its pitch class %.1f dB over any but the fifth's), one low a chord,\n"
+           "      ends by itself\n", worst);
+}
+
 static void fm_programs_wav(const char *dir)    /* each program: a chord, then three notes up, two seconds each */
 {
     static float out[2 * RATE * 2 * SNDFM_NVOICE];
@@ -1738,6 +1805,57 @@ static void test_mix(void)
     }
 }
 
+/* 0.24.0: a whole mix that waits for its time: nothing before, all of it on its frame, a setting changed meanwhile kept,
+ * a later one instead of an earlier one, at once with no time, none waiting in a copy; and no step in a held note */
+static void test_mix_at(void)
+{
+    static float x[2 * RATE], ref[2 * RATE];
+    static snd_t copy;
+    const uint8_t m[3] = {0x9C, 57, 100};
+    uint8_t v[SND_MIX_N];
+    double a;
+    float step[2] = {0.0f, 0.0f};
+    for (int late = -1; late < 2; late++) {      /* (-1 as it is, to compare; 1: the mix changed 0.6 s in, not 0.5) */
+        const int at = late > 0 ? RATE * 6 / 10 + 7 : RATE / 2;
+        quiet_mix();
+        midi3(0xCC, 16, 0);                      /* (Strings, held) */
+        for (int p = 0; p < SND_MIX_N; p++)
+            v[p] = (uint8_t)snd_mix_get(&S, p);
+        v[SND_MIX_LEVEL + SND_JV] = 50;          /* (20 dB down) */
+        snd_push(&S, 1000000000LL, 0, m, 3);
+        if (late > 0)
+            snd_mix_at(&S, v, 1000000000LL + 100000000LL);
+        if (late >= 0) {
+            snd_mix_at(&S, v, 1000000000LL + (int64_t)at * 1000000000LL / RATE + 1000LL);
+            snd_mix_set(&S, SND_MIX_LEVEL + SND_FM, 77);
+        }
+        for (int i = 0; i < RATE; i += 480)
+            snd_render(&S, x + 2 * i, 480, 1000000000LL + (int64_t)i * 1000000000LL / RATE);
+        if (late < 0) {
+            memcpy(ref, x, sizeof ref);
+            continue;
+        }
+        CHECK(snd_mix_get(&S, SND_MIX_LEVEL + SND_JV) == 50 && snd_mix_get(&S, SND_MIX_LEVEL + SND_FM) == 77 && !S.mixwait,
+              "a waiting mix: level %d, the one changed meanwhile %d", snd_mix_get(&S, SND_MIX_LEVEL + SND_JV),
+              snd_mix_get(&S, SND_MIX_LEVEL + SND_FM));
+        a = db(rms_at(x, at + RATE / 100, at + RATE * 11 / 100, -1), rms_at(ref, at + RATE / 100, at + RATE * 11 / 100, -1));
+        CHECK(!memcmp(x, ref, (size_t)at * 2 * sizeof *x) && x[2 * at + 40] != ref[2 * at + 40] && fabs(a + 20.0) < 0.2,
+              "a waiting mix: not on its frame, or %.1f dB after it", a);
+    }
+    for (int i = RATE * 6 / 10; i < RATE * 62 / 100; i++) {   /* the steps from frame to frame: no larger at the change */
+        step[0] = fmaxf(step[0], fabsf(ref[2 * i] - ref[2 * i - 2]));
+        step[1] = fmaxf(step[1], fabsf(x[2 * i] - x[2 * i - 2]));
+    }
+    CHECK(step[1] <= step[0], "a waiting mix: a step of %.4f (%.4f without it)", (double)step[1], (double)step[0]);
+    printf("  a mix that waits: on its frame, no step, a change made meanwhile kept\n");
+    snd_mix_at(&S, v, 1LL << 60);
+    snd_copy(&copy, &S);
+    CHECK(S.mixwait == 1 && !copy.mixwait, "a mix waits in a copy");
+    v[SND_MIX_MASTER] = 33;
+    snd_mix_at(&S, v, 0);
+    CHECK(!S.mixwait && snd_mix_get(&S, SND_MIX_MASTER) == 33, "a mix at once: %d", snd_mix_get(&S, SND_MIX_MASTER));
+}
+
 /* 0.21.0: the loudness meter against the EBU's test signals (Tech 3341: a 1 kHz tone at a level reads that level, the
  * gates leave the quiet parts out), at three rates; the limiter: nothing over the ceiling, between the samples either,
  * a quiet sound through it untouched and exactly its delay late */
@@ -2033,12 +2151,14 @@ int main(int argc, char **argv)
     test_fm();
     printf("snd: the JV\n");
     test_jv();
+    test_orch();
     test_trims();
     printf("snd: the Hades-style bass\n");
     test_hades();
     test_hades_clean();
     printf("snd: the mix\n");
     test_mix();
+    test_mix_at();
     printf("snd: the engine into the kit (0.16.0: through the starting mix)\n");
     play_mix = mix_defaults;
     play_style(GS_808, "808", dir, -1, -1, 0);

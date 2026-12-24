@@ -40,8 +40,8 @@
  * the style suggestions (jv1010/hints.tsv) name them as they name the JV's parts, then strings, pads, brass, vibes,
  * choir, a jazz organ. Each a kind of voice: subtractive (up to four oscillators, a noise burst and a falling pitch,
  * a resonant filter with its envelope, or two vowel formants), a drawbar organ (nine sines, percussion, key click, a
- * rotary), or FM (its e-pianos, clav, vibes, piano and harp: DX7 voices in snd_fm.h), with drive, vibrato and
- * tremolo. On the JV-1010's controllers (snd.h SND_J_*), the bend range by RPN 0.
+ * rotary), FM (its e-pianos, clav, vibes, piano and harp: DX7 voices in snd_fm.h), or, for the orchestra hit (app
+ * 0.24.0), recorded players (four of the sampler's slots, SNDK_ORCH), with drive, vibrato and tremolo. On the JV-1010's controllers (snd.h SND_J_*), the bend range by RPN 0.
  *
  * Kit 8, the Hades-style bass (app 0.15.0): a dark analogue-style mono bass standing in for the Dreadbox Hades: a
  * saw-to-square oscillator with a square sub an octave down, a wavefolder, a resonant 4-pole low-pass swept by its
@@ -155,6 +155,7 @@ enum { SND_DT_16, SND_DT_8T, SND_DT_8, SND_DT_8D, SND_DT_4T, SND_DT_4, SND_DT_4D
 
 typedef struct { int64_t when; uint8_t len, now, m[3]; } snd_ev_t;
 typedef struct { float ic1, ic2, a1, a2, a3, k; } snd_svf_t;
+typedef struct { float v, to, step; uint32_t left; } snd_glide_t;   /* (0.24.0) a gain on its way to another */
 typedef struct {                                 /* the bass's voice (0.11.0) */
     float ph, lf, lt, glide;                     /* phase; log2 frequency now and the target; the slide's factor */
     float fe, fdec, ae, adec, att, rel, accsw;   /* filter and amp envelopes; the accent's sweep */
@@ -207,8 +208,15 @@ typedef struct {                                 /* the Hades-style bass's voice
     float os[HADES_TAPS];                        /* (0.23.0) its last frames at four times the rate, a ring */
     uint8_t note, gate, held[8], nheld, rpn[2], brange, osi;
 } snd_hades_t;
+typedef struct {                                 /* (0.24.0) a recorded sound in a JV voice */
+    const snd_sample_t *d;                       /* what it plays (checked against its slot every block), or none */
+    uint32_t ip;
+    float fp, step;
+    uint8_t slot;
+} snd_jvs_t;
 typedef struct {                                 /* a JV voice (0.14.0) */
     snd_fmv_t fm;                                /* an FM program's operators */
+    snd_jvs_t sm[2];                             /* the orchestra hit's players, and its low (one note's of a chord) */
     uint32_t oph[9];                             /* the organ's drawbars (sines) */
     float ph[4], lr[4];                          /* the oscillators' phases and pitch ratios */
     float f0, amp, akd, akr, ar, fe, fkd, far, nz, nzd, pd, pdd, perc, percd, ck, vph, vdel, vel, cut0;
@@ -279,8 +287,12 @@ typedef struct {
     /* the mix (0.16.0): the settings (atomic bytes and a count of changes), then the audio side's copies */
     uint8_t mix[SND_MIX_N];
     uint32_t mixgen, mixseen;
+    uint8_t mixnext[SND_MIX_N];                  /* (0.24.0) a whole mix waiting for its time (snd_mix_at): */
+    uint32_t mixwait;                            /* (atomic) 0 none, 1 waiting, 2 the audio side is taking it */
+    int64_t mixwhen;                             /* (atomic) */
     int32_t tempo10;                             /* (atomic) the delay's tempo, BPM x 10, 0 not sent */
-    float mlvl[16], mrev[16], mdly[16], master, rret, dret, dfb;
+    snd_glide_t mlvl[16], mrev[16], mdly[16], master, rret, dret;   /* (0.24.0: gliding, 5 ms) */
+    float dfb;
     float comp[2][4];                            /* the drum and bass buses' compressors: threshold dB, slope (1 - 1 /
                                                   * ratio), make-up dB, on */
     float catt[2], crel[2], cenv[2], cgain[2];   /* their detectors' attack and release, the detectors, the gains */
@@ -319,7 +331,11 @@ int snd_sounding(const snd_t *s);                /* voices sounding, + 1 for eff
 /* The mix (0.16.0): a setting (SND_MIX_*, 0..127) from any thread, and what it is; a setting's default (the app's
  * starting mix, set by snd_init); every level at 0 dB, no sends, no compression or ducking (tests); the delay's tempo
  * (BPM x 10) from any thread. */
-void snd_mix_set(snd_t *s, int param, int value);
+void snd_mix_set(snd_t *s, int param, int value);   /* (these two: one caller at a time) */
+/* (0.24.0) a whole mix (SND_MIX_N values) at a time on snd_render's clock, on its frame, or at once (when 0 or less);
+ * it replaces one still waiting, and a setting changed meanwhile keeps its new value in it. Never while taking it for
+ * longer than a copy of SND_MIX_N bytes. */
+void snd_mix_at(snd_t *s, const uint8_t *values, int64_t when);
 int snd_mix_get(const snd_t *s, int param);
 int snd_mix_default(int param);
 void snd_mix_neutral(snd_t *s);

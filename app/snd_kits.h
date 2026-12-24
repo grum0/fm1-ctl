@@ -5,7 +5,7 @@
 #pragma once
 #include <stdint.h>
 
-#define SNDK_NSAMPLES 125
+#define SNDK_NSAMPLES 129
 /* each slot: its file, name, rate (as checked) and, for a break, its tempo (0 for a hit) */
 static const struct { const char *file, *name; uint16_t rate; uint8_t bpm; } SNDK_SAMPLE[SNDK_NSAMPLES] = {
     {"sp_bd_808.wav", "808 Round", 16000, 0},
@@ -133,6 +133,10 @@ static const struct { const char *file, *name; uint16_t rate; uint8_t bpm; } SND
     {"x3_wood_click.wav", "Wood Click", 22050, 0},
     {"x3_lofi_floor.wav", "LoFi Floor", 16000, 0},
     {"x3_lofi_rack.wav", "LoFi Rack", 16000, 0},
+    {"orch_low.wav", "Orchestra low", 32000, 0},
+    {"orch_e3.wav", "Orchestra E3", 32000, 0},
+    {"orch_c4.wav", "Orchestra C4", 32000, 0},
+    {"orch_gs4.wav", "Orchestra G#4", 32000, 0},
 };
 #define SNDK_NKITS 9
 static const char *const SNDK_KIT_NAME[SNDK_NKITS] = {"Dusty", "Studio", "Vintage", "Electro", "Club", "Heavy", "Dusty Room", "Velvet Cut", "Break Pit"};
@@ -150,3 +154,4 @@ static const uint8_t SNDK_KIT[SNDK_NKITS][16] = {
 };
 #define SNDK_NBREAKS 12
 static const uint8_t SNDK_BREAK[SNDK_NBREAKS] = {65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76};   /* the breaks' slots, in order */
+#define SNDK_ORCH 125                            /* the JV's orchestra hit: its low, then E3, C4, G#4 */

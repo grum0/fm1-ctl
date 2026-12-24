@@ -234,6 +234,16 @@ class Store(ctx: Context) {
     fun resetMix() {
         for (p in 0 until F.SND_MIX_N) setMix(p, Native.nSndMixDefault(p))
     }
+    /** 0.24.0: a slot's mix. Shown at once; heard with the slot's settings, at their bar line when they wait for it
+     *  (5 ms before: the gains take that long to get there). */
+    fun loadMix(values: List<Int>) {
+        for (p in 0 until F.SND_MIX_N) mix[p] = values[p].coerceIn(0, 127)
+        val at = Native.nQuantWhen()
+        Native.nSndMixAt(mix.toIntArray(), if (at > 0L) at - 5_000_000L else 0L)
+        mixWaits = at > 0L
+        touch()
+    }
+    private var mixWaits = false
     /** The built-in kits in use, in the kits' order (the JV's two parts are one kit). */
     fun mixKits(): List<Int> = soundUsed.map { INSTRUMENTS[it].out }.distinct().sorted()
 
@@ -794,6 +804,10 @@ class Store(ctx: Context) {
         Native.nStatus(st)
         val was = running
         running = st[0] == 1
+        if (mixWaits && !running) {                          // (0.24.0: stopped before its bar line: now)
+            mixWaits = false
+            Native.nSndMixAt(mix.toIntArray(), 0L)
+        }
         if (quantWaiting && Native.nQuantWhen() == 0L) {     // (0.6.0: the waiting change was made: show it)
             quantWaiting = false
             refreshAll()

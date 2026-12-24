@@ -59,7 +59,7 @@ fun MixSection(s: Store) {
             "delay on the song's tempo, left then right). The drums, the kits and the kick go through the drum bus's " +
             "compressor, the two basses through the bass bus's, ducked at every kick. Levels: 0 dB is where they were " +
             "before the mixer; the starting mix comes from measuring the styles' demos. Double-tap a knob for its " +
-            "starting value.",
+            "starting value. The preset slots keep it (all and song).",
         style = MaterialTheme.typography.bodySmall,
     )
     val kits = s.mixKits()

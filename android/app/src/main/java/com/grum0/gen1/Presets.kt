@@ -6,10 +6,13 @@ package com.grum0.gen1
 // default. Three kinds: "rig" (channels, instruments, clock mode, notes, the routing settings), "song" (every other
 // setting) and "all". Loading goes to the core in one call (Native.nSetMany): while playing it is made at the next
 // bar line (the next 4 bars with Changes happen on "next 4 bars"). The autosave goes on as before.
+// 0.24.0: "all" and "song" slots keep the built-in sounds' mix too ("mix": its settings by number, F.SND_MIX_*, as the
+// autosave keeps them: new ones are only ever added at the end). A slot from before leaves the mix as it is.
 
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
@@ -61,6 +64,7 @@ class Presets(private val s: Store, dir: File) {
             o.put("keys", INSTRUMENTS[s.keysTarget].key).put("seq", INSTRUMENTS[s.seqTarget].key)
                 .put("chop", INSTRUMENTS[s.chopTarget].key)
         }
+        if (kind != "rig") o.put("mix", JSONArray(s.mix.toList()))
         return runCatching { file(name).writeText(o.toString(2)); "Saved \"${name.trim()}\"." }.getOrElse { "Couldn't save: ${it.message}" }
     }
 
@@ -91,7 +95,14 @@ class Presets(private val s: Store, dir: File) {
             val v = st.optInt(F.NAMES[id], Int.MIN_VALUE)                // (0.7.6: no getInt, which threw on a non-number)
             vs.add(if (v != Int.MIN_VALUE) v else Native.nDefault(id))   // (newer than the slot, or not a number: default)
         }
-        return finish(ids, vs, name)
+        val note = finish(ids, vs, name)
+        if (kind == "rig") return note
+        val m = o.optJSONArray("mix")
+            ?: return "$note It has no mix (saved before 0.24.0), so the mix stays as it is: save over it to add one."
+        s.loadMix(List(F.SND_MIX_N) { p ->                           // (newer than the slot, or not a number: default)
+            m.optInt(p, -1).takeIf { it in 0..127 } ?: Native.nSndMixDefault(p)
+        })
+        return note
     }
 
     /** A built-in template: its few settings, or every song setting to its default. */

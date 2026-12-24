@@ -131,3 +131,9 @@ x3_retro_stick	x3_retro_stick.wav	Retro Stick	rim	22050	6174	-	CC0-1.0	https://g
 x3_wood_click	x3_wood_click.wav	Wood Click	rim	22050	5072	-	CC0-1.0	https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Woodblock/wood_click3_vl2.wav
 x3_lofi_floor	x3_lofi_floor.wav	LoFi Floor	tom	16000	8960	-	CC0-1.0	https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/lofi/ltom/lofi_ltom_center_vl16.flac
 x3_lofi_rack	x3_lofi_rack.wav	LoFi Rack	tom	16000	10400	-	CC0-1.0	https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/lofi/htom/lofi_htom_offcenter_vl14.flac
+# 0.24.0: the built-in JV's orchestra hit (make_orch.py, from VS Chamber Orchestra: Community Edition): its low and
+# percussion once a chord, then the players around E3, C4 and G#4, in this order (app/snd.c, SNDK_ORCH)
+orch_low	orch_low.wav	Orchestra low	orch	32000	35200	-	CC0-1.0	https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e (put together by make_orch.py)
+orch_e3	orch_e3.wav	Orchestra E3	orch	32000	38400	-	CC0-1.0	https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e (put together by make_orch.py)
+orch_c4	orch_c4.wav	Orchestra C4	orch	32000	38400	-	CC0-1.0	https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e (put together by make_orch.py)
+orch_gs4	orch_gs4.wav	Orchestra G#4	orch	32000	38400	-	CC0-1.0	https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e (put together by make_orch.py)

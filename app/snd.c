@@ -1676,7 +1676,7 @@ static void fm_midi(snd_t *s, const uint8_t *m, int len)
 
 /* -------------------------------------------------------------------------------------- the JV (0.14.0) --- */
 
-enum { JK_VA, JK_ORGAN, JK_FM };                 /* a program's kind of voice */
+enum { JK_VA, JK_ORGAN, JK_FM, JK_ORCH };        /* a program's kind of voice */
 enum { JF_LP, JF_BP, JF_AH, JF_OO };             /* its filter: low-pass, band-pass, or the vowels' formants */
 enum { JW_SAW, JW_SQUARE, JW_SINE, JW_TRI };
 typedef struct { uint8_t w; int8_t semi, cents; uint8_t lvl; } jv_osc_t;
@@ -1727,9 +1727,9 @@ static const jv_prog_t JV_PROG[] = {
      .vibdel = 40, .drive = 20, .gain = 70},
     {.name = "MKS-80 Brass", .nosc = 2, .o = {{JW_SAW, 0, -8, 70}, {JW_SAW, 0, 8, 70}}, .ft = JF_LP, .cut = 900, .res = 20,
      .fenv = 30, .fa = 60, .fd = 500, .fs = 45, .kf = 50, .fvel = 40, .a = 25, .d = 400, .sus = 80, .r = 200, .gain = 78},
-    {.name = "OrchestraHit", .nosc = 4, .o = {{JW_SAW, 0, 0, 70}, {JW_SAW, 12, 0, 55}, {JW_SAW, 19, 0, 35}, {JW_SAW, -12, 0, 60}},
-     .noise = 60, .ndec = 60, .pdrop = 1, .pdec = 80, .ft = JF_LP, .cut = 3500, .res = 20, .fenv = 15, .fa = 1, .fd = 200,
-     .fs = 20, .a = 2, .d = 350, .sus = 0, .r = 150, .gain = 110},
+    /* (0.24.0: recorded players, make_orch.py; it was four saws and noise, nothing like one) */
+    {.name = "OrchestraHit", .kind = JK_ORCH, .ft = JF_LP, .cut = 10000, .fvel = 100, .sus = 100, .r = 450, .avel = 60,
+     .gain = 100},
     {.name = "Harp", .kind = JK_FM, .fm = 6, .ft = JF_LP, .cut = 12000, .gain = 90},
     {.name = "House Chord", .nosc = 3, .o = {{JW_SAW, 0, -10, 70}, {JW_SAW, 0, 10, 70}, {JW_SQUARE, 12, 0, 25}}, .ft = JF_LP,
      .cut = 1500, .res = 25, .fenv = 25, .fa = 1, .fd = 220, .fs = 15, .kf = 40, .a = 2, .d = 450, .sus = 35, .r = 150,
@@ -1765,7 +1765,7 @@ static const float JV_TRIM[] = {
      -1.5f, /*  0 Jazz Rhodes */  -2.5f, /*  1 Vinyl Rhodes */  -7.0f, /*  2 Grungy Wurly */   2.5f, /*  3 Clav1 */
      -2.0f, /*  4 WahWah Clav1 */   3.0f, /*  5 B3 Sermon */     4.5f, /*  6 House Organ */   0.0f, /*  7 Moody Tron */
       1.0f, /*  8 Space Tron */    0.0f, /*  9 Piano */        -1.0f, /* 10 Tron Choir */   -0.5f, /* 11 Old Lead */
-      1.0f, /* 12 MKS-80 Brass */   3.0f, /* 13 OrchestraHit */  -1.5f, /* 14 Harp */          4.5f, /* 15 House Chord */
+      1.0f, /* 12 MKS-80 Brass */  -2.4f, /* 13 OrchestraHit */  -1.5f, /* 14 Harp */          4.5f, /* 15 House Chord */
       0.5f, /* 16 Strings */       2.0f, /* 17 Slow Pad */     -0.5f, /* 18 Synth Brass */   0.0f, /* 19 Brass Section */
      -2.0f, /* 20 Vibes */        -1.0f, /* 21 Choir Pad */     2.0f, /* 22 Poly Synth */    3.0f, /* 23 Jazz Organ */
       1.5f, /* 24 Dark Pad */
@@ -1825,6 +1825,66 @@ static void jv_release(snd_t *s, snd_jvv_t *v)
     v->fst = 3;
     if (p->kind == JK_FM)
         fm_release(s, &v->fm);
+}
+
+/* 0.24.0: the orchestra hit. Each note its players (the recording nearest it, moved a few semitones); the low strings,
+ * tuba, timpani, bass drum and cymbals once a chord, under its lowest note, whatever order its notes come in. */
+#define ORCH_LOW 1.15f                           /* the low against a note's players */
+static void orch_sound(const snd_t *s, snd_jvs_t *m, int k, float semi)
+{
+    m->slot = (uint8_t)(SNDK_ORCH + k);
+    m->d = snd_slot_get(s, m->slot);
+    m->ip = 0;
+    m->fp = 0.0f;
+    if (m->d && (!m->d->pcm || m->d->frames < 4 || !m->d->rate))
+        m->d = 0;
+    m->step = m->d ? (float)m->d->rate * s->inv * exp2f(semi / 12.0f) : 0.0f;
+}
+
+static void orch_on(snd_t *s, snd_jvv_t *v)
+{
+    const int k = v->note < 56 ? 0 : v->note < 64 ? 1 : 2, under = (v->note + 60 - 52 + 6) % 12 - 6;
+    snd_jvs_t *low = &v->sm[1];
+    orch_sound(s, &v->sm[0], 1 + k, (float)(v->note - (52 + 8 * k)));
+    orch_sound(s, low, 0, (float)under);         /* (its own octave: E1 and E2, up to six semitones off) */
+    for (int i = 0; i < SND_JV_NV; i++) {        /* (a note of the same chord has it already: 30 ms) */
+        snd_jvv_t *o = &s->jv[i];
+        snd_jvs_t *h = &o->sm[1];
+        if (o == v || !o->on || o->ch != v->ch || o->prog != v->prog || !h->d ||
+            (float)h->ip > 0.03f * (float)h->d->rate)
+            continue;
+        if (o->note < v->note)
+            low->d = 0;
+        else {                                   /* (this note is lower: it goes under this one, from where it is) */
+            const float st = low->step;
+            *low = *h;
+            low->step = st;
+            h->d = 0;
+        }
+    }
+}
+
+static float orch_run(snd_jvs_t *m, float fac)   /* a recorded sound's next frame (four points, a cubic) */
+{
+    const int16_t *p;
+    float a, b, c, d, t, y;
+    uint32_t adv;
+    if (!m->d)
+        return 0.0f;
+    p = m->d->pcm + m->ip;
+    t = m->fp;
+    a = m->ip ? (float)p[-1] : 0.0f;
+    b = (float)p[0];
+    c = m->ip + 1 < m->d->frames ? (float)p[1] : 0.0f;
+    d = m->ip + 2 < m->d->frames ? (float)p[2] : 0.0f;
+    y = b + 0.5f * t * (c - a + t * (2.0f * a - 5.0f * b + 4.0f * c - d + t * (3.0f * (b - c) + d - a)));
+    m->fp += m->step * fac;
+    adv = (uint32_t)m->fp;
+    m->fp -= (float)adv;
+    m->ip += adv;
+    if (m->ip >= m->d->frames)
+        m->d = 0;
+    return y * (1.0f / 32768.0f);
 }
 
 static void jv_on(snd_t *s, int ch, int note, int vel)
@@ -1897,6 +1957,9 @@ static void jv_on(snd_t *s, int ch, int note, int vel)
         svf_set(s, &v->fb, p->ft == JF_AH ? 1090.0f : 870.0f, 7.0f);
     }
     v->cnt = 0;
+    v->sm[0].d = v->sm[1].d = 0;
+    if (p->kind == JK_ORCH)
+        orch_on(s, v);
     if (p->kind == JK_FM) {                      /* (its own envelopes; the operators from the program) */
         static const uint8_t ad[4] = {64, 64, 64, 64};
         snd_dx7_t d;
@@ -1939,6 +2002,8 @@ static float jv_voice(snd_t *s, snd_jvv_t *v, float rot)
     fac = fexp2((s->jvp[ch].bend + v->pd + vib) * (1.0f / 12.0f));
     if (p->kind == JK_FM)
         x = fm_voice(s, &v->fm, (s->jvp[ch].bend + vib) * (1.0f / 12.0f), 0.0f) * (0.8f / FM_GAIN);
+    else if (p->kind == JK_ORCH)
+        x = orch_run(&v->sm[0], fac) + ORCH_LOW * orch_run(&v->sm[1], fac);
     else if (p->kind == JK_ORGAN) {
         f = v->f0 * fac;
         for (int k = 0; k < 9; k++) {
@@ -2019,7 +2084,8 @@ static float jv_voice(snd_t *s, snd_jvv_t *v, float rot)
     v->click *= v->cdec;
     v->last = x;
     if (p->kind == JK_FM ? !v->fm.on && fabsf(v->click) < 1e-5f
-                         : v->ast == 3 && v->amp < 1e-4f && fabsf(v->click) < 1e-5f)
+                         : ((v->ast == 3 && v->amp < 1e-4f) || (p->kind == JK_ORCH && !v->sm[0].d && !v->sm[1].d)) &&
+                               fabsf(v->click) < 1e-5f)
         v->on = 0, v->last = v->click = 0.0f;
     return x;
 }
@@ -2038,6 +2104,10 @@ static void jv_run(snd_t *s, float *lr, int n)  /* adds n frames */
     uint8_t live[16];
     for (int c = 0; c < 16; c++)
         live[c] = snd_chan(s, c) == SND_JV;
+    for (int j = 0; j < SND_JV_NV; j++)          /* (0.24.0: a recording replaced in its slot: stopped) */
+        for (int k = 0; k < 2; k++)
+            if (s->jv[j].sm[k].d && snd_slot_get(s, s->jv[j].sm[k].slot) != s->jv[j].sm[k].d)
+                s->jv[j].sm[k].d = 0;
     for (int i = 0; i < n; i++) {
         for (int c = 0; c < 16; c++) {           /* each part's rotary: slow, or fast with the wheel up */
             snd_jvp_t *pt = &s->jvp[c];
@@ -2418,6 +2488,7 @@ void snd_init(snd_t *s, int rate)
     for (int p = 0; p < SND_MIX_N; p++)          /* (0.16.0) the starting mix */
         snd_mix_set(s, p, snd_mix_default(p));
     mix_update(s);
+    s->mixseen = 0;                              /* (0.24.0: what is set before the first block is there from it) */
 }
 
 void snd_set_chan(snd_t *s, int ch, int kit)
@@ -2515,12 +2586,90 @@ int snd_mix_default(int p)
     }
 }
 
+static uint8_t mix_val(int v) { return (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v); }
+
+static int mix_withdraw(snd_t *s)                /* (the setter's side) 1: a mix was waiting, now ours again */
+{
+    for (;;) {
+        uint32_t w = 1;
+        if (__atomic_compare_exchange_n(&s->mixwait, &w, 0u, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+            return 1;
+        if (!w)
+            return 0;
+    }                                            /* (2: the audio side is copying it, a moment) */
+}
+
 void snd_mix_set(snd_t *s, int p, int v)
 {
     if (p < 0 || p >= SND_MIX_N)
         return;
-    __atomic_store_n(&s->mix[p], (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v), __ATOMIC_RELAXED);
+    if (mix_withdraw(s)) {                       /* (0.24.0: a change made now stays when the waiting mix comes) */
+        s->mixnext[p] = mix_val(v);
+        __atomic_store_n(&s->mixwait, 1u, __ATOMIC_RELEASE);
+    }
+    __atomic_store_n(&s->mix[p], mix_val(v), __ATOMIC_RELAXED);
     __atomic_add_fetch(&s->mixgen, 1u, __ATOMIC_RELEASE);
+}
+
+void snd_mix_at(snd_t *s, const uint8_t *v, int64_t when)
+{
+    mix_withdraw(s);
+    if (when <= 0) {
+        for (int p = 0; p < SND_MIX_N; p++)
+            __atomic_store_n(&s->mix[p], mix_val(v[p]), __ATOMIC_RELAXED);
+        __atomic_add_fetch(&s->mixgen, 1u, __ATOMIC_RELEASE);
+        return;
+    }
+    for (int p = 0; p < SND_MIX_N; p++)
+        s->mixnext[p] = mix_val(v[p]);
+    __atomic_store_n(&s->mixwhen, when, __ATOMIC_RELAXED);
+    __atomic_store_n(&s->mixwait, 1u, __ATOMIC_RELEASE);
+}
+
+static int mix_due(const snd_t *s, int64_t t0, int n)   /* (the audio side) the waiting mix's frame in this block, or n */
+{
+    int64_t d;
+    if (__atomic_load_n(&s->mixwait, __ATOMIC_ACQUIRE) != 1u)
+        return n;
+    d = __atomic_load_n(&s->mixwhen, __ATOMIC_RELAXED) - t0;
+    if (d <= 0)
+        return 0;
+    d = d >= (int64_t)1000000000 ? n : d * s->rate / 1000000000LL;
+    return d < n ? (int)d : n;
+}
+
+static void mix_take(snd_t *s, int64_t t0, int n)
+{
+    uint32_t w = 1;
+    if (!__atomic_compare_exchange_n(&s->mixwait, &w, 2u, 0, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
+        return;
+    if (__atomic_load_n(&s->mixwhen, __ATOMIC_RELAXED) - t0 > (int64_t)n * 1000000000LL / s->rate) {
+        __atomic_store_n(&s->mixwait, 1u, __ATOMIC_RELEASE);   /* (another one meanwhile, for later) */
+        return;
+    }
+    for (int p = 0; p < SND_MIX_N; p++)
+        __atomic_store_n(&s->mix[p], s->mixnext[p], __ATOMIC_RELAXED);
+    __atomic_add_fetch(&s->mixgen, 1u, __ATOMIC_RELEASE);
+    __atomic_store_n(&s->mixwait, 0u, __ATOMIC_RELEASE);
+}
+
+static void glide_to(snd_glide_t *g, float to, uint32_t n)   /* over n frames; 0 at once */
+{
+    if (!n) {
+        g->v = g->to = to;
+        g->left = 0;
+    } else if (to != g->to) {
+        g->to = to;
+        g->left = n;
+        g->step = (to - g->v) / (float)n;
+    }
+}
+
+static float glide(snd_glide_t *g)               /* the next frame's */
+{
+    if (g->left)
+        g->v = --g->left ? g->v + g->step : g->to;
+    return g->v;
 }
 
 int snd_mix_get(const snd_t *s, int p) { return p >= 0 && p < SND_MIX_N ? __atomic_load_n(&s->mix[p], __ATOMIC_RELAXED) : 0; }
@@ -2538,19 +2687,21 @@ static void mix_update(snd_t *s)                 /* (the audio side) the setting
 {
     const uint32_t g = __atomic_load_n(&s->mixgen, __ATOMIC_ACQUIRE);
     uint8_t m[SND_MIX_N];
+    uint32_t gl;
     if (g == s->mixseen)
         return;
+    gl = s->mixseen ? (uint32_t)(0.005f * (float)s->rate) : 0u;   /* (0.24.0: 5 ms, no step; the first time at once) */
     s->mixseen = g;
     for (int i = 0; i < SND_MIX_N; i++)
         m[i] = __atomic_load_n(&s->mix[i], __ATOMIC_RELAXED);
     for (int k = 0; k < 16; k++) {
-        s->mlvl[k] = mix_gain(m[SND_MIX_LEVEL + k]);
-        s->mrev[k] = mix_gain(m[SND_MIX_REV + k]);
-        s->mdly[k] = mix_gain(m[SND_MIX_DLY + k]);
+        glide_to(&s->mlvl[k], mix_gain(m[SND_MIX_LEVEL + k]), gl);
+        glide_to(&s->mrev[k], mix_gain(m[SND_MIX_REV + k]), gl);
+        glide_to(&s->mdly[k], mix_gain(m[SND_MIX_DLY + k]), gl);
     }
-    s->master = mix_gain(m[SND_MIX_MASTER]);
-    s->rret = mix_gain(m[SND_MIX_RLEVEL]) * RV_RET;
-    s->dret = mix_gain(m[SND_MIX_DLEVEL]);
+    glide_to(&s->master, mix_gain(m[SND_MIX_MASTER]), gl);
+    glide_to(&s->rret, mix_gain(m[SND_MIX_RLEVEL]) * RV_RET, gl);
+    glide_to(&s->dret, mix_gain(m[SND_MIX_DLEVEL]), gl);
     s->dfb = 0.85f * (float)m[SND_MIX_DFB] / 127.0f;
     for (int b = 0; b < 2; b++) {                /* more: a lower threshold, a higher ratio (to 4:1), more make-up */
         const float a = (float)m[b ? SND_MIX_BCOMP : SND_MIX_DCOMP] / 127.0f;
@@ -2739,8 +2890,9 @@ static void reverb(snd_t *s, int fed, float *out, int n)   /* the send (fx.sr, i
         }
     }
     for (int i = 0; i < n; i++) {
-        out[2 * i] += o2[0][i] * s->rret;
-        out[2 * i + 1] += o2[1][i] * s->rret;
+        const float g = glide(&s->rret);
+        out[2 * i] += o2[0][i] * g;
+        out[2 * i + 1] += o2[1][i] * g;
         pout = fmaxf(pout, fmaxf(fabsf(o2[0][i]), fabsf(o2[1][i])));
     }
     if (pin < QUIET_IN && pout < QUIET_OUT)
@@ -2769,6 +2921,7 @@ static void delay(snd_t *s, int fed, float *out, int n)    /* the send (fx.sd, i
     for (int i = 0; i < n; i++) {
         uint32_t d, a;
         float fr, yl, yr, wl, wr;
+        const float g = glide(&s->dret);
         s->dlen += (target - s->dlen) * s->dlglide;
         d = (uint32_t)s->dlen;
         fr = s->dlen - (float)d;
@@ -2786,8 +2939,8 @@ static void delay(snd_t *s, int fed, float *out, int n)    /* the send (fx.sd, i
         dl0[s->dlpos & mask] = fabsf(wl) < 1e-20f ? 0.0f : wl;
         dl1[s->dlpos & mask] = fabsf(wr) < 1e-20f ? 0.0f : wr;
         s->dlpos++;
-        out[2 * i] += yl * s->dret;
-        out[2 * i + 1] += yr * s->dret;
+        out[2 * i] += yl * g;
+        out[2 * i + 1] += yr * g;
         pout = fmaxf(pout, fmaxf(fabsf(yl), fabsf(yr)));
     }
     for (int c = 0; c < 2; c++) {
@@ -2913,30 +3066,50 @@ static void mix_block(snd_t *s, float *lr, int n)   /* n <= SND_CHUNK frames: th
     const size_t two = (size_t)n * 2u * sizeof *lr;
     for (int k = SND_DRUMS; k < SND_NKIT; k++) {
         const int b = KIT_BUS[k];
-        const float g = s->mlvl[k];
+        float g;
         float *o = s->fx.bus[b];
-        if (!kit_sounding(s, k))
+        if (!kit_sounding(s, k)) {               /* (silent: its gains go where they are going) */
+            glide_to(&s->mlvl[k], s->mlvl[k].to, 0);
+            glide_to(&s->mrev[k], s->mrev[k].to, 0);
+            glide_to(&s->mdly[k], s->mdly[k].to, 0);
             continue;
+        }
         if (!used[b]) {
             memset(o, 0, two);
             used[b] = 1;
         }
         memset(kb, 0, two);
         kit_run(s, k, kb, n);
+        if (s->mlvl[k].left || s->mrev[k].left || s->mdly[k].left) {   /* (0.24.0) its gains on their way: by frame */
+            if (!rv)
+                memset(sr, 0, (size_t)n * sizeof *sr);
+            if (!dl)
+                memset(sd, 0, (size_t)n * sizeof *sd);
+            rv = dl = 1;
+            for (int i = 0; i < n; i++) {
+                const float l = glide(&s->mlvl[k]), r = kb[2 * i] * l, q = kb[2 * i + 1] * l, m = 0.5f * (r + q);
+                o[2 * i] += r;
+                o[2 * i + 1] += q;
+                sr[i] += m * glide(&s->mrev[k]);
+                sd[i] += m * glide(&s->mdly[k]);
+            }
+            continue;
+        }
+        g = s->mlvl[k].v;
         if (g == 0.0f)
             continue;
         for (int i = 0; i < 2 * n; i++)
             o[i] += kb[i] * g;
-        if (s->mrev[k] > 0.0f) {                 /* (the sends: after the level, the two sides as one) */
-            const float r = 0.5f * g * s->mrev[k];
+        if (s->mrev[k].v > 0.0f) {               /* (the sends: after the level, the two sides as one) */
+            const float r = 0.5f * g * s->mrev[k].v;
             if (!rv)
                 memset(sr, 0, (size_t)n * sizeof *sr);
             rv = 1;
             for (int i = 0; i < n; i++)
                 sr[i] += (kb[2 * i] + kb[2 * i + 1]) * r;
         }
-        if (s->mdly[k] > 0.0f) {
-            const float r = 0.5f * g * s->mdly[k];
+        if (s->mdly[k].v > 0.0f) {
+            const float r = 0.5f * g * s->mdly[k].v;
             if (!dl)
                 memset(sd, 0, (size_t)n * sizeof *sd);
             dl = 1;
@@ -2965,8 +3138,11 @@ static void mix_block(snd_t *s, float *lr, int n)   /* n <= SND_CHUNK frames: th
                 lr[i] += s->fx.bus[b][i];
     reverb(s, rv, lr, n);
     delay(s, dl, lr, n);
-    for (int i = 0; i < 2 * n; i++)
-        lr[i] = soft(lr[i] * 0.8f * s->master);
+    for (int i = 0; i < n; i++) {
+        const float g = 0.8f * glide(&s->master);
+        lr[2 * i] = soft(lr[2 * i] * g);
+        lr[2 * i + 1] = soft(lr[2 * i + 1] * g);
+    }
 }
 
 void snd_run(snd_t *s, float *lr, int n)
@@ -2985,6 +3161,7 @@ void snd_copy(snd_t *dst, const snd_t *src)
 {
     memcpy(dst, src, offsetof(snd_t, fx));
     dst->qw = dst->qr = dst->dropped = 0;
+    dst->mixwait = 0;
     dst->npend = 0;
     for (int d = 0; d < SND_NDRUM; d++)
         dst->v[d].on = dst->v[d].rem = 0;
@@ -3141,7 +3318,7 @@ int64_t snd_render(snd_t *s, float *lr, int n, int64_t t0)
     const uint32_t w = __atomic_load_n(&s->qw, __ATOMIC_ACQUIRE);
     int32_t off[SND_PN];
     int64_t late = 0;
-    int pos = 0, keep = 0;
+    int pos = 0, keep = 0, mo = mix_due(s, t0, n);
     while (r != w && s->npend < SND_PN)
         s->pend[s->npend++] = s->q[r++ & (SND_QN - 1u)];
     __atomic_store_n(&s->qr, r, __ATOMIC_RELEASE);
@@ -3160,6 +3337,14 @@ int64_t snd_render(snd_t *s, float *lr, int n, int64_t t0)
         for (int i = 0; i < s->npend; i++)
             if (off[i] < n && off[i] >= 0 && (best < 0 || off[i] < off[best]))
                 best = i;
+        if (mo < n && (best < 0 || mo <= off[best])) {   /* (0.24.0: a mix that waited for this frame, before its notes) */
+            if (mo > pos)
+                snd_run(s, lr + 2 * pos, mo - pos);
+            pos = mo;
+            mo = n;
+            mix_take(s, t0, n);
+            continue;
+        }
         if (best < 0)
             break;
         if (off[best] > pos) {

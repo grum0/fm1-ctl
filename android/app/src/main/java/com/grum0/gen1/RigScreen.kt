@@ -308,6 +308,8 @@ fun RigScreen(s: Store) {
                     "• Cut-A-Dor's sound library by Kid Bunka (CC0 1.0): the built-in kits' sounds and breaks, from " +
                     "Sonic Pi's samples (incl. The Black Dog's), VCSL (Sam Gossner), Karoryfer's Gogodze Phu Vol. II and " +
                     "Virtuosity Drums, each CC0; the sources are listed in the app's repository (android/tools/kits).\n" +
+                    "• VS Chamber Orchestra: Community Edition by Sam Gossner and Simon Dalzell (CC0 1.0): the players in " +
+                    "the built-in JV's orchestra hit, put together here.\n" +
                     "• Music Synthesizer for Android (Google Inc., Apache-2.0): the DX7 model the built-in FM follows " +
                     "(algorithms, envelopes, scaling and LFO tables), written anew; licence text in assets/licenses.\n" +
                     "• Freeverb by Jezar at Dreampoint (public domain): the design the built-in sounds' room follows, " +
@@ -395,7 +397,7 @@ private fun PresetSlots(s: Store) {
     }
     Text(
         "A slot keeps the whole setup (all), only the rig (channels, instruments, clock mode, notes) or only the song " +
-            "(every other setting). Loading while playing comes in at the next bar line.",
+            "(every other setting, and the built-in sounds' mix). Loading while playing comes in at the next bar line.",
         style = MaterialTheme.typography.bodySmall,
     )
     OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
