@@ -124,10 +124,8 @@ you saw where it failed. (The old step numbers are in brackets, for older messag
  S2. HOLD FILL and DROP by touch: done (2026-12-13). A tap turns one on, the next tap turns it off: the MPC
      reports the touch and the let-go together, so the page can't tell a held finger. To play them held, use
      pads A01 and A02. A tap on PANIC stops every note.
- S3. The stutter while tweaking. FIRST, with 0.10.2: a likely cause is fixed. Until now a control turned over a bar
-     line played the first beat again, all parts at once, for every step it moved (any control that shapes the
-     patterns; not Humanize, Velocity or another plugin's). Play, and turn Drums dens slowly for a few bars, then
-     the control that stuttered most. Gone? Then skip a) to f) and tell me. Still there:
+ S3. The stutter while tweaking: STILL OPEN. (0.10.2 fixed something else: a control turned over a bar line played
+     the first beat again. You heard the two apart, 2026-12-24.) Do a) to g), with 0.10.2:
        a) Turn a control on another plugin, or an MPC track's own setting, while GEN-1 plays: does GEN-1
           stutter then too? (If yes, the cause is on the MPC's side.)
        b) SETUP: Timing = Queue instead of Direct: less stutter, the same, or more?
@@ -154,6 +152,9 @@ you saw where it failed. (The old step numbers are in brackets, for older messag
                shows its own names and values; the Q-Links follow; the MPC's preset list still opens, lists GEN-1's
                presets (and yours from the app), loads one and shows its name.
           Then put the normal file back, whatever you find, and tell me.
+       g) Once it has stuttered, press Stop, wait 3 s (Report = On, the default) and send me "GEN-1 report.txt": its
+          "time spent per block" (worst) says whether the plugin itself took too long (a block is 2.9 ms; it was
+          0.229 ms before; I expect well under 1 ms even while a control turns).
  S4. Fill type, density above 64 and the JV-1010 velocities: done (2026-12-13), all as expected.
  S5. The new pages (was S11). Change a few controls on each while playing: each does what the same control
      does in the app.

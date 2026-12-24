@@ -1,7 +1,7 @@
 # Archive: historical project notes
 
 These files are copies of planning notes and design docs from the claude.ai Project behind GEN-1, moved here on
-2026-12-10 when the Project was cleaned up. **They are historical**: they record what was decided, measured and
+2026-12-10 when the Project was cleaned up (the last one on 2026-12-24). **They are historical**: they record what was decided, measured and
 designed at the time, and the build status they quote is from the day they were written. Nothing here is current
 guidance. The code, `android/README.md`, `mpc/README.md`, `mpc/porttest-readme.txt`, git and the version tags
 (`v*` for the app, `mpc-v*` for the plugin) are the record of what was built.
@@ -16,3 +16,4 @@ guidance. The code, `android/README.md`, `mpc/README.md`, `mpc/porttest-readme.t
 | `gen1-skeuo-asset-sources.md` | Sources, licences and the Blender first pass for the V4 look's control images | The reskin (app 0.7.0-0.7.4) drew everything in code; this is still the reference if rendered images are wanted |
 | `gen1-priorities-2026-12-09.md` | The work order and every decision, round by round, as of 2026-12-09 | Rewritten short in the Project (decisions that still apply) |
 | `gen1-round-plan-2026-12-09.md` | When each round ran, the Full reset plan, the rounds table with commits and runs | Rewritten short in the Project (the operating rules) |
+| `gen1-android-app-2026-12-09.md` | The Android app's status doc up to 0.7.7: what each version changed and why, decisions, the ST-224's facts, the tablet roadmap, the review's findings (archived 2026-12-24) | Rewritten short in the Project (the parts still in use); versions from 0.2.1 on in `android/README.md` |
