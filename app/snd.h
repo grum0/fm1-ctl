@@ -298,6 +298,7 @@ typedef struct {
     /* the mix (0.16.0): the settings (atomic bytes and a count of changes), then the audio side's copies */
     uint8_t mix[SND_MIX_N];
     uint32_t mixgen, mixseen;
+    int64_t from;                                /* (0.28.0, the audio side) snd_resume: no note from before this */
     /* (0.24.0, 0.25.0) what a preset slot brings, waiting for its time (snd_scene_at): a whole mix, and messages */
     uint8_t mixnext[SND_MIX_N], scenemix;        /* (scenemix: it has a mix) */
     uint8_t scene[SND_SCENE_N][3];
@@ -335,9 +336,14 @@ void snd_set_rate(snd_t *s, int rate);           /* a new stream's rate (not whi
 void snd_set_chan(snd_t *s, int ch, int kit);    /* any thread: the kit that plays a channel (0..15), 0 none */
 int snd_chan(const snd_t *s, int ch);            /* any thread: the kit on a channel, 0 none */
 int snd_push(snd_t *s, int64_t when, int now, const uint8_t *m, int len);   /* 1, or 0 when full (dropped) */
+/* now: 0 a timed message; 1 play it at the next block's first frame, whatever its time; 2 (0.28.0) made at its time, not
+ * ahead of it: played on its frame like a timed one (so never before one stamped earlier), but not counted as late */
+/* (0.28.0, the audio thread) the stream begins, again: a note-on stamped before t is not played, as the stream was closed
+ * then (or the caller is still catching up); its note-off, controllers and programs are. */
+void snd_resume(snd_t *s, int64_t t);
 /* n stereo frames into lr (interleaved, overwritten); t0 is the time of the first frame (the caller's clock, less any
- * delay it adds). Messages marked now play at the first frame. Returns how late (ns) the latest timed message was,
- * 0 if none. */
+ * delay it adds). Messages marked now play at the first frame. Returns how late (ns) the latest timed message was
+ * (since snd_resume), 0 if none. */
 int64_t snd_render(snd_t *s, float *lr, int n, int64_t t0);
 void snd_midi(snd_t *s, const uint8_t *m, int len);   /* a message, at once (the plug-in, tests) */
 void snd_run(snd_t *s, float *lr, int n);        /* n frames, no queue (adds nothing to lr: overwrites) */

@@ -8,30 +8,37 @@
  * timing stays steady instead of late notes jumping to the next block: the delay grows to what the stream needs
  * and stays (it starts at 0 each time the stream opens). Messages marked now (keys, pads, sliders) play at once.
  *
+ * Screen recording (0.28.0). Android's screen recorder takes the sound from the system's mixer (AudioPlaybackCapture). A
+ * low-latency stream can be MMAP, which goes to the hardware beside that mixer, so the recording is silent. With the
+ * switch on the stream asks for no performance mode, which AAudio never gives MMAP; the path is longer, and the delay
+ * above grows to it. The clock thread opens the stream again in the other mode, as after a lost one: the notes sounding go
+ * on where they were, and those stamped while no stream ran are left out (snd_resume) rather than played in a bunch.
+ *
  * The callback (the audio thread) takes no lock, allocates nothing and logs nothing. Opening and closing are under
  * their own mutex, never the engine's; a stream lost (headphones pulled, a USB card unplugged) is opened again by
  * the clock thread, between its turns, as AAudio asks (not from the error callback). */
 #include <aaudio/AAudio.h>
+#include <dlfcn.h>
 #include <pthread.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include "gen1_audio.h"
-#include "gen1_engine.h"
-
-#define PERIOD_NS 4000000LL                      /* the clock thread's period (gen1_jni.c) */
-#define MARGIN_NS 3000000LL                      /* for a clock thread that runs late */
-#define LAG_MAX_NS 400000000LL
+#include "gen1_align.h"
 
 snd_t gen1_snd;
 static pthread_mutex_t amu = PTHREAD_MUTEX_INITIALIZER;
 static AAudioStream *stream;
 static int want, lost, last_err;                 /* (atomic) */
 static int32_t a_rate, a_burst, a_buf, a_xruns, a_lag_ms;   /* (atomic copies for the screen) */
+static int rec;                                  /* (atomic) 0.28.0: Screen recording is on */
+static int a_rec, a_mmap = -1;                   /* (amu) the stream open now: in that mode; MMAP (-1: not known) */
 static int64_t polled;
 
 /* the audio thread's own */
 static int64_t lag, ref_frame, ref_ns, ts_next;
+static int fresh;                                /* (0.28.0) the stream's first block is still to come */
 
 static int64_t mono_ns(void)
 {
@@ -50,7 +57,7 @@ static aaudio_data_callback_result_t on_data(AAudioStream *st, void *ud, void *d
     const int64_t now = mono_ns(), written = AAudioStream_getFramesWritten(st);
     const int32_t rate = a_rate > 0 ? a_rate : 48000;
     const int64_t span = (int64_t)n * 1000000000LL / rate;
-    int64_t t0, need, late;
+    int64_t t0, late;
     (void)ud;
     if (written >= ts_next) {                    /* (the stream's timestamp, four times a second) */
         int64_t fp = 0, tn = 0;
@@ -64,10 +71,11 @@ static aaudio_data_callback_result_t on_data(AAudioStream *st, void *ud, void *d
         t0 = ref_ns + (written - ref_frame) * 1000000000LL / rate;
     else
         t0 = now + (int64_t)AAudioStream_getBufferSizeInFrames(st) * 1000000000LL / rate;
-    /* the delay a timed message needs to be in the queue before its block is made */
-    need = (t0 - now) + span - (ENG_LOOKAHEAD_NS - PERIOD_NS - MARGIN_NS);
-    if (need > lag)
-        lag = need > LAG_MAX_NS ? LAG_MAX_NS : (need + 999999) / 1000000 * 1000000;
+    lag = align_lag(lag, t0, now, span);         /* the delay a timed message needs to be in the queue in time */
+    if (fresh) {                                 /* (0.28.0: nothing from while no stream ran) */
+        fresh = 0;
+        snd_resume(&gen1_snd, t0 - lag + ALIGN_RESUME_NS);
+    }
     late = snd_render(&gen1_snd, (float *)data, n, t0 - lag);
     if (__atomic_load_n(&snap, __ATOMIC_ACQUIRE) == SNAP_ASKED) {   /* (0.16.0: the WAV export's copy, between blocks) */
         int asked = SNAP_ASKED;
@@ -76,11 +84,7 @@ static aaudio_data_callback_result_t on_data(AAudioStream *st, void *ud, void *d
             __atomic_store_n(&snap, SNAP_DONE, __ATOMIC_RELEASE);
         }
     }
-    if (late > 0 && lag < LAG_MAX_NS) {          /* (one came late all the same: more delay from now on) */
-        lag += (late + 999999) / 1000000 * 1000000;
-        if (lag > LAG_MAX_NS)
-            lag = LAG_MAX_NS;
-    }
+    lag = align_more(lag, late);                 /* (one came late all the same: more delay from now on) */
     __atomic_store_n(&a_lag_ms, (int32_t)(lag / 1000000), __ATOMIC_RELAXED);
     return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
@@ -99,17 +103,33 @@ static void close_stream(void)                   /* (amu held) */
     AAudioStream_requestStop(stream);
     AAudioStream_close(stream);
     stream = 0;
+    __atomic_store_n(&a_lag_ms, 0, __ATOMIC_RELAXED);   /* (0.28.0: MIDI out waits for no one) */
+}
+
+/* 0.28.0, for the Rig page: is the stream on MMAP (1), or not (0)? The function is in the system's library but not in the
+ * NDK's headers (Oboe asks the same way); -1 when it isn't there. Never on the audio thread. */
+static int mmap_used(AAudioStream *st)           /* (amu held) */
+{
+    static int looked;
+    static bool (*used)(AAudioStream *);
+    if (!looked) {
+        void *lib = dlopen("libaaudio.so", RTLD_NOW), *f = lib ? dlsym(lib, "AAudioStream_isMMapUsed") : 0;
+        memcpy(&used, &f, sizeof used);
+        looked = 1;
+    }
+    return used ? used(st) : -1;
 }
 
 static int open_stream(void)                     /* (amu held) */
 {
     AAudioStreamBuilder *b = 0;
     AAudioStream *st = 0;
+    const int recording = __atomic_load_n(&rec, __ATOMIC_RELAXED);
     aaudio_result_t r = AAudio_createStreamBuilder(&b);
     if (r != AAUDIO_OK)
         return r;
     AAudioStreamBuilder_setDirection(b, AAUDIO_DIRECTION_OUTPUT);
-    AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
+    AAudioStreamBuilder_setPerformanceMode(b, recording ? AAUDIO_PERFORMANCE_MODE_NONE : AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
     AAudioStreamBuilder_setSharingMode(b, AAUDIO_SHARING_MODE_SHARED);
     AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_FLOAT);
     AAudioStreamBuilder_setChannelCount(b, 2);
@@ -117,6 +137,7 @@ static int open_stream(void)                     /* (amu held) */
     AAudioStreamBuilder_setContentType(b, AAUDIO_CONTENT_TYPE_MUSIC);
     AAudioStreamBuilder_setDataCallback(b, on_data, 0);
     AAudioStreamBuilder_setErrorCallback(b, on_error, 0);
+    a_rec = recording;                           /* (tried, whether it opens or not) */
     r = AAudioStreamBuilder_openStream(b, &st);
     AAudioStreamBuilder_delete(b);
     if (r != AAUDIO_OK)
@@ -127,12 +148,14 @@ static int open_stream(void)                     /* (amu held) */
     }
     a_rate = AAudioStream_getSampleRate(st);
     a_burst = AAudioStream_getFramesPerBurst(st);
-    if (a_burst > 0)
+    if (a_burst > 0 && !recording)               /* (recording: the mixer's own size, or its first second would crackle) */
         AAudioStream_setBufferSizeInFrames(st, 2 * a_burst);   /* (two bursts: grown after an underrun) */
     a_buf = AAudioStream_getBufferSizeInFrames(st);
     a_xruns = 0;
+    a_mmap = mmap_used(st);
     snd_set_rate(&gen1_snd, a_rate);             /* (no callback yet) */
     lag = ref_frame = ref_ns = ts_next = 0;
+    fresh = 1;
     __atomic_store_n(&a_lag_ms, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&lost, 0, __ATOMIC_RELAXED);
     r = AAudioStream_requestStart(st);
@@ -276,7 +299,8 @@ void gen1_audio_poll(void)
         pthread_mutex_unlock(&amu);
         return;
     }
-    if (__atomic_load_n(&lost, __ATOMIC_ACQUIRE) || !stream) {   /* lost, or failed to open: try again */
+    if (__atomic_load_n(&lost, __ATOMIC_ACQUIRE) || !stream ||   /* lost, or failed to open: try again */
+        a_rec != __atomic_load_n(&rec, __ATOMIC_RELAXED)) {      /* 0.28.0: or Screen recording switched */
         close_stream();
         __atomic_store_n(&last_err, open_stream(), __ATOMIC_RELAXED);
     } else {
@@ -290,6 +314,13 @@ void gen1_audio_poll(void)
         }
     }
     pthread_mutex_unlock(&amu);
+}
+
+void gen1_audio_rec(int on) { __atomic_store_n(&rec, on != 0, __ATOMIC_RELAXED); }
+
+int64_t gen1_audio_out_lag(void)
+{
+    return __atomic_load_n(&rec, __ATOMIC_RELAXED) ? (int64_t)__atomic_load_n(&a_lag_ms, __ATOMIC_RELAXED) * 1000000LL : 0;
 }
 
 void gen1_audio_hold(int on)
@@ -325,7 +356,7 @@ int gen1_audio_copy(snd_t *dst, pthread_mutex_t *engine)
     return stream ? -1 : 0;
 }
 
-void gen1_audio_info(int32_t out[8])
+void gen1_audio_info(int32_t out[GEN1_AUDIO_NINFO])
 {
     pthread_mutex_lock(&amu);
     out[0] = stream != 0;
@@ -336,5 +367,7 @@ void gen1_audio_info(int32_t out[8])
     out[5] = a_xruns;
     out[6] = (int32_t)__atomic_load_n(&gen1_snd.dropped, __ATOMIC_RELAXED);
     out[7] = __atomic_load_n(&last_err, __ATOMIC_RELAXED);
+    out[8] = a_rec;
+    out[9] = stream ? a_mmap : -1;
     pthread_mutex_unlock(&amu);
 }

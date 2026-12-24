@@ -2562,7 +2562,7 @@ int snd_push(snd_t *s, int64_t when, int now, const uint8_t *m, int len)
     }
     e = &s->q[w & (SND_QN - 1u)];
     e->when = when;
-    e->now = (uint8_t)(now != 0);
+    e->now = (uint8_t)now;
     e->len = (uint8_t)len;
     memcpy(e->m, m, (size_t)len);
     __atomic_store_n(&s->qw, w + 1u, __ATOMIC_RELEASE);
@@ -3377,6 +3377,8 @@ int64_t snd_export(snd_t *s, const snd_xev_t *ev, int nev, uint32_t end, snd_exp
     return pos;
 }
 
+void snd_resume(snd_t *s, int64_t t) { s->from = t; }
+
 int64_t snd_render(snd_t *s, float *lr, int n, int64_t t0)
 {
     uint32_t r = __atomic_load_n(&s->qr, __ATOMIC_RELAXED);
@@ -3390,9 +3392,9 @@ int64_t snd_render(snd_t *s, float *lr, int n, int64_t t0)
     for (int i = 0; i < s->npend; i++) {         /* each message's frame in this block (n or more: a later one) */
         const snd_ev_t *e = &s->pend[i];
         const int64_t d = e->when - t0;
-        if (e->now || d <= 0) {
+        if (e->now == 1 || d <= 0) {
             off[i] = 0;
-            if (!e->now && -d > late)
+            if (!e->now && -d > late && e->when >= s->from)
                 late = -d;
         } else
             off[i] = d >= (int64_t)1000000000 ? n : (int32_t)(d * s->rate / 1000000000LL);
@@ -3419,7 +3421,8 @@ int64_t snd_render(snd_t *s, float *lr, int n, int64_t t0)
         {
             const snd_ev_t *e = &s->pend[best];
             const int note_on = (e->m[0] & 0xF0) == 0x90 && e->len >= 3 && e->m[2];
-            if (!(note_on && t0 - e->when > SND_STALE_NS))   /* (a note long overdue: the stream was stopped) */
+            /* (a note long overdue: the stream was stopped; 0.28.0: or from before it was opened again) */
+            if (!(note_on && (t0 - e->when > SND_STALE_NS || (e->now != 1 && e->when < s->from))))
                 snd_midi(s, e->m, e->len);
         }
         off[best] = -1;                          /* (done) */

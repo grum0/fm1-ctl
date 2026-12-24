@@ -33,6 +33,7 @@
 #include "../../app/snd.c"
 #include "../../app/loud.c"
 #include "../../app/beat.c"
+#include "../app/src/main/cpp/gen1_align.h"
 
 #define RATE 48000
 #define MS 1000000LL
@@ -2360,6 +2361,214 @@ static void patch_trims(void)
         }
 }
 
+/* 0.28.0, Screen recording: the app's clock thread, its audio stream and MIDI out, simulated: a note every 125 ms, each
+ * for a built-in sound and for MIDI out at once, made 30 ms ahead as the engine does; the stream closed and opened again
+ * on the other path (rec: the long one) while it plays, the clock thread standing still meanwhile (as in gen1_audio.c). */
+#define SIM_NEV 48
+typedef struct { int64_t on, moff, mon; int heard_n; int64_t heard; } sim_note_t;
+typedef struct { int64_t t; int note, on; } sim_mid_t;
+static struct {
+    sim_note_t v[SIM_NEV];
+    sim_mid_t m[4 * SIM_NEV];
+    int nm, strays, most;
+    int64_t lag_end;
+} sim;
+static void sim_run(int kitn, int ch, int note, const int64_t flip[2], int64_t path_on, int64_t path_off, int ext)
+{
+    static float out[2 * 4096];
+    const int64_t t00 = 1000 * MS, end = t00 + (int64_t)SIM_NEV * 125 * MS + 700 * MS;
+    int64_t now, pump = t00, first = t00 + 5 * MS, lag = 0, last = 0, quiet = 0, a_lag = 0;
+    int made = 0, rec = 0, fresh = 1, flips = 0;
+    int64_t written = 0;
+    kit();
+    snd_set_chan(&S, ch, kitn);
+    memset(&sim, 0, sizeof sim);
+    for (now = t00; now < end; now += MS / 4) {
+        const int n = rec ? 960 : 96;            /* (a block of the mixer's, 20 ms, or of the low-latency path's) */
+        const int64_t path = rec ? path_on : path_off;
+        /* the stream: closed at a flip, open again 60 ms later, its first block 15 ms after that */
+        if (flips < 2 && now >= t00 + flip[flips]) {
+            flips++;
+            rec = !rec;
+            first = now + 75 * MS, pump = now + 60 * MS;
+            written = 0, lag = 0, fresh = 1, a_lag = 0;
+            continue;
+        }
+        if (now >= pump) {                       /* the clock thread: the engine's messages, on its grid */
+            pump = now + 4 * MS;
+            while (made < SIM_NEV && t00 + 100 * MS + made * 125 * MS <= now + ENG_LOOKAHEAD_NS) {
+                const int64_t when = t00 + 100 * MS + made * 125 * MS, off = when + 60 * MS;
+                const uint8_t on[3] = {(uint8_t)(0x90 | ch), (uint8_t)note, 100}, of[3] = {(uint8_t)(0x80 | ch), (uint8_t)note, 0};
+                int64_t t;
+                sim.v[made].on = when;
+                snd_push(&S, when, align_push(when, now, 0), on, 3);
+                t = align_out(&last, when, now, 0, rec && !ext ? a_lag : 0, 1);
+                sim.v[made].mon = t;
+                if (t != ALIGN_DROP)
+                    sim.m[sim.nm++] = (sim_mid_t){t > now ? t : now, note, 1};
+                snd_push(&S, off, align_push(off, now, 0), of, 3);   /* (made with it: in order all the same) */
+                t = align_out(&last, off, now, 0, rec && !ext ? a_lag : 0, 0);
+                sim.m[sim.nm++] = (sim_mid_t){t > now ? t : now, note, 0};
+                made++;
+            }
+        }
+        while (first + written * 1000000000LL / RATE <= now) {   /* the audio thread */
+            const int64_t cb = first + written * 1000000000LL / RATE, real = cb + path;
+            /* (before the stream's first timestamp, a quarter of a second in, only its buffer is known) */
+            const int64_t heard = written >= RATE / 4 ? real : cb + (rec ? path / 3 : path);
+            lag = align_lag(lag, heard, cb, (int64_t)n * 1000000000LL / RATE);
+            if (fresh)
+                fresh = 0, snd_resume(&S, heard - lag + ALIGN_RESUME_NS);
+            const int64_t was = lag;
+            lag = align_more(lag, snd_render(&S, out, n, heard - lag));
+            a_lag = lag;
+            if (S.npend > sim.most)
+                sim.most = S.npend;
+            for (int i = 0; i < n; i++) {
+                if (fabsf(out[2 * i]) > 1e-3f) {
+                    if (quiet > RATE / 50) {     /* (sound after 20 ms of none: a note begins; whose?) */
+                        const int64_t at = real + i * 1000000000LL / RATE, on = heard - was + i * 1000000000LL / RATE;
+                        const int k = (int)((on - (t00 + 100 * MS) + 62 * MS) / (125 * MS));
+                        if (k >= 0 && k < SIM_NEV)
+                            sim.v[k].heard_n++, sim.v[k].heard = at;
+                        else
+                            sim.strays++;
+                    }
+                    quiet = 0;
+                } else
+                    quiet++;
+            }
+            written += n;
+        }
+    }
+    sim.lag_end = lag;
+}
+static void test_align(void)
+{
+    static const int64_t PATH[5] = {40 * MS, 90 * MS, 160 * MS, 300 * MS, 390 * MS};
+    int64_t lags[5];
+    int gone = 0, most = 0;
+    for (int p = 0; p < 5; p++) {
+        /* on 1.6 s in (between two notes), off at 4 s: after each opening has settled, every note once, on the phone and at
+         * MIDI out at the same moment while it is on */
+        const int64_t flip[2] = {1700 * MS, 4075 * MS};
+        int64_t off_lag = -1, on_lag = -1;
+        sim_run(SND_DRUMS, 9, 46, flip, PATH[p], 8 * MS, 0);
+        for (int k = 0; k < SIM_NEV; k++) {
+            const sim_note_t *v = &sim.v[k];
+            const int64_t t = v->on - 1000 * MS;
+            CHECK(v->heard_n <= 1, "path %d ms, note %d heard %d times", (int)(PATH[p] / MS), k, v->heard_n);
+            gone += v->heard_n == 0;
+            if (t < flip[0] - 200 * MS || t > flip[1] + 500 * MS) {   /* off: on its stamp, MIDI out untouched */
+                CHECK(v->heard_n == 1 && llabs(v->heard - v->on) < MS && v->mon == v->on, "path %d ms, off, note %d: heard %+.2f ms, "
+                      "MIDI %+.2f ms", (int)(PATH[p] / MS), k, (double)(v->heard - v->on) / MS, (double)(v->mon - v->on) / MS);
+                off_lag = v->mon - v->on;
+            } else if (t > flip[0] + 500 * MS && t < flip[1] - 450 * MS) {
+                CHECK(v->heard_n == 1 && llabs(v->heard - v->mon) < MS, "path %d ms, on, note %d: heard %+.2f ms, MIDI %+.2f ms",
+                      (int)(PATH[p] / MS), k, (double)(v->heard - v->on) / MS, (double)(v->mon - v->on) / MS);
+                CHECK(on_lag < 0 || v->mon - v->on == on_lag, "path %d ms: the delay moves", (int)(PATH[p] / MS));
+                on_lag = v->mon - v->on;
+            }
+        }
+        CHECK(off_lag == 0 && on_lag >= 0 && on_lag <= PATH[p] + 25 * MS && !sim.strays, "path %d ms: delay %d ms, %d strays", (int)(PATH[p] / MS),
+              (int)(on_lag / MS), sim.strays);
+        lags[p] = on_lag / MS;
+        most = sim.most > most ? sim.most : most;
+        /* following the MPC: MIDI out is never held back */
+        sim_run(SND_DRUMS, 9, 46, flip, PATH[p], 8 * MS, 1);
+        for (int k = 0; k < SIM_NEV; k++)
+            CHECK(sim.v[k].mon == sim.v[k].on, "following: MIDI out %+.2f ms", (double)(sim.v[k].mon - sim.v[k].on) / MS);
+    }
+    CHECK(gone < 5 * 12, "%d notes left out around ten switches", gone);
+    /* switched at every point of a note: nothing left hanging, on the phone or at MIDI out, nor struck twice there */
+    for (int k = 0; k < 125; k += 4) {
+        const int64_t flip[2] = {(1000 + k) * MS, (3000 + 2 * k) * MS};
+        int on = 0;
+        sim_run(SND_LEAD, 4, 60, flip, 120 * MS, 8 * MS, 0);
+        CHECK(!S.lead.gate && !S.lead.nheld, "switched %d ms into a beat: the lead's note hangs", k);
+        for (int i = 1; i < sim.nm; i++)
+            CHECK(sim.m[i].t >= sim.m[i - 1].t, "MIDI out goes back in time");
+        for (int i = 0; i < sim.nm; i++) {
+            CHECK(!sim.m[i].on || !on, "MIDI out: a note struck twice");
+            on = sim.m[i].on;
+        }
+        CHECK(!on, "MIDI out: a note hangs");
+    }
+    /* a part switched off while its note is still held back: the off keeps its place behind the note-on (marked now, as
+     * before 0.28.0, it went first and the note stayed) */
+    for (int as = 1; as < 3; as++) {
+        const int64_t t = 9000 * MS;
+        const uint8_t on[3] = {0x94, 60, 100}, off[3] = {0x84, 60, 0};
+        kit();
+        snd_push(&S, t, 0, on, 3);
+        snd_render(&S, buf, 480, t - 100 * MS);  /* (100 ms of delay: not yet) */
+        CHECK(align_push(t + 20 * MS, t + 20 * MS, 0) == 2 && align_push(t, t, 1) == 1 && align_push(t + 1, t, 0) == 0, "align_push");
+        snd_push(&S, t + 20 * MS, as, off, 3);
+        for (int b = 1; b < 20; b++)
+            snd_render(&S, buf, 480, t - 100 * MS + b * 10 * MS);
+        CHECK(S.lead.gate == (as == 1), "a note-off marked %d: gate %d", as, S.lead.gate);
+    }
+    /* a key and a slider: at once, whatever the delay; a controller timed for a bar line waits with the notes */
+    {
+        int64_t last = 5000 * MS;
+        CHECK(align_out(&last, 1000 * MS, 1000 * MS, 1, 150 * MS, 1) == 1000 * MS && last == 5000 * MS, "a key at MIDI out waits");
+        CHECK(align_out(&last, 9000 * MS, 1000 * MS, 1, 150 * MS, 0) == 9150 * MS && last == 5000 * MS, "a timed controller");
+    }
+    printf("  the delay on paths of 40, 90, 160, 300, 390 ms: %d, %d, %d, %d, %d ms; the same at MIDI out, to 1 ms\n", (int)lags[0],
+           (int)lags[1], (int)lags[2], (int)lags[3], (int)lags[4]);
+}
+/* the longest delay (400 ms) under every style with the whole band on built-in sounds: the queue and the messages waiting for
+ * their frame hold it, and it sounds the same as with none */
+static void test_align_full(void)
+{
+    static float a[2 * RATE / 100];
+    int most = 0, queued = 0;
+    for (int st = 0; st < GEN_NSTYLES; st++) {
+        uint32_t ha = 0, hb = 0;
+        for (int pass = 0; pass < 2; pass++) {
+            const int64_t back = pass ? 410 * MS : 20 * MS;
+            uint32_t h = 2166136261u;
+            kit();
+            vnow = 1000 * MS;
+            for (int i = 0; i < eng_inst_count(); i++)
+                if (eng_inst_info(i, II_OUT) != SND_MIDI)
+                    snd_set_chan(&S, eng_inst_info(i, II_CHAN) - 1, eng_inst_info(i, II_OUT));
+            eng_init(sink, 0);
+            eng_set(F_STYLE, st, vnow);
+            eng_set(F_TEMPO, 180, vnow);
+            for (int p = 0; p < GEN_NPARTS; p++) {
+                const int i = eng_style_inst(st, p);
+                eng_set(F_PART(p, PF_CHAN), eng_inst_info(i, II_CHAN) - 1, vnow);
+                eng_set(F_PART(p, PF_DEV), eng_inst_info(i, II_DEV), vnow);
+                eng_set(F_PART(p, PF_ON), 1, vnow);
+                eng_set(F_PART(p, PF_FLAIR), 127, vnow);
+                eng_set(F_PART(p, PF_DENS), 100, vnow);
+            }
+            eng_play(1, vnow);
+            for (int k = 0; k < 270 + (pass ? 39 : 0); k++) {   /* (10 ms at a time; the second pass 390 ms behind) */
+                eng_pump(vnow);
+                queued = (int)(S.qw - S.qr) > queued ? (int)(S.qw - S.qr) : queued;
+                snd_render(&S, a, RATE / 100, vnow - back);
+                if (pass && S.npend > most)
+                    most = S.npend;
+                if (k >= (pass ? 39 : 0) + 3)
+                    for (int i = 0; i < 2 * RATE / 100; i++) {
+                        uint32_t u;
+                        memcpy(&u, &a[i], 4);
+                        h = (h ^ (a[i] == 0.0f ? 0u : u)) * 16777619u;
+                    }
+                vnow += 10 * MS;
+            }
+            eng_play(0, vnow);
+            CHECK(!S.dropped, "style %d: %u messages dropped", st, S.dropped);
+            *(pass ? &hb : &ha) = h;
+        }
+        CHECK(ha == hb, "style %d sounds otherwise 400 ms late", st);
+    }
+    CHECK(most < SND_PN && queued < (int)SND_QN, "waiting: %d of %d, queued %d of %d", most, SND_PN, queued, (int)SND_QN);
+    printf("  400 ms of delay, 92 styles, the whole band at 180 BPM, Flair full: %d of %d waiting at most, the same sound\n", most, SND_PN);
+}
+
 int main(int argc, char **argv)
 {
     const char *dir = argc > 2 && !strcmp(argv[1], "wav") ? argv[2] : 0;
@@ -2380,6 +2589,9 @@ int main(int argc, char **argv)
     test_queue();
     test_routing();
     test_choke_off();
+    printf("snd: a longer audio path (Screen recording)\n");
+    test_align();
+    test_align_full();
     printf("snd: the sampler\n");
     test_sampler();
     test_wav();

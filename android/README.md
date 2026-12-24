@@ -298,6 +298,28 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.28.0** (2026-12-24, Grumo: Android's screen recorder, with internal sound on, gets no audio from the built-in sounds):
+
+- **Screen recording** (Rig → Built-in sounds): a switch, off at every start of the app (and after "Stop and quit"), not
+  saved, not in the settings or the slots. On, the AAudio stream is opened again without the low-latency mode, so it goes
+  through the system's mixer, which is where the recorder takes its sound (`AudioPlaybackCapture`). A low-latency stream can be
+  MMAP, which goes to the hardware beside that mixer; AAudio only uses MMAP for low latency. Nothing else in the app blocks the
+  capture: usage *media*, shared, no capture policy set, target SDK 35 with no `allowAudioPlaybackCapture="false"`.
+  **The cause is likely, not confirmed on a phone yet.** The line under the switch now says which path the stream got: "on the
+  direct path (MMAP)" or "through the system's mixer".
+- **The delay.** The mixer's path is longer than the 30 ms the engine works ahead, so the built-in sounds are held back by what
+  is missing, as they were before on a slow path; the same line shows it. **New**: while the switch is on and the clock is the
+  phone's, MIDI out (its clock too) is held back by the same amount, so hardware and built-in parts stay together; until now MIDI
+  out went ahead of them ("ms behind MIDI out"), and it still does with the switch off (Bluetooth) or following the MPC, whose
+  own gear can't wait: there the built-in sounds will probably be late.
+- **Opened again while playing** (`gen1_audio_poll`, the clock thread, as after a lost stream): a short gap. Held notes go on
+  and end where they should; notes stamped while no stream ran are left out (`snd_resume`) instead of being played in a bunch,
+  and no longer count as late, which would have left the delay longer for good (a lost stream had that fault too).
+- **Fixed**, with any delay: a part switched off (or a stop) right after a note was made sent the note-off at once, ahead of
+  the note-on still held back, and the note stayed. The engine's own messages now keep their order (`align_push`).
+- The timing's arithmetic is in `gen1_align.h`, pure functions the host test runs (`snd_test`: `test_align`, `test_align_full`):
+  paths of 40 to 390 ms, a switch at every point of a note, and 400 ms of delay (the limit) under all 92 styles.
+
 **0.27.0** (2026-12-24, Grumo, on the G-Funk lead: "I'm missing overlapping legato notes and 'mod wheel to vibrato' style
 flairs"):
 
@@ -684,7 +706,8 @@ plays. How it works:
   with each message and its time; the audio callback places each one on its frame. A channel a built-in instrument
   uses (one a part, the keys or the sequencer plays) is taken by its kit: what goes on it plays on the phone and no
   longer goes to MIDI out (`instruments.tsv`'s new `out` line; `II_OUT` in the core's list; `Instrument.out`).
-- `android/app/src/main/cpp/gen1_audio.c`: an AAudio stream (low latency, float, stereo), opened while a built-in
+- `android/app/src/main/cpp/gen1_audio.c` (its timing in `gen1_align.h`): an AAudio stream (low latency, or through the
+  system's mixer with Screen recording on, 0.28.0; float, stereo), opened while a built-in
   instrument is in use and opened again if the device goes (headphones pulled, a USB card unplugged); a burst more
   of buffer after an underrun. If the phone's audio path is slower than the engine's 30 ms look-ahead (Bluetooth,
   some USB cards), every timed note is delayed by the same amount, so the timing stays steady: Rig shows it.

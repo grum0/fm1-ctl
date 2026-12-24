@@ -12,7 +12,8 @@ extern snd_t gen1_snd;
 void gen1_audio_init(void);                      /* once, before anything else here */
 int gen1_audio_set(int on);                      /* open (1) or close (0) the output: 0, or an AAudio error */
 void gen1_audio_poll(void);                      /* the clock thread, outside the engine's lock: a lost stream
-                                                  * opened again, the buffer grown after underruns */
+                                                  * opened again, or in another mode; the buffer grown after
+                                                  * underruns */
 /* 0.10.0, the sampler's sounds, from a loader thread (never the audio thread): a WAV file's bytes decoded into a slot
  * (the built-in sounds' tempo from their table, a player's break's from its name or length); the tempo x 10 (0 for a
  * hit), or -1 if it isn't a WAV or there is no memory. A sound it replaces is freed once the audio thread can no
@@ -28,6 +29,14 @@ void gen1_snd_info(int slot, int32_t out[5]);   /* a slot's frames, rate, tempo 
 void gen1_audio_hold(int on);
 int gen1_audio_copy(snd_t *dst, pthread_mutex_t *engine);
 
+/* 0.28.0, Screen recording: on, the stream goes through the system's mixer, where Android's screen recorder hears it (a
+ * longer path); off, low latency. Any thread; the clock thread opens the stream again (gen1_audio_poll). And how long
+ * MIDI out waits to stay with the built-in sounds, ns: their delay while it is on, else 0. */
+void gen1_audio_rec(int on);
+int64_t gen1_audio_out_lag(void);
+
 /* for the screen: [0] open, [1] sample rate, [2] frames per burst, [3] buffer frames, [4] the delay added (ms),
- * [5] underruns, [6] messages dropped, [7] the last error (0 none) */
-void gen1_audio_info(int32_t out[8]);
+ * [5] underruns, [6] messages dropped, [7] the last error (0 none); 0.28.0: [8] opened for Screen recording, [9] on MMAP
+ * (1), through the mixer (0), or not known (-1) */
+#define GEN1_AUDIO_NINFO 10
+void gen1_audio_info(int32_t out[GEN1_AUDIO_NINFO]);

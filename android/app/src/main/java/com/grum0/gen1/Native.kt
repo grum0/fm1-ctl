@@ -90,5 +90,6 @@ object Native {
     // then its loudness before and after and the most the limiter took off (LUFS and dB, x 10)
     external fun nWavExport(bars: Int, fromTop: Boolean, fd: Int, target: Int, info: IntArray): Int
     external fun nAudio(on: Boolean): Int
-    external fun nAudioInfo(out: IntArray)
+    external fun nAudioInfo(out: IntArray)                           // (as many of gen1_audio_info's as out holds)
+    external fun nAudioRec(on: Boolean)                              // 0.28.0: Screen recording (the stream opened again)
 }

@@ -86,7 +86,10 @@ class ClockService : Service() {
     private fun quit() {
         Native.nPlay(0)
         Native.nPanic()
-        (application as? Gen1App)?.store?.save()
+        (application as? Gen1App)?.store?.let {
+            it.chooseRecording(false)                       // (0.28.0: off again at the next start, the process kept or not)
+            it.save()
+        }
         if (wake?.isHeld == true) wake?.release()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()

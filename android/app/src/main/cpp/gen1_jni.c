@@ -16,6 +16,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include "gen1_engine.h"
+#include "gen1_align.h"
 #include "gen1_audio.h"
 
 #define TAG "GEN-1"
@@ -45,7 +46,7 @@ static int64_t close_t;                  /* when the port was last lost or close
 
 /* A note-off is sent again 60 ms and 250 ms after it sounded, unless that note has been struck since: a USB packet
  * lost on a poor cable would otherwise leave the note held (a mono synth falls back to it when the next ends). */
-#define NREP 64
+#define NREP 128                         /* (0.28.0: 64 until then; MIDI out held back keeps them longer) */
 static struct { int64_t due; uint8_t ch, note, stage; } rep[NREP];
 static int rep_head;
 
@@ -161,19 +162,29 @@ static void mon_put(int dir, int64_t t, const uint8_t *m, int len)
     __atomic_store_n(&mon_w, w + 1u, __ATOMIC_RELEASE);
 }
 
+static int direct;                       /* (mu) 0.28.0: the screen's own message (nSend, nSendAt), not the engine's */
+static int64_t out_last;                 /* (mu) align_out's */
+
 static void sink(void *ud, int64_t when, const uint8_t *m, int len)   /* (mu held) */
 {
+    const int64_t now = now_ns();
+    int64_t t;
     (void)ud;
     if (len >= 1 && m[0] >= 0x80 && m[0] < 0xF0 && snd_chan(&gen1_snd, m[0] & 15)) {   /* (0.9.0: a built-in kit's) */
-        snd_push(&gen1_snd, when, when <= now_ns(), m, len);
+        snd_push(&gen1_snd, when, align_push(when, now, direct), m, len);
         mon_put(0, when, m, len);
         return;
     }
     if (!out_port)
         return;                          /* (not tracked: it never went out) */
-    if (AMidiInputPort_sendWithTimestamp(out_port, m, (size_t)len, when <= now_ns() ? 0 : when) >= 0) {
-        track(when, m, len);
-        mon_put(0, when, m, len);
+    /* (0.28.0: Screen recording on, the clock the phone's: as late as the built-in sounds, gen1_align.h) */
+    t = align_out(&out_last, when, now, direct, eng_get(F_CLOCK) == CLK_EXT ? 0 : gen1_audio_out_lag(),
+                  len == 3 && (m[0] & 0xF0) == 0x90 && m[2]);
+    if (t == ALIGN_DROP)
+        return;
+    if (AMidiInputPort_sendWithTimestamp(out_port, m, (size_t)len, t <= now ? 0 : t) >= 0) {
+        track(t, m, len);
+        mon_put(0, t, m, len);
     }
 }
 
@@ -447,7 +458,9 @@ JNIEXPORT void JNICALL J(nSend)(JNIEnv *env, jobject self, jint st, jint d1, jin
 {
     (void)env, (void)self;
     pthread_mutex_lock(&mu);
+    direct = 1;
     eng_send_now((uint8_t)st, (uint8_t)d1, (uint8_t)d2, now_ns());
+    direct = 0;
     pthread_mutex_unlock(&mu);
 }
 
@@ -826,7 +839,9 @@ JNIEXPORT void JNICALL J(nSendAt)(JNIEnv *env, jobject self, jint st, jint d1, j
 {
     (void)env, (void)self;
     pthread_mutex_lock(&mu);
+    direct = 1;
     eng_send_at((uint8_t)st, (uint8_t)d1, (uint8_t)d2, when);
+    direct = 0;
     pthread_mutex_unlock(&mu);
 }
 JNIEXPORT jint JNICALL J(nStyleTempo)(JNIEnv *env, jobject self, jint on)
@@ -1026,10 +1041,18 @@ JNIEXPORT jint JNICALL J(nAudio)(JNIEnv *env, jobject self, jboolean on)
 
 JNIEXPORT void JNICALL J(nAudioInfo)(JNIEnv *env, jobject self, jintArray out)
 {
-    int32_t a[8];
+    int32_t a[GEN1_AUDIO_NINFO];
+    const jsize n = (*env)->GetArrayLength(env, out);
     (void)self;
     gen1_audio_info(a);
-    (*env)->SetIntArrayRegion(env, out, 0, 8, (const jint *)a);
+    (*env)->SetIntArrayRegion(env, out, 0, n < GEN1_AUDIO_NINFO ? n : GEN1_AUDIO_NINFO, (const jint *)a);
+}
+
+/* 0.28.0: Screen recording (gen1_audio_rec); the clock thread opens the stream again within a tenth of a second */
+JNIEXPORT void JNICALL J(nAudioRec)(JNIEnv *env, jobject self, jboolean on)
+{
+    (void)env, (void)self;
+    gen1_audio_rec(on ? 1 : 0);
 }
 
 /* 0.10.0: the sampler's sounds, from a loader thread: a WAV file's bytes into a slot (its tempo x 10, 0 for a hit,

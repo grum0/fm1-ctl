@@ -512,8 +512,21 @@ class Store(ctx: Context) {
         private set
     var audioText by mutableStateOf("")
         private set
-    private val audioInfo = IntArray(8)
+    private val audioInfo = IntArray(10)
     private var audioPolled = 0L
+
+    /** 0.28.0, Screen recording (Rig → Built-in sounds): the built-in sounds go through the system's mixer, where Android's
+     *  screen recorder hears them, instead of the low-latency path beside it. Longer, so timed messages wait longer (and
+     *  MIDI out with them, on the phone's own clock). Off at every start of the app and after "Stop and quit"; not saved,
+     *  not in the settings or the slots. The clock thread opens the stream again. */
+    var recording by mutableStateOf(false)
+        private set
+
+    fun chooseRecording(on: Boolean) {
+        recording = on
+        Native.nAudioRec(on)
+        audioPolled = 0L
+    }
 
     /** The built-in instruments some part, the keys, the sequencer or (while on) the chop part plays. */
     fun builtInUsed() = (target.toList() + keysTarget + seqTarget + (if (vals[F.CHOPS] == 1) listOf(chopTarget) else emptyList()) +
@@ -608,7 +621,9 @@ class Store(ctx: Context) {
         val t = when {
             a[0] == 0 -> "The phone's audio out did not open (error ${a[7]}); trying again."
             else -> "Playing on the phone: ${a[1]} Hz, ${a[3]} frames of buffer" +
-                (if (a[4] > 0) ", ${a[4]} ms behind MIDI out" else "") +
+                (if (a[9] == 1) ", on the direct path (MMAP)" else if (a[9] == 0) ", through the system's mixer" else "") +
+                (if (a[4] == 0) ", no delay added" else if (a[8] == 1 && vals[F.CLOCK] != F.CLK_EXT) ", ${a[4]} ms of delay added, MIDI out too"
+                else ", ${a[4]} ms behind MIDI out") +
                 (if (a[5] > 0) ", ${a[5]} underruns" else "") +
                 (if (a[6] > 0) ", ${a[6]} messages dropped" else "") + "."
         }

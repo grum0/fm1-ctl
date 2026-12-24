@@ -138,6 +138,13 @@ fun RigScreen(s: Store) {
                 }
             }
             if (s.sounds.status.isNotEmpty()) Text(s.sounds.status, style = MaterialTheme.typography.bodySmall, color = valueColor())
+            SwitchRow("Screen recording", s.recording) { s.chooseRecording(it) }   // 0.28.0
+            Text(
+                "Lets Android's screen recorder hear the built-in sounds, on a slower audio path. A short gap when switched " +
+                    "while playing; off again when the app restarts.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text("Following the MPC, the built-in sounds will probably be late against your hardware.", style = MaterialTheme.typography.bodySmall)
             Text(
                 s.audioText.ifEmpty { "Not in use: no part plays a built-in instrument." },
                 Modifier.padding(top = 4.dp),
