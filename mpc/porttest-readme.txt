@@ -125,7 +125,7 @@ you saw where it failed. (The old step numbers are in brackets, for older messag
      reports the touch and the let-go together, so the page can't tell a held finger. To play them held, use
      pads A01 and A02. A tap on PANIC stops every note.
  S3. The stutter while tweaking: STILL OPEN. (0.10.2 fixed something else: a control turned over a bar line played
-     the first beat again. You heard the two apart, 2026-12-24.) Do a) to g), with 0.10.2:
+     the first beat again. You heard the two apart, 2026-12-24.) Do a) to g), with 0.10.2 or later:
        a) Turn a control on another plugin, or an MPC track's own setting, while GEN-1 plays: does GEN-1
           stutter then too? (If yes, the cause is on the MPC's side.)
        b) SETUP: Timing = Queue instead of Direct: less stutter, the same, or more?
@@ -474,7 +474,12 @@ play these styles the new way;
 a softer cowbell in Punk-funk, a tidier kick in Dilla. The page and the Q-Links now set the style with a new
 parameter, Styles, whose scale never changes when styles are added. The old Style and the pickers per genre stay,
 on the 89 styles they had: automation recorded with them, and Q-Links you assigned by hand, still land on the same
-style. For the new styles in automation, record Styles. Saved projects load as before.
+style. For the new styles in automation, record Styles. Saved projects load as before;
+0.10.1 a second build for the stutter test (S3 e); 0.10.2 a control turned over a bar line no longer plays
+the first beat again;
+0.10.3 (app 0.25.0's generator) Miami bass: the kick on 1, 7 and 11, the bass with it. Soulquarians in Major: a new
+progression. Jazz-funk: a chord a bar in Minor, and a bass line of its own while the bass's Mode is Style (Herbie
+is the old one). Nothing on the page changes, and saved projects load as before.
 
 Remove
 ------

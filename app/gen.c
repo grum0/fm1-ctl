@@ -89,6 +89,7 @@ static const prog_t PROG_MIN[] = {
     /* 31 */ {SC_AEO, 3, {{0, Q_MIN, 4}, {5, Q_MIN, 2}, {7, Q_7, 2}}},     /* i-iv-V7, the harmonic minor's (Cumbia) */
     /* 32 */ {SC_PHR, 2, {{0, Q_MIN7, 4}, {1, Q_MAJ7, 4}}},                  /* i7 rubbing on bII maj7, 2 bars each (Punk-funk) */
     /* 33 */ {SC_DOR, 2, {{0, Q_MIN9, 4}, {5, Q_MIN9, 4}}},                  /* i9-iv9, 2 bars each (Classic disco) */
+    /* 34 */ {SC_DOR, 2, {{0, Q_MIN7, 2}, {5, Q_7, 2}}},                     /* i7-IV7, a bar each (Jazz-funk, 0.25.0) */
 };
 /* "major": where a style has no use for a bright key, its dominant side (mixolydian vamps) */
 static const prog_t PROG_MAJ[] = {
@@ -107,6 +108,7 @@ static const prog_t PROG_MAJ[] = {
     /* 12 */ {SC_MIX, 1, {{0, Q_P5, 8}}},
     /* 13 */ {SC_MIX, 2, {{0, Q_13, 4}, {10, Q_13, 4}}},
     /* 14 */ {SC_MAJ, 4, {{0, Q_MAJ9, 2}, {3, Q_MAJ9, 2}, {8, Q_MAJ9, 2}, {1, Q_MAJ9, 2}}},   /* major ninths, planing */
+    /* 15 */ {SC_MIX, 4, {{0, Q_MAJ, 2}, {10, Q_MAJ, 2}, {7, Q_MIN7, 2}, {5, Q_9, 2}}},     /* I-bVII-v7-IV9 (Soulquarians, 0.25.0) */
 };
 
 /* devices */
@@ -166,7 +168,7 @@ static const style_t STYLE[GEN_NSTYLES] = {
     [GS_SOULQ] = {"Soulquarians",
         {[L_KICK] = "9000000007200400", [L_SNARE] = "0000900a00c09000", [L_RIM] = "0002000000020000",
          [L_CHH] = "9272927292729272", [L_OHH] = "0000000000000003"},
-        6, 2, 0, 0, 3, 0, FILL_LIVE, {{8, 7, 13, 3}, {1, 11, 14, 3}}, V_RICH, "9000003000000600", 0, BM_LAZY, LM_CALL,
+        6, 2, 0, 0, 3, 0, FILL_LIVE, {{8, 7, 13, 3}, {1, 15, 14, 3}}, V_RICH, "9000003000000600", 0, BM_LAZY, LM_CALL,
         "0070300070003000", 70, 0, 2, CP_FREE, 0},
     [GS_GFUNK] = {"G-Funk",
         {[L_KICK] = "9000001090070000", [L_SNARE] = "0000900000009000", [L_CLAP] = "0000600000006000",
@@ -219,7 +221,7 @@ static const style_t STYLE[GEN_NSTYLES] = {
     [GS_JAZZFUNK] = {"Jazz-funk",
         {[L_KICK] = "9003000090030000", [L_SNARE] = "0000900a00a09002", [L_CHH] = "9797979797979797",
          [L_CONGL] = "0030000300300003", [L_CONGH] = "3000030000030300"},
-        2, 0, 0, 0, 2, 0, FILL_LIVE, {{1, 12, 8, 20}, {5, 13, 4, 9}}, V_RICH, "9000090000900000", 2, BM_HERBIE, LM_SOLO,
+        2, 0, 0, 0, 2, 0, FILL_LIVE, {{34, 12, 8, 20}, {5, 13, 4, 9}}, V_RICH, "9000090000900000", 2, BM_HERBIE, LM_SOLO,
         "9070309070503070", 72, 0, 1, CP_FREE, 0},
     [GS_ELECTRO] = {"Electro",
         {[L_KICK] = "9003009000900000", [L_SNARE] = "0000900000009000", [L_CLAP] = "0000900000009000",
@@ -1973,7 +1975,8 @@ static void render_mono(int p, mnote_t *m, int n, rng_t *r, int wobble)
 }
 
 typedef struct { uint8_t kind, fl; } bstep_t;
-enum { BK_NONE, BK_ROOT, BK_OCT, BK_FIFTH, BK_COLOR, BK_UP, BK_DOWN, BK_APPR };
+enum { BK_NONE, BK_ROOT, BK_OCT, BK_FIFTH, BK_COLOR, BK_UP, BK_DOWN, BK_APPR,
+       BK_T7, BK_T7LO, BK_T5, BK_T5LO, BK_WALK };      /* the chord's own seventh and fifth, over or under the root; a walk-up */
 
 static void bass_riff(int mode, uint32_t seed, int dens, bstep_t *o)
 {
@@ -2006,6 +2009,53 @@ static void bass_riff(int mode, uint32_t seed, int dens, bstep_t *o)
     }
 }
 
+/* 0.25.0: Jazz-funk's own line (its Mode on Style). The root on every downbeat; chord tones on the tresillo's other two
+ * hits, a pair for each bar of a two-bar riff; a sparse second half that differs from bar to bar; and a chromatic
+ * walk-up on the last sixteenths, a semitone a step, into the next bar's root. */
+static void jazz_riff(int pb, int last, uint32_t ep, int dens, bstep_t *o)
+{
+    enum { NPAIR = 8 };                                  /* (the first two together are Chameleon's own bars: never both) */
+    static const uint8_t PAIR[NPAIR][2] = {{BK_T7LO, BK_ROOT}, {BK_T5, BK_T7}, {BK_T5, BK_ROOT}, {BK_T7, BK_T5},
+                                           {BK_ROOT, BK_T7LO}, {BK_T5LO, BK_T7LO}, {BK_T7LO, BK_T5}, {BK_ROOT, BK_T5}};
+    static const uint8_t FILL[4] = {5, 0, 4, 6};         /* steps 9-12: how likely (13-16 are the walk's) */
+    static const uint8_t WALK_W[4] = {6, 7, 8, 8};
+    rng_t r;
+    int s, a, b, from;
+    r.s = pseed(GP_BASS, 0x10u);                         /* the riff: the same two bars all through */
+    a = (int)rnd(&r, NPAIR);
+    b = (a + 1 + (int)rnd(&r, NPAIR - 1)) % NPAIR;       /* (never the same bar twice) */
+    if (a + b == 1)
+        b = 2 + (int)rnd(&r, NPAIR - 2);
+    if (pb & 1)
+        a = b;
+    for (s = 0; s < 16; s++) {
+        o[s].kind = BK_NONE;
+        o[s].fl = 0;
+    }
+    o[0].kind = BK_ROOT;
+    o[0].fl = (uint8_t)(chance(&r, 40) ? MF_ACC : 0);
+    if (wlevel(8) >= 255 - dens * 2) {
+        o[3].kind = PAIR[a][0];
+        o[6].kind = PAIR[a][1];
+    }
+    r.s = last ? pseed(GP_BASS, 0x20u) + ep : pseed(GP_BASS, 0x30u + (uint32_t)(pb & 3));   /* (Mutate turns the last) */
+    for (s = 8; s < 12; s++) {
+        static const uint8_t KIND[6] = {BK_ROOT, BK_T5, BK_T7, BK_OCT, BK_T5LO, BK_ROOT};
+        const int lev = wlevel(FILL[s - 8]) + (int)rnd(&r, 121) - 60;
+        const int k = (int)rnd(&r, 6);
+        const int gho = chance(&r, 40);
+        if (!FILL[s - 8] || lev < 255 - dens * 2)
+            continue;
+        o[s].kind = KIND[k];
+        o[s].fl = (uint8_t)(gho ? MF_GHOST : 0);
+    }
+    from = (int)rnd(&r, 100);
+    from = from < 45 ? 12 : from < 80 ? 13 : 14;         /* four notes, three or two */
+    for (s = from; s < 16; s++)
+        if (wlevel(WALK_W[s - 12]) >= 255 - dens * 2)
+            o[s].kind = BK_WALK;
+}
+
 static void build_bass(void)
 {
     const gen_part_t *pt = &g.c->part[GP_BASS];
@@ -2018,6 +2068,7 @@ static void build_bass(void)
     mnote_t m[16];
     rng_t r;
     uint32_t ep = epoch();
+    const int jazz = pt->mode == BM_STYLE && g.c->style == GS_JAZZFUNK;   /* (0.25.0: Mode Herbie is still the old line) */
     if (STYLE_META[g.c->style % GEN_NSTYLES].fx & SFX_HOLD) {   /* (0.5.2) one riff for each 8 bars, its own Mutate */
         pb = 0;
         last = 0;
@@ -2030,6 +2081,8 @@ static void build_bass(void)
             rf[s].kind = (uint8_t)((int)(h % 127u) < pt->dens + 20 || s == 0 ? BK_ROOT : BK_NONE);
             rf[s].fl = (uint8_t)((h >> 8) % 100u < b->acc ? MF_ACC : (h >> 16) % 100u < b->slide ? MF_SLIDE : 0);
         }
+    } else if (jazz) {
+        jazz_riff(pb, last, ep, pt->dens, rf);
     } else {
         bass_riff(mode, pseed(GP_BASS, 0x10u + (uint32_t)(pb % b->riff)), pt->dens, rf);
         if (last) {                                      /* the phrase's last bar: its second half goes elsewhere */
@@ -2075,6 +2128,11 @@ static void build_bass(void)
             break;
         case BK_UP: nt = ladder(prev < 0 ? root : prev, 1, mm); break;
         case BK_DOWN: nt = ladder(prev < 0 ? root : prev, -1, mm); break;
+        case BK_T7: nt = root + (QN[c.q] >= 4 ? QIV[c.q][3] : 10); break;
+        case BK_T7LO: nt = root + (QN[c.q] >= 4 ? QIV[c.q][3] : 10) - 12; break;
+        case BK_T5: nt = root + QIV[c.q][2]; break;
+        case BK_T5LO: nt = root + QIV[c.q][2] - 12; break;
+        case BK_WALK: nt = root_note(chord_at(bb + 1u, 0), base) - (16 - s); break;
         default: nt = root; break;
         }
         if (mode == BM_TURING) {
@@ -2083,7 +2141,7 @@ static void build_bass(void)
         }
         if (s == 8 && c.root != chord_step(0).root)      /* the chord changes on the half bar: its root */
             nt = root;
-        if (changes && s > 0 && s != 8 && chance(&r, b->appr))   /* into the next chord from a semitone away */
+        if (!jazz && changes && s > 0 && s != 8 && chance(&r, b->appr))   /* into the next chord from a semitone away */
             nt = root_note(cn, base) + (chance(&r, 75) ? -1 : 1);
         if (nt > base + 19)
             nt -= 12;
@@ -2095,10 +2153,13 @@ static void build_bass(void)
         m[n].len = (int16_t)(b->gate == 0 ? 11 : b->gate == 1 ? k * 7 / 10 : k);
         if (m[n].len > 8 * (int)GEN_STEP)
             m[n].len = 8 * (int)GEN_STEP;
+        if (jazz)                                        /* the tresillo's notes nearly meet; the walk's are short of a step */
+            m[n].len = (int16_t)(rf[s].kind == BK_WALK ? (int)GEN_STEP * 9 / 10
+                                 : gclamp(k * 85 / 100, 11, 5 * (int)GEN_STEP / 2));
         prev = nt;
         n++;
     }
-    if (last && n && n < 13 && cp != CP_LOCK && chance(&r, b->run * (40 + pt->flair) / 127)) {   /* a run into the next phrase */
+    if (!jazz && last && n && n < 13 && cp != CP_LOCK && chance(&r, b->run * (40 + pt->flair) / 127)) {   /* a run into the next phrase */
         chord_t c = chord_step(15), cn = chord_at(bb + 1u, 0);
         uint16_t mm = mel_mask(c, 0);
         int target = root_note(cn, base), up = chance(&r, 50), k;

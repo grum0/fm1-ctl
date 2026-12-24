@@ -4026,6 +4026,121 @@ static void test_join_0230(void)
     core_notes_only = 0;
 }
 
+/* 0.25.0: Miami bass's kick, Soulquarians' mixolydian progression, Jazz-funk's chords and bass (Gemini's melodic
+ * reports, checked). The bass as heard: the note on each sixteenth of a bar (0 none), within a third of a step. */
+static int bass_step(int bar, int step)
+{
+    int i;
+    for (i = 0; i < nlog; i++) {
+        const int64_t pos = (log_[i].t - pf_t0) / pf_per - bar * 384 - step * 24;
+        if (log_[i].n == 3 && log_[i].m[0] == 0x94 && log_[i].m[2] && pos > -8 && pos < 12)
+            return log_[i].m[1];
+    }
+    return 0;
+}
+static void jazz_begin(int seed, int mode)
+{
+    pf_begin(GS_JAZZFUNK);
+    eng_set(F_SEED, seed, vnow);
+    eng_set(F_SWING, 0, vnow);
+    eng_set(F_PART(GP_BASS, PF_MODE), mode, vnow);
+}
+static void test_melodic_0250(void)
+{
+    static const uint8_t WANT[4][2] = {{0, Q_MAJ}, {10, Q_MAJ}, {7, Q_MIN7}, {5, Q_9}};
+    int b, i, k, n, seed, bad, root, seen = 0, walks[5] = {0}, kinds = 0, cham = 0, same = 0;
+    uint32_t pairs = 0;
+    /* Miami bass: 1, 7, 11, and the locked bass on them */
+    pf_begin(GS_MIAMI);
+    eng_set(F_SWING, 0, vnow);
+    pf_run(3 * 384);
+    CHECK(eng_get(F_PART(GP_DRUMS, PF_DENS)) == 64, "Miami bass at the default density");
+    for (b = bad = 0; b < 3; b++) {
+        bad += lane_bits(36, b, 6) != 0x0441;
+        for (i = 0; i < 16; i++)
+            bad += !!bass_step(b, i) != (i == 0 || i == 6 || i == 10);
+    }
+    CHECK(!bad, "Miami bass: the kick or its bass off 1, 7, 11 (%d)", bad);
+    /* Soulquarians, Major: some seeds draw I-bVII-v7-IV9, a bar each; none the old I-iii-IV-iv */
+    for (seed = 0; seed < 64; seed++) {
+        pf_begin(GS_SOULQ);
+        eng_set(F_MINOR, 0, vnow);
+        eng_set(F_SEED, seed, vnow);
+        pf_run(384);
+        CHECK(cur_prog() != &PROG_MAJ[11], "Soulquarians still has the old progression");
+        if (cur_prog() != &PROG_MAJ[15])
+            continue;
+        seen++;
+        for (b = 0; b < 8; b++)
+            for (k = 0; k < 2; k++) {
+                const chord_t c = chord_at((uint32_t)b, k);
+                CHECK(c.root == (g.c->root + WANT[b % 4][0]) % 12 && c.q == WANT[b % 4][1], "Soulquarians bar %d: %d %d", b, c.root, c.q);
+            }
+    }
+    CHECK(seen > 6, "Soulquarians: the new progression on %d of 64 seeds", seen);
+    /* Jazz-funk: over i7-IV7 (and its other progressions) */
+    for (seed = 0, seen = 0; seed < 200; seed++) {
+        int note[9][16], pr[2];
+        jazz_begin(seed, BM_STYLE);
+        pf_run(9 * 384);
+        if (cur_prog() == &PROG_MIN[34])
+            seen++;
+        CHECK(cur_prog() != &PROG_MIN[1], "Jazz-funk still has two bars a chord");
+        for (b = 0; b < 9; b++)
+            for (i = 0; i < 16; i++)
+                note[b][i] = bass_step(b, i);
+        for (b = 0; b < 8; b++) {
+            const chord_t c = chord_at((uint32_t)b, 0);
+            const uint16_t cm = chord_mask(c);
+            CHECK(note[b][0] && note[b][0] % 12 == c.root, "seed %d bar %d: the downbeat is %d, not the root %d", seed, b, note[b][0], c.root);
+            CHECK(note[b][3] && note[b][6] && !note[b][1] && !note[b][2] && !note[b][4] && !note[b][5], "seed %d bar %d: no tresillo", seed, b);
+            for (i = 3; i <= 6; i += 3)
+                CHECK((cm >> (note[b][i] % 12) & 1) && (note[b][i] % 12 - c.root + 12) % 12 != (c.q == Q_MAJ9 || c.q == Q_9 || c.q == Q_13 ? 4 : 3),
+                      "seed %d bar %d step %d: %d is no root, fifth or seventh", seed, b, i, note[b][i]);
+            for (n = 0; n < 4 && note[b][15 - n] == note[b + 1][0] - 1 - n; n++)
+                ;
+            CHECK(n >= 2, "seed %d bar %d: a walk-up of %d into %d", seed, b, n, note[b + 1][0]);
+            walks[n]++;
+        }
+        /* the riff's two bars, as intervals; Chameleon's pair is 7th under, root and 5th, 7th, whichever bar comes first */
+        root = 0;
+        for (k = 0; k < 2; k++) {
+            root = note[k][0];
+            pr[k] = (note[k][3] - root + 24) * 64 + note[k][6] - root + 24;
+        }
+        {
+            const int s0 = QN[chord_at(0, 0).q] >= 4 ? QIV[chord_at(0, 0).q][3] : 10, s1 = QN[chord_at(1, 0).q] >= 4 ? QIV[chord_at(1, 0).q][3] : 10;
+            cham += pr[0] == (s0 - 12 + 24) * 64 + 24 && pr[1] == (7 + 24) * 64 + s1 + 24;
+            cham += pr[1] == (s1 - 12 + 24) * 64 + 24 && pr[0] == (7 + 24) * 64 + s0 + 24;
+            same += pr[0] == pr[1] && s0 == s1;
+        }
+        pairs |= 1u << (gh((uint32_t)pr[0], (uint32_t)pr[1]) & 31);
+        CHECK(memcmp(note[0], note[2], sizeof note[0]) || memcmp(note[1], note[3], sizeof note[0]) || seed > 190,
+              "seed %d: two bars over and over", seed);
+    }
+    for (i = 0; i < 32; i++)
+        kinds += pairs >> i & 1;
+    CHECK(seen > 25, "Jazz-funk: i7-IV7 on %d of 200 seeds", seen);
+    CHECK(!cham && !same && kinds >= 16, "Jazz-funk: Chameleon's pair %d times, the same bar twice %d, %d kinds", cham, same, kinds);
+    CHECK(walks[2] > 200 && walks[3] > 200 && walks[4] > 200, "Jazz-funk's walks: %d of 2, %d of 3, %d of 4", walks[2], walks[3], walks[4]);
+    /* less Density: the tresillo goes, the downbeat stays; its own Mode Herbie and the styles that share it: the old line */
+    jazz_begin(5, BM_STYLE);
+    eng_set(F_PART(GP_BASS, PF_DENS), 0, vnow);
+    pf_run(4 * 384);
+    for (b = bad = 0; b < 4; b++)
+        for (i = 0; i < 16; i++)
+            bad += !!bass_step(b, i) != (i == 0 || (i == 8 && chord_at((uint32_t)b, 0).root != chord_at((uint32_t)b, 1).root));
+    CHECK(!bad, "Jazz-funk's bass at Density 0 (%d)", bad);
+    for (seed = k = 0; seed < 20; seed++) {
+        jazz_begin(seed, BM_HERBIE);
+        pf_run(4 * 384);
+        for (b = 0; b < 4; b++)
+            k += bass_step(b, 3) && bass_step(b, 6) && bass_step(b, 14) && bass_step(b, 15);
+    }
+    CHECK(k < 8, "Mode Herbie plays the new line (%d)", k);
+    printf("0.25.0: Miami bass, Soulquarians, Jazz-funk ok\n");
+}
+
 int main(void)
 {
     test_ranges();
@@ -4076,6 +4191,7 @@ int main(void)
     test_acc_018();
     test_batch_f_0190();
     test_join_0230();
+    test_melodic_0250();
     test_panic();
     printf(fails ? "FAILED (%d)\n" : "ok\n", fails);
     free(log_);

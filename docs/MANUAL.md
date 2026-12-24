@@ -674,7 +674,8 @@ when the chord changes. Density leaves steps out; Flair adds ratchets.
 
 **Bass.** Modes: Style (the style's own choice), Root, Acid, Bootsy, Worrell, Herbie, Quincy, Glide, Robot, Lazy,
 Live, Octave, Wobble, Turing. A riff of one or two bars follows the chords; the phrase's last bar may end in a
-run into the next.
+run into the next. In Jazz-Funk, Style is a line of its own; Herbie is
+its old one.
 
 **Lead.** Modes: Style, Hook (a short figure, repeated, with an answer in the last bar), Call+resp (plays the
 odd bars only, leaving the others free), Solo, Whine (long high notes that glide), Turing.

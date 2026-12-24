@@ -298,6 +298,19 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.25.0** (2026-12-24, three styles from the melodic reports in `gen1-style-accuracy.md`):
+
+- **Miami bass**: the kick on 1, 7, 11 (it was 1, 8, 11); the locked bass follows it. Miami bass bell is as it was.
+- **Soulquarians, in Major**: a new progression, I, bVII, v7, IV9, a bar each (mixolydian; `PROG_MAJ` 15), in place of
+  I-iii-IV-iv in this style only. The Minor scale's progressions are as they were.
+- **Jazz-funk**: in Minor, i7-IV7 dorian a bar each (`PROG_MIN` 34) in place of two bars each, in this style only. And a bass
+  line of its own while the bass's Mode is *Style* (`jazz_riff`): the root on every downbeat; the chord's root, fifth or
+  seventh on the tresillo's other two hits (4 and 7), a pair for each bar of a two-bar riff; a few notes in the second half,
+  different from bar to bar (Mutate turns the phrase's last bar); then two to four sixteenths rising by semitones into the
+  next bar's root. The pair of bars *Chameleon* itself plays is never drawn. Mode *Herbie* is the old line, unchanged, as it
+  is in Native Tongues and Flat Beat.
+- Test: `test_melodic_0250` (200 seeds of Jazz-funk). Fingerprints: these styles only.
+
 **0.24.0** (2026-12-24, Grumo):
 
 - **The preset slots keep the mix**: an "all" or "song" slot (Rig → Preset slots) now holds every setting of the built-in
