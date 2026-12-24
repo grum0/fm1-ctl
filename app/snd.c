@@ -2604,7 +2604,7 @@ void snd_mix_set(snd_t *s, int p, int v)
     if (p < 0 || p >= SND_MIX_N)
         return;
     if (mix_withdraw(s)) {                       /* (0.24.0: a change made now stays when the waiting mix comes) */
-        s->mixnext[p] = mix_val(v);
+        s->mixnext[p] = mix_val(v);              /* (of no use, and no harm, in a scene without a mix) */
         __atomic_store_n(&s->mixwait, 1u, __ATOMIC_RELEASE);
     }
     __atomic_store_n(&s->mix[p], mix_val(v), __ATOMIC_RELAXED);
@@ -2620,10 +2620,23 @@ void snd_mix_at(snd_t *s, const uint8_t *v, int64_t when)
         __atomic_add_fetch(&s->mixgen, 1u, __ATOMIC_RELEASE);
         return;
     }
-    for (int p = 0; p < SND_MIX_N; p++)
+    snd_scene_at(s, v, 0, 0, when);
+}
+
+int snd_scene_at(snd_t *s, const uint8_t *v, const uint8_t (*msg)[3], int n, int64_t when)
+{
+    mix_withdraw(s);
+    if (n < 0 || n > SND_SCENE_N)
+        return 0;
+    for (int p = 0; v && p < SND_MIX_N; p++)
         s->mixnext[p] = mix_val(v[p]);
+    s->scenemix = v != 0;
+    if (n)
+        memcpy(s->scene, msg, (size_t)n * 3u);
+    s->scenen = n;
     __atomic_store_n(&s->mixwhen, when, __ATOMIC_RELAXED);
     __atomic_store_n(&s->mixwait, 1u, __ATOMIC_RELEASE);
+    return 1;
 }
 
 static int mix_due(const snd_t *s, int64_t t0, int n)   /* (the audio side) the waiting mix's frame in this block, or n */
@@ -2647,9 +2660,13 @@ static void mix_take(snd_t *s, int64_t t0, int n)
         __atomic_store_n(&s->mixwait, 1u, __ATOMIC_RELEASE);   /* (another one meanwhile, for later) */
         return;
     }
-    for (int p = 0; p < SND_MIX_N; p++)
-        __atomic_store_n(&s->mix[p], s->mixnext[p], __ATOMIC_RELAXED);
-    __atomic_add_fetch(&s->mixgen, 1u, __ATOMIC_RELEASE);
+    if (s->scenemix) {
+        for (int p = 0; p < SND_MIX_N; p++)
+            __atomic_store_n(&s->mix[p], s->mixnext[p], __ATOMIC_RELAXED);
+        __atomic_add_fetch(&s->mixgen, 1u, __ATOMIC_RELEASE);
+    }
+    for (int i = 0; i < s->scenen; i++)          /* (0.25.0: the instruments' programs and knobs) */
+        snd_midi(s, s->scene[i], (s->scene[i][0] & 0xE0) == 0xC0 ? 2 : 3);
     __atomic_store_n(&s->mixwait, 0u, __ATOMIC_RELEASE);
 }
 

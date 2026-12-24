@@ -872,6 +872,30 @@ JNIEXPORT void JNICALL J(nSndMixAt)(JNIEnv *env, jobject self, jintArray values,
     snd_mix_at(&gen1_snd, b, when);
 }
 
+/* 0.25.0: a preset slot's mix (or null: it stays) and its built-in instruments' messages (3 bytes each, one int each:
+ * status << 16 | data 1 << 8 | data 2), on their bar line. False: more than it holds */
+JNIEXPORT jboolean JNICALL J(nSndSceneAt)(JNIEnv *env, jobject self, jintArray values, jintArray msgs, jlong when)
+{
+    jint v[SND_MIX_N], q[SND_SCENE_N];
+    uint8_t b[SND_MIX_N], m[SND_SCENE_N][3];
+    const int n = (*env)->GetArrayLength(env, msgs);
+    (void)self;
+    if (n > SND_SCENE_N || (values && (*env)->GetArrayLength(env, values) != SND_MIX_N))
+        return JNI_FALSE;
+    if (values) {
+        (*env)->GetIntArrayRegion(env, values, 0, SND_MIX_N, v);
+        for (int p = 0; p < SND_MIX_N; p++)
+            b[p] = (uint8_t)(v[p] < 0 ? 0 : v[p] > 127 ? 127 : v[p]);
+    }
+    (*env)->GetIntArrayRegion(env, msgs, 0, n, q);
+    for (int i = 0; i < n; i++) {
+        m[i][0] = (uint8_t)(q[i] >> 16);
+        m[i][1] = (uint8_t)(q[i] >> 8 & 127);
+        m[i][2] = (uint8_t)(q[i] & 127);
+    }
+    return snd_scene_at(&gen1_snd, values ? b : 0, (const uint8_t (*)[3])m, n, when) ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jint JNICALL J(nSndMixDefault)(JNIEnv *env, jobject self, jint param)
 {
     (void)env, (void)self;

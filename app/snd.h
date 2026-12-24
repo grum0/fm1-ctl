@@ -151,6 +151,7 @@ enum { SND_DT_16, SND_DT_8T, SND_DT_8, SND_DT_8D, SND_DT_4T, SND_DT_4, SND_DT_4D
 
 #define SND_QN 1024u                             /* the queue, messages (a power of two) */
 #define SND_PN 256                               /* messages taken from it, waiting for their frame */
+#define SND_SCENE_N 192                          /* messages a scene holds (every knob of every kit is under 140) */
 #define SND_STALE_NS 250000000LL                 /* a note this late is dropped (its controllers still count) */
 
 typedef struct { int64_t when; uint8_t len, now, m[3]; } snd_ev_t;
@@ -287,7 +288,10 @@ typedef struct {
     /* the mix (0.16.0): the settings (atomic bytes and a count of changes), then the audio side's copies */
     uint8_t mix[SND_MIX_N];
     uint32_t mixgen, mixseen;
-    uint8_t mixnext[SND_MIX_N];                  /* (0.24.0) a whole mix waiting for its time (snd_mix_at): */
+    /* (0.24.0, 0.25.0) what a preset slot brings, waiting for its time (snd_scene_at): a whole mix, and messages */
+    uint8_t mixnext[SND_MIX_N], scenemix;        /* (scenemix: it has a mix) */
+    uint8_t scene[SND_SCENE_N][3];
+    int32_t scenen;
     uint32_t mixwait;                            /* (atomic) 0 none, 1 waiting, 2 the audio side is taking it */
     int64_t mixwhen;                             /* (atomic) */
     int32_t tempo10;                             /* (atomic) the delay's tempo, BPM x 10, 0 not sent */
@@ -334,8 +338,13 @@ int snd_sounding(const snd_t *s);                /* voices sounding, + 1 for eff
 void snd_mix_set(snd_t *s, int param, int value);   /* (these two: one caller at a time) */
 /* (0.24.0) a whole mix (SND_MIX_N values) at a time on snd_render's clock, on its frame, or at once (when 0 or less);
  * it replaces one still waiting, and a setting changed meanwhile keeps its new value in it. Never while taking it for
- * longer than a copy of SND_MIX_N bytes. */
+ * longer than it takes to play what waits. */
 void snd_mix_at(snd_t *s, const uint8_t *values, int64_t when);
+/* (0.25.0) the same with n messages (controllers and program changes, 3 bytes each, SND_SCENE_N at most, 1 or 0 when
+ * there were too many: then none of it) played on that frame, after the mix, before the notes on it; values NULL: the
+ * mix stays. Kept apart from the queue: it can wait for bars without taking the room of the notes before it, and a
+ * later scene replaces it whole. when must be a time (over 0). */
+int snd_scene_at(snd_t *s, const uint8_t *values, const uint8_t (*msg)[3], int n, int64_t when);
 int snd_mix_get(const snd_t *s, int param);
 int snd_mix_default(int param);
 void snd_mix_neutral(snd_t *s);

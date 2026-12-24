@@ -1847,7 +1847,44 @@ static void test_mix_at(void)
         step[1] = fmaxf(step[1], fabsf(x[2 * i] - x[2 * i - 2]));
     }
     CHECK(step[1] <= step[0], "a waiting mix: a step of %.4f (%.4f without it)", (double)step[1], (double)step[0]);
-    printf("  a mix that waits: on its frame, no step, a change made meanwhile kept\n");
+    printf("  a mix that waits: on its frame, no step, a change made meanwhile kept; a scene with the instruments' knobs\n");
+    /* 0.25.0: a scene: the mix and the instruments' messages on one frame (what a chord played on it sounds like), a
+     * scene without a mix leaves the mix, one that is too long is refused and leaves none waiting */
+    {
+        static const uint8_t sc[4][3] = {{0xCC, 13, 0}, {0xBC, SND_J_CUTOFF, 30}, {0xBA, SND_CC_KIT, 5}, {0xBD, 74, 99}};
+        static uint8_t many[SND_SCENE_N + 1][3];
+        const uint8_t on[3] = {0x9C, 60, 110};
+        const int64_t at = 1000000000LL + 100000000LL;
+        for (int by_hand = 0; by_hand < 2; by_hand++) {
+            quiet_mix();
+            for (int p = 0; p < SND_MIX_N; p++)
+                v[p] = (uint8_t)snd_mix_get(&S, p);
+            v[SND_MIX_LEVEL + SND_JV] = 60;
+            if (by_hand) {
+                snd_mix_at(&S, v, at);
+                for (int i = 0; i < 4; i++)
+                    snd_push(&S, at, 0, sc[i], i ? 3 : 2);
+            } else {
+                snd_scene_at(&S, 0, sc, 1, at);  /* (replaced) */
+                CHECK(snd_scene_at(&S, v, sc, 4, at) == 1, "a scene of 4 messages refused");
+            }
+            snd_push(&S, at, 0, on, 3);
+            for (int i = 0; i < RATE / 2; i += 480) {
+                snd_render(&S, (by_hand ? ref : x) + 2 * i, 480, 1000000000LL + (int64_t)i * 1000000000LL / RATE);
+                if (i < RATE / 10 - 480)
+                    CHECK(S.jvp[12].prog != 13 && S.bcc[74] != 99, "a scene comes too soon");
+            }
+        }
+        CHECK(!memcmp(x, ref, (size_t)RATE * sizeof *x), "a scene and the same sent by hand differ");
+        CHECK(S.jvp[12].prog == 13 && S.scc[SND_CC_KIT] == 5 && S.bcc[74] == 99, "a scene's messages");
+        snd_mix_set(&S, SND_MIX_MASTER, 44);
+        snd_scene_at(&S, 0, sc, 4, at);
+        snd_mix_set(&S, SND_MIX_MASTER, 45);
+        snd_render(&S, x, 480, at);
+        CHECK(!S.mixwait && snd_mix_get(&S, SND_MIX_MASTER) == 45, "a scene without a mix changed the mix");
+        CHECK(snd_scene_at(&S, 0, sc, 4, at) == 1 && snd_scene_at(&S, 0, many, SND_SCENE_N + 1, at) == 0 && !S.mixwait,
+              "a scene that is too long");
+    }
     snd_mix_at(&S, v, 1LL << 60);
     snd_copy(&copy, &S);
     CHECK(S.mixwait == 1 && !copy.mixwait, "a mix waits in a copy");
