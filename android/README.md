@@ -305,7 +305,7 @@ profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
   through the system's mixer, which is where the recorder takes its sound (`AudioPlaybackCapture`). A low-latency stream can be
   MMAP, which goes to the hardware beside that mixer; AAudio only uses MMAP for low latency. Nothing else in the app blocks the
   capture: usage *media*, shared, no capture policy set, target SDK 35 with no `allowAudioPlaybackCapture="false"`.
-  **The cause is likely, not confirmed on a phone yet.** The line under the switch now says which path the stream got: "on the
+  **Confirmed on a Pixel 6 Pro: with the switch on, the recorder gets the sound.** The line under the switch now says which path the stream got: "on the
   direct path (MMAP)" or "through the system's mixer".
 - **The delay.** The mixer's path is longer than the 30 ms the engine works ahead, so the built-in sounds are held back by what
   is missing, as they were before on a slow path; the same line shows it. **New**: while the switch is on and the clock is the
