@@ -7,3 +7,4 @@ GEN-1,GEN-1 bass (built in),Voice,Accent,How much louder and brighter an accent 
 GEN-1,GEN-1 bass (built in),Voice,Drive,Overdrive after the filter,17,,0,127,25,,,,,,0-based,,,cc,
 GEN-1,GEN-1 bass (built in),Voice,Waveform,Saw below 64; square from 64,70,,0,127,0,,,,,,0-based,,,cc,
 GEN-1,GEN-1 bass (built in),Mix,Volume,The bass's level,7,,0,127,100,,,,,,0-based,,,cc,
+GEN-1,GEN-1 bass (built in),Mix,Level trim,"The sound's own level, set by the style: 64 none, 12 dB either way",83,,0,127,64,,,,,,0-based,app 0.26.0,app,cc,

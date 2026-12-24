@@ -174,8 +174,10 @@ class Store(ctx: Context) {
         touch()
         val waits = (id == F.STYLE || id == F.ROOT || id == F.MINOR || id == F.SEED) && Native.nQuantWhen() > 0
         if (id == F.STYLE) {
+            applyStyleSettings()                            // (0.26.0: its sounds, Flair and effects)
             applyStyleInstruments()                         // (0.17.0, with the change's bar line when it waits)
-            applyStylePrograms(if (waits) Native.nQuantWhen() else 0L)   // (0.13.0: the built-in FM's)
+            applyStylePrograms(send = false)                // (0.13.0: the built-in FM's)
+            sendScene()                                     // (0.26.0: all of it heard at once, at that bar line)
         }
         if (waits) {                                        // 0.6.0: a change waiting for its bar line
             quantWaiting = true
@@ -234,16 +236,6 @@ class Store(ctx: Context) {
     fun resetMix() {
         for (p in 0 until F.SND_MIX_N) setMix(p, Native.nSndMixDefault(p))
     }
-    /** 0.24.0: a slot's mix. Shown at once; heard with the slot's settings, at their bar line when they wait for it
-     *  (5 ms before: the gains take that long to get there). */
-    fun loadMix(values: List<Int>) {
-        for (p in 0 until F.SND_MIX_N) mix[p] = values[p].coerceIn(0, 127)
-        val at = Native.nQuantWhen()
-        Native.nSndMixAt(mix.toIntArray(), if (at > 0L) at - 5_000_000L else 0L)
-        mixWaits = at > 0L
-        touch()
-    }
-    private var mixWaits = false
     /** The built-in kits in use, in the kits' order (the JV's two parts are one kit). */
     fun mixKits(): List<Int> = soundUsed.map { INSTRUMENTS[it].out }.distinct().sorted()
 
@@ -306,12 +298,34 @@ class Store(ctx: Context) {
     val presets by lazy { Presets(this, app.filesDir) }
     var presetNote by mutableStateOf("")
 
-    /** After a slot is loaded: shown at once if made, else when its bar line comes (see poll). */
-    fun afterPreset() {
+    /** What a slot holds of the built-in sounds (each null when it has none of it): the mix (0.24.0); 0.26.0 the
+     *  instruments' pages (key -> "pc", "follow" or a controller -> value) and the built-in drums' knobs. */
+    class SlotSound(val mix: List<Int>?, val pages: Map<String, Map<String, Int>>?, val drums: Map<Int, Int>?)
+
+    /** After a slot is loaded: shown at once if made, else when its bar line comes (see poll). [sound]: what it holds of
+     *  the built-in sounds (null: nothing to change); [styleToo]: a template that sets the style, whose own settings
+     *  come too. The instruments' pages of a slot from before 0.26.0 are its style's, when the settings follow it. */
+    fun afterPreset(sound: SlotSound? = null, styleToo: Boolean = false) {
         refreshAll()
         touch()
+        if (styleToo) applyStyleSettings()
+        sound?.mix?.forEachIndexed { p, v -> if (p < F.SND_MIX_N) mix[p] = v.coerceIn(0, 127) }
+        if (sound != null) when {
+            sound.pages != null -> setPages(sound.pages)
+            soundFollows -> setStyleSounds(Native.nNextStyle())
+        }
         applyStyleInstruments()                             // (0.17.0: the slot's style's, when they follow it)
-        applyStylePrograms(Native.nQuantWhen().coerceAtLeast(0L))
+        applyStylePrograms(send = false)
+        sceneDrums = emptyMap()
+        val drums = sound?.drums
+        if (drums != null && INSTRUMENTS[target[F.GP_DRUMS]].out == F.SND_DRUMS) {
+            val styles = IntArray(2 * TANZ_MAX)             // (the knobs the style and the key set stay theirs)
+            val n = if (tanzStyle) Native.nTanzSound(if (kickKey) 1 else 0, if (tanzMelodic()) 1 else 0, styles) else 0
+            val taken = List(n) { styles[2 * it] }
+            sceneDrums = drums.filterKeys { cc -> cc !in taken && TANZ.any { v -> v.knobs.any { it.second == cc } } }
+            tanz.putAll(sceneDrums)
+        }
+        sendScene()
         if (Native.nQuantWhen() > 0) quantWaiting = true else {
             applyTanzSound()
             sendTempoAll()
@@ -371,6 +385,122 @@ class Store(ctx: Context) {
         applyStylePrograms()
         refreshAll()
         touch()
+    }
+
+    // ------------------------------------------------------------------ the styles' own settings (0.26.0) --
+    /** "Settings follow the style" (Rig, on by default; saved): picking a style also sets the built-in instruments'
+     *  knobs, the kit and the break, each part's Flair, and the room and the echo, from the core's table
+     *  (tools/sounds/patches.tsv). What the player set there lasts until the next style; volumes, levels, sends, the
+     *  compressors and a break of the player's own stay. Off: everything stays as it was left. */
+    var soundFollows by mutableStateOf(true)
+        private set
+
+    fun chooseSoundFollows(on: Boolean) {
+        soundFollows = on
+        touch()
+        if (on) {
+            applyStyleSettings()
+            sendScene()
+        }
+    }
+
+    private val pairBuf = IntArray(80)
+
+    /** A built-in instrument's knobs for a style, controller to value (empty: it has none of its own). */
+    private fun styleSound(style: Int, inst: Int): List<Pair<Int, Int>> =
+        List(Native.nStyleSound(style, INSTRUMENTS[inst].out, pairBuf)) { pairBuf[2 * it] to pairBuf[2 * it + 1] }
+
+    /** The styles bring this instrument a sound (its page offers them; the kits' kit and break are chosen on Drums). */
+    fun hasStyleSound(inst: Int) = INSTRUMENTS[inst].out != F.SND_SAMPLER && styleSound(0, inst).isNotEmpty()
+
+    /** An instrument's page as a style has it: the one playing (or coming in), or any other. */
+    fun takeStyleSound(inst: Int, style: Int = Native.nNextStyle()) {
+        for ((cc, v) in styleSound(style, inst)) ccVals["${INSTRUMENTS[inst].key}:$cc"] = v
+        sendScene()
+        touch()
+    }
+
+    /** Every built-in instrument's page as the style has it (the values; sendScene plays them). */
+    private fun setStyleSounds(style: Int) {
+        for (i in INSTRUMENTS.indices) for ((cc, v) in styleSound(style, i)) {
+            if (i == kitsIndex && cc == F.SND_CC_BREAK && breakChoice() >= builtInBreaks.size) continue   // (the player's own)
+            ccVals["${INSTRUMENTS[i].key}:$cc"] = v
+        }
+    }
+
+    /** The settings of the style chosen (the one coming in, while it waits): the instruments' pages and the effects
+     *  shown at once and heard with sendScene; Flair with the style's bar line. */
+    private fun applyStyleSettings() {
+        if (!soundFollows) return
+        val style = Native.nNextStyle()
+        setStyleSounds(style)
+        for (k in 0 until Native.nStyleFx(style, pairBuf)) mix[pairBuf[2 * k]] = pairBuf[2 * k + 1]
+        val flair = (0 until F.NPARTS).map { F.part(it, F.PF_FLAIR) to Native.nStyleFlair(style, it) }.filter { it.second >= 0 }
+        if (Native.nQuantWhen() > 0L) {
+            Native.nSetMany(IntArray(flair.size) { flair[it].first }, IntArray(flair.size) { flair[it].second })
+            quantWaiting = true
+        } else {
+            for ((id, v) in flair) Native.nSet(id, v)
+            refreshAll()
+        }
+        touch()
+    }
+
+    /** The mix and the pages of the built-in instruments in use, all at once: now, or 5 ms before the bar line a change
+     *  waits for (the gains take that long to get there), where a later one replaces it, so a knob turned while it
+     *  waits sends it again. */
+    private fun sendScene(when0: Long = Native.nQuantWhen()) {
+        if (!audioOn) {                                     // (nothing plays here: the mix, for when something does)
+            sceneWaits = false
+            Native.nSndMixAt(mix.toIntArray(), 0L)
+            return
+        }
+        sceneWaits = when0 > 0L
+        val msgs = soundUsed.sorted().flatMap { pageMessages(it) }.toIntArray()
+        if (!Native.nSndSceneAt(mix.toIntArray(), msgs, if (when0 > 0L) when0 - 5_000_000L else 0L)) {
+            sceneWaits = false                              // (more than a scene holds: one by one, now)
+            Native.nSndMixAt(mix.toIntArray(), 0L)
+            sendProfiles()
+        }
+    }
+    private var sceneWaits = false
+    private var sceneDrums = emptyMap<Int, Int>()           // (a slot's knobs of the built-in drums, for its scene)
+
+    /** A built-in instrument's page as messages: its program, then every knob, at its default when it was never set.
+     *  The FM's knobs that replace its program's own values come back with the program. */
+    private fun pageMessages(i: Int): List<Int> {
+        val ins = INSTRUMENTS[i]
+        val pre = "${ins.key}:"
+        fun msg(status: Int, a: Int, b: Int) = ((status or (chan[i] - 1)) shl 16) or (a shl 8) or b.coerceIn(0, 127)
+        val out = ArrayList<Int>()
+        if (profCc(i, F.PK_PC) != null) out += msg(0xC0, pcValue(i).coerceIn(0, 127), 0)
+        val knobs = sortedSetOf(7)
+        ccVals.keys.forEach { k -> if (k.startsWith(pre)) k.removePrefix(pre).toIntOrNull()?.let { knobs += it } }
+        if (ins.out != F.SND_DRUMS) profiles[i]?.ccs?.forEach { c ->
+            val own = ins.out == F.SND_FM && (c.num == F.SND_F_LFORATE || c.num == F.SND_F_LFOPITCH || c.num == F.SND_F_ALGO)
+            if (c.kind == F.PK_CC && !own) knobs += c.num
+        } else sceneDrums.forEach { (cc, v) -> out += msg(0xB0, cc, v) }
+        for (cc in knobs) if (cc in 0..119) out += msg(0xB0, cc, ccValue(i, cc))
+        return out
+    }
+
+    /** What a slot keeps of the built-in instruments: each one's page (0.26.0), and the built-in drums' knobs. */
+    fun slotPages(): Map<String, Map<String, Int>> = INSTRUMENTS.filter { it.out != F.SND_MIDI }.associate { ins ->
+        val pre = "${ins.key}:"
+        ins.key to ccVals.filterKeys { it.startsWith(pre) && it != "${pre}tempo" }.mapKeys { it.key.removePrefix(pre) }
+    }
+    fun slotDrums(): Map<Int, Int>? = if (INSTRUMENTS[target[F.GP_DRUMS]].out == F.SND_DRUMS) tanz.toMap() else null
+
+    /** A slot's pages: each goes in whole (a knob it lacks to its default); an instrument it doesn't know stays. */
+    private fun setPages(pages: Map<String, Map<String, Int>>) {
+        for (ins in INSTRUMENTS) {
+            val page = pages[ins.key] ?: continue
+            if (ins.out == F.SND_MIDI) continue
+            val pre = "${ins.key}:"
+            ccVals.keys.filter { it.startsWith(pre) && it != "${pre}tempo" }.forEach { ccVals.remove(it) }
+            for ((k, v) in page)
+                if (k == "pc" || k == "follow" || (k.toIntOrNull() ?: -1) in 0..119) ccVals[pre + k] = v.coerceIn(0, 127)
+        }
     }
 
     // ------------------------------------------------------------------ the built-in sounds (0.9.0) --
@@ -531,7 +661,9 @@ class Store(ctx: Context) {
         ccTarget = 0
         ccVals.clear()
         tanz.clear()
+        applyStyleSettings()                                // (0.26.0)
         applyRig()
+        sendScene()
     }
 
     // ------------------------------------------------------------------ transport --
@@ -643,6 +775,7 @@ class Store(ctx: Context) {
     fun setPc(inst: Int, v: Int) {
         ccVals["${INSTRUMENTS[inst].key}:pc"] = v
         if (sends(inst)) Native.nSend(0xC0 or (chan[inst] - 1), v.coerceIn(0, 127), 0)
+        if (sceneWaits) sendScene()                         // (0.26.0: the pages waiting for a bar line, with it)
         touch()
     }
 
@@ -659,10 +792,10 @@ class Store(ctx: Context) {
     }
 
     /** The style's programs to the built-in instruments that follow it, for the parts they play (the parts playing
-     *  last, so theirs win): now, or timed just before the bar line a style change waits for. Only a program that
+     *  last, so theirs win), sent now, or not ([send] false: a scene brings them, at its bar line). Only a program that
      *  differs from the one chosen (a program change sets the unit's knobs back to the program's). Screen side.
      *  (0.17.0: the style coming in, not the one still playing while the change waits.) */
-    fun applyStylePrograms(at: Long = 0L) {
+    fun applyStylePrograms(send: Boolean = true) {
         val parts = (0 until F.NPARTS).sortedBy { vals[F.part(it, F.PF_ON)] }
         val style = Native.nNextStyle()
         for (p in parts) {
@@ -671,9 +804,7 @@ class Store(ctx: Context) {
             val prog = Native.nStyleProg(style, p, INSTRUMENTS[inst].out)
             if (prog < 0 || prog == pcValue(inst)) continue
             ccVals["${INSTRUMENTS[inst].key}:pc"] = prog
-            if (!sends(inst)) continue
-            if (at > 0L) Native.nSendAt(0xC0 or (chan[inst] - 1), prog, 0, at - 10_000_000L)
-            else Native.nSend(0xC0 or (chan[inst] - 1), prog, 0)
+            if (send && sends(inst)) Native.nSend(0xC0 or (chan[inst] - 1), prog, 0)
             touch()
         }
     }
@@ -778,6 +909,7 @@ class Store(ctx: Context) {
     fun setCc(inst: Int, cc: Int, v: Int) {
         ccVals["${INSTRUMENTS[inst].key}:$cc"] = v
         sendCc(inst, cc, v)
+        if (sceneWaits) sendScene()                         // (0.26.0)
         touch()
     }
 
@@ -804,12 +936,10 @@ class Store(ctx: Context) {
         Native.nStatus(st)
         val was = running
         running = st[0] == 1
-        if (mixWaits && !running) {                          // (0.24.0: stopped before its bar line: now)
-            mixWaits = false
-            Native.nSndMixAt(mix.toIntArray(), 0L)
-        }
+        if (sceneWaits && !running) sendScene(0L)            // (0.24.0: stopped before its bar line: now)
         if (quantWaiting && Native.nQuantWhen() == 0L) {     // (0.6.0: the waiting change was made: show it)
             quantWaiting = false
+            sceneWaits = false
             refreshAll()
             touch()
             if (keepSound.isNotEmpty()) {                    // (0.17.0: the instruments the parts left)
@@ -861,6 +991,7 @@ class Store(ctx: Context) {
             .putBoolean("styleTempo", styleTempo)
             .putBoolean("kickKey", kickKey)
             .putBoolean("instFollows", instFollows)
+            .putBoolean("soundFollows", soundFollows)
             .putString("tanz", tanz.entries.joinToString(",") { "${it.key}=${it.value}" })
             .putString("mix", mix.joinToString(","))
             .putInt("wavLoud", wavLoud)
@@ -927,9 +1058,13 @@ class Store(ctx: Context) {
             val n = v.toIntOrNull() ?: continue
             if (instIndex(k.substringBefore(":")) != null) ccVals[k] = n.coerceIn(0, 127)
         }
+        // 0.26.0: the lead's Filter cutoff is on CC 74 (43 moves around it: Filter movement)
+        if (!prefs.contains("soundFollows")) ccVals.remove("gen1lead:43")?.let { ccVals["gen1lead:74"] = it }
+        soundFollows = prefs.getBoolean("soundFollows", true)
         prefs.getString("mix", null)?.let { m ->          // 0.16.0 (a shorter list from an older build: the rest default)
             ints(m).forEachIndexed { p, v -> if (p < F.SND_MIX_N) mix[p] = v.coerceIn(0, 127) }
         }
+        if (prefs.getString("fields", null) == null) applyStyleSettings()   // (a new setup; an older one at its next style)
         mix.forEachIndexed { p, v -> Native.nSndMix(p, v) }
         keyOct = prefs.getInt("keyOct", 0).coerceIn(-2, 2)
         wavLoud = prefs.getInt("wavLoud", 0).takeIf { it in WAV_LOUD } ?: 0

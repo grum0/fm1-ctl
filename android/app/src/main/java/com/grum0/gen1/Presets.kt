@@ -8,6 +8,10 @@ package com.grum0.gen1
 // bar line (the next 4 bars with Changes happen on "next 4 bars"). The autosave goes on as before.
 // 0.24.0: "all" and "song" slots keep the built-in sounds' mix too ("mix": its settings by number, F.SND_MIX_*, as the
 // autosave keeps them: new ones are only ever added at the end). A slot from before leaves the mix as it is.
+// 0.26.0: and the built-in instruments' own settings: "sounds" (by instrument key: "pc" its program, "follow", and its
+// controllers by number, only the ones that were set) and, when the built-in drums play, "drums" (the Tanzbär knobs by
+// controller). A slot from before: the pages of its style, when the settings follow the style (Rig), else as they are.
+// The MPC plugin skips both.
 
 import android.content.ContentResolver
 import android.net.Uri
@@ -64,7 +68,11 @@ class Presets(private val s: Store, dir: File) {
             o.put("keys", INSTRUMENTS[s.keysTarget].key).put("seq", INSTRUMENTS[s.seqTarget].key)
                 .put("chop", INSTRUMENTS[s.chopTarget].key)
         }
-        if (kind != "rig") o.put("mix", JSONArray(s.mix.toList()))
+        if (kind != "rig") {
+            o.put("mix", JSONArray(s.mix.toList()))
+            o.put("sounds", JSONObject().apply { for ((k, page) in s.slotPages()) put(k, JSONObject(page)) })
+            s.slotDrums()?.let { d -> o.put("drums", JSONObject().apply { for ((cc, v) in d) put("$cc", v) }) }
+        }
         return runCatching { file(name).writeText(o.toString(2)); "Saved \"${name.trim()}\"." }.getOrElse { "Couldn't save: ${it.message}" }
     }
 
@@ -95,27 +103,45 @@ class Presets(private val s: Store, dir: File) {
             val v = st.optInt(F.NAMES[id], Int.MIN_VALUE)                // (0.7.6: no getInt, which threw on a non-number)
             vs.add(if (v != Int.MIN_VALUE) v else Native.nDefault(id))   // (newer than the slot, or not a number: default)
         }
-        val note = finish(ids, vs, name)
-        if (kind == "rig") return note
-        val m = o.optJSONArray("mix")
-            ?: return "$note It has no mix (saved before 0.24.0), so the mix stays as it is: save over it to add one."
-        s.loadMix(List(F.SND_MIX_N) { p ->                           // (newer than the slot, or not a number: default)
-            m.optInt(p, -1).takeIf { it in 0..127 } ?: Native.nSndMixDefault(p)
-        })
-        return note
+        if (kind == "rig") return finish(ids, vs, name)
+        val mix = o.optJSONArray("mix")?.let { m ->
+            List(F.SND_MIX_N) { p ->                                 // (newer than the slot, or not a number: default)
+                m.optInt(p, -1).takeIf { it in 0..127 } ?: Native.nSndMixDefault(p)
+            }
+        }
+        val pages = o.optJSONObject("sounds")?.let { all ->
+            all.keys().asSequence().mapNotNull { k -> all.optJSONObject(k)?.let { k to values(it) } }.toMap()
+        }
+        val drums = o.optJSONObject("drums")?.let { d ->
+            values(d).mapNotNull { (k, v) -> k.toIntOrNull()?.let { it to v } }.toMap()
+        }
+        val note = finish(ids, vs, name, Store.SlotSound(mix, pages, drums))
+        return when {
+            mix == null -> "$note It has no mix (saved before 0.24.0), so the mix stays as it is: save over it to add one."
+            pages == null && s.soundFollows ->
+                "$note It has no instrument settings (saved before 0.26.0), so they are the style's: save over it to add yours."
+            pages == null -> "$note It has no instrument settings (saved before 0.26.0), so they stay as they are."
+            else -> note
+        }
     }
+
+    /** A JSON object's numbers from 0 to 127, by name. */
+    private fun values(o: JSONObject): Map<String, Int> =
+        o.keys().asSequence().mapNotNull { k -> o.optInt(k, -1).takeIf { it in 0..127 }?.let { k to it } }.toMap()
 
     /** A built-in template: its few settings, or every song setting to its default. */
     fun loadTemplate(name: String): String {
         val t = TEMPLATES[name] ?: return "No such template."
         val rig = rigIds()
         val pairs = if (t.isEmpty()) (0 until F.COUNT).filter { it !in rig && it !in MOMENTARY }.map { it to Native.nDefault(it) } else t.toList()
-        return finish(pairs.map { it.first }, pairs.map { it.second }, name)
+        return finish(pairs.map { it.first }, pairs.map { it.second }, name, styleToo = t.isEmpty())
     }
 
-    private fun finish(ids: List<Int>, vs: List<Int>, name: String): String {
+    private fun finish(
+        ids: List<Int>, vs: List<Int>, name: String, sound: Store.SlotSound? = null, styleToo: Boolean = false,
+    ): String {
         Native.nSetMany(ids.toIntArray(), vs.toIntArray())
-        s.afterPreset()
+        s.afterPreset(sound, styleToo)
         return if (s.quantWaiting) "\"$name\" comes in at the bar line." else "Loaded \"$name\"."
     }
 

@@ -38,6 +38,11 @@ object Native {
     external fun nProfStr(p: Int, what: Int, i: Int): String          // F.PS_*
     external fun nSoundHint(style: Int, what: Int): String            // 0.7.9: F.SH_*, the style guide's suggested sound
     external fun nStyleProg(style: Int, part: Int, kit: Int): Int       // 0.13.0: a built-in kit's program for the style's part
+    // 0.26.0, "Settings follow the style": a built-in kit's knobs for a style ((cc, value) pairs, returns how many; 0:
+    // the kit has none), a part's Flair (-1 Marble's), the mix's effects ((F.SND_MIX_*, value) pairs); room for 40 pairs
+    external fun nStyleSound(style: Int, kit: Int, out: IntArray): Int
+    external fun nStyleFlair(style: Int, part: Int): Int
+    external fun nStyleFx(style: Int, out: IntArray): Int
     external fun nStyleInst(style: Int, part: Int): Int                 // 0.17.0: a part's built-in instrument for the style
     external fun nNextStyle(): Int                                      // 0.17.0: the style coming in at its bar line, else the one playing
     external fun nProfCc(p: Int, i: Int, what: Int): Int              // F.PC_*
@@ -77,7 +82,8 @@ object Native {
     external fun nSndKitsName(what: Int, i: Int): String
     external fun nSndMix(param: Int, value: Int)                     // 0.16.0: the built-in sounds' mix (F.SND_MIX_*, 0..127)
     external fun nSndMixAt(values: IntArray, at: Long)               // 0.24.0: all of it, at a time (ns) or now (0)
-    // 0.25.0: a mix (null: it stays) and messages (status shl 16 or d1 shl 8 or d2) for the built-in instruments, at a time
+    // 0.25.0: a mix (null: it stays) and messages (status shl 16 or d1 shl 8 or d2) for the built-in instruments, at a
+    // time (ns) or now (0)
     external fun nSndSceneAt(values: IntArray?, msgs: IntArray, at: Long): Boolean
     external fun nSndMixDefault(param: Int): Int
     // 0.16.0: a WAV of the built-in sounds (not on the main thread); 0.21.0: at a loudness (LUFS, 0 as it is), info

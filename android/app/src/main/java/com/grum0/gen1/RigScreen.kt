@@ -87,8 +87,9 @@ fun RigScreen(s: Store) {
                     "ST-224's layout, nine kits and twelve breaks of Cut-A-Dor's library (CC0), and your own breaks " +
                     "for the chop part. GEN-1 bass: a 303-style bass in the MB-33's place (accents and slides as the " +
                     "core sends them; its knobs on the Control page). GEN-1 kick: a melodic kick in the MBase's place, " +
-                    "on its controllers. GEN-1 lead: a monologue-style lead on the monologue's controllers, bending as far " +
-                    "as the lead pitch bend range here. GEN-1 FM: a six-operator FM synth in the Volca FM's place, playing the " +
+                    "on its controllers. GEN-1 lead: a monologue-style lead on the monologue's controllers, with a third " +
+                    "oscillator and a four-pole filter for the Minimoog's sounds, bending as far as the lead pitch bend " +
+                    "range here. GEN-1 FM: a six-operator FM synth in the Volca FM's place, playing the " +
                     "GEN-1 Styles bank (the 32 programs of your Volca), its program following the style unless switched off " +
                     "on its page; GEN-1 FM, 2nd part, the same on the Volca's channel 2, so two parts can play FM. GEN-1 JV: two parts on the JV-1010's channels, 25 programs (the GEN-1 Keys parts' sounds " +
                     "first, then strings, pads, brass, vibes, choir, organ), following the JV suggestions. GEN-1 Hades: a dark mono " +
@@ -105,6 +106,15 @@ fun RigScreen(s: Store) {
                     "built-in ones. A choice on Parts lasts until the next style. Off: your own choices on Parts, MIDI " +
                     "gear included."
                 else "Off: each part plays what you chose on Parts, MIDI gear included.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            SwitchRow("Settings follow the style", s.soundFollows) { s.chooseSoundFollows(it) }   // 0.26.0
+            Text(
+                if (s.soundFollows) "Picking a style also sets the knobs of the built-in lead, basses and kick (the sound " +
+                    "the style's records had, as far as they go), the kit and the break, every part's Flair, and the room " +
+                    "and the echo. Change any of it: it lasts until the next style. Volumes, levels, sends, compressors " +
+                    "and a break of your own stay."
+                else "Off: the built-in instruments' knobs, the kit, Flair, the room and the echo stay as you leave them.",
                 style = MaterialTheme.typography.bodySmall,
             )
             val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { u ->
@@ -397,7 +407,8 @@ private fun PresetSlots(s: Store) {
     }
     Text(
         "A slot keeps the whole setup (all), only the rig (channels, instruments, clock mode, notes) or only the song " +
-            "(every other setting, and the built-in sounds' mix). Loading while playing comes in at the next bar line.",
+            "(every other setting, the built-in sounds' mix and the built-in instruments' own knobs). Loading while " +
+            "playing comes in at the next bar line.",
         style = MaterialTheme.typography.bodySmall,
     )
     OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)

@@ -298,6 +298,31 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.26.0** (2026-12-24, Grumo: "I would like for the styles to also change the built in instrument controls, flair and other
+relevant settings when selecting them"):
+
+- **Settings follow the style** (Rig → Built-in sounds, on by default). Picking a style also sets the knobs of the built-in
+  lead, Hades, bass and kick, the kits' kit and break, the Flair of every part (not Marble's Chance), and the room and the
+  echo. While playing, all of it is heard at the style's bar line, together (`snd_scene_at`). A change of yours lasts until
+  the next style; volumes, levels, sends, compressors, the master and a break from your own folder are never touched. Off:
+  everything stays as you leave it. A new setup starts with its style's settings; an existing one gets them at its next
+  style. The table is `tools/sounds/patches.tsv` (58 lead, 27 Hades, 6 bass and 9 kick sounds, 10 effect settings, a row a
+  style), made into `patch_data.h` by `make_patches.py` (checked by `check.sh`). The sounds of a kit are brought to the same
+  loudness on their own styles' lines: `build/snd_test trims | python3 make_patches.py --trims`.
+- **The built-in lead can be a Minimoog**: a third oscillator, a four-pole ladder (Filter slope), key tracking, glide on
+  every note, and a Level trim (on the Hades, bass and kick too). The G-Funk style's lead is within 0.5 dB, in thirds of an
+  octave, of the Minimoog model Grumo picked; P-Funk, Chopped & screwed, Boogie, Modern boogie, Disco, Jazz-funk,
+  Blaxploitation, Broken beat, James Brown funk, Go-go, Talkbox, Kraftwerk and the Dilla family have sounds of the same kind.
+  **Filter cutoff** moved to CC 74; CC 43, where Flair, the macro and the wobble work, is now *Filter movement* around it (they used to
+  overwrite the cutoff). A cutoff you had set is carried over.
+- On an instrument's page (Control): **Back to the style's sound**, and **Take the sound of** any other style.
+- **The preset slots keep the built-in instruments' own settings** ("all" and "song" slots): `"sounds"` in the file, each
+  instrument's program and controllers, and `"drums"`, the built-in drums' knobs. They come in with the mix at the bar line.
+  A slot from an older version takes its style's sounds (or, with the switch off, leaves them as they are) and says so. The
+  MPC plugin skips both. The template "Back to the generator's defaults" brings the style's settings, room and echo too.
+- Under the hood: a profile's control can be marked `app` (only the app shows it), so the MPC plugin's lists don't move.
+- Fingerprints: unchanged (no pattern changed).
+
 **0.25.0** (2026-12-24, three styles from the melodic reports in `gen1-style-accuracy.md`):
 
 - **Miami bass**: the kick on 1, 7, 11 (it was 1, 8, 11); the locked bass follows it. Miami bass bell is as it was.

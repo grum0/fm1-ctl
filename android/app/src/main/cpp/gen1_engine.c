@@ -5,7 +5,7 @@
 #include "tanz_data.h"                          /* (generated: tools/tanzbar/make_tanz.py) */
 #include "jv_data.h"                            /* (generated: tools/jv1010/make_jv.py) */
 #include "sound_data.h"                         /* (generated: tools/sounds/make_sounds.py; 0.7.9) */
-typedef struct { const char *name, *section, *options; uint8_t kind, num, lo, hi; int16_t def; } prof_cc_t;
+typedef struct { const char *name, *section, *options; uint8_t kind, num, lo, hi; int16_t def; uint8_t app; } prof_cc_t;
 typedef struct { const char *name; uint8_t note; } prof_drum_t;
 typedef struct {
     const char *key, *name, *source;
@@ -17,6 +17,7 @@ typedef struct { const char *key, *name, *shrt; uint8_t dev, chan; int8_t prof; 
                                                                                                   * 0.9.0, app 0.17.0 */
 #include "snd.h"                                /* (0.9.0: the built-in kits, SND_*, for the list) */
 #include "profile_data.h"                       /* (generated: tools/profiles/make_profiles.py) */
+#include "patch_data.h"                         /* (generated: tools/sounds/make_patches.py; 0.26.0) */
 #include "field_names.h"                        /* (generated: tools/gen_fields.sh) */
 
 static const uint8_t RATE_TICKS[NRATE] = {24, 12, 8, 6, 4, 3};
@@ -723,6 +724,7 @@ int eng_prof_cc(int p, int i, int what)
     case PC_LO: return c->lo;
     case PC_HI: return c->hi;
     case PC_DEF: return c->def;
+    case PC_APP: return c->app;
     default: return -1;
     }
 }
@@ -1230,6 +1232,44 @@ int eng_style_prog(int style, int part, int kit)
         return col < 0 ? -1 : (int)JV_HINT[style][col] - 1;
     }
     return -1;
+}
+
+/* 0.26.0, "Settings follow the style" */
+_Static_assert(ENG_SOUND_MAX >= PATCH_LEAD_N && ENG_SOUND_MAX >= PATCH_HADES_N, "ENG_SOUND_MAX: a kit's knobs");
+int eng_style_sound(int style, int kit, uint8_t *cc, uint8_t *val)
+{
+    const uint8_t *k, *v;
+    int i, n;
+    if (style < 0 || style >= GEN_NSTYLES)
+        return 0;
+    switch (kit) {
+    case SND_LEAD: k = PATCH_LEAD_CC, v = PATCH_LEAD[PATCH_STYLE[style][PS_LEAD]], n = PATCH_LEAD_N; break;
+    case SND_HADES: k = PATCH_HADES_CC, v = PATCH_HADES[PATCH_STYLE[style][PS_HADES]], n = PATCH_HADES_N; break;
+    case SND_BASS: k = PATCH_BASS_CC, v = PATCH_BASS[PATCH_STYLE[style][PS_BASS]], n = PATCH_BASS_N; break;
+    case SND_KICK: k = PATCH_KICK_CC, v = PATCH_KICK[PATCH_STYLE[style][PS_KICK]], n = PATCH_KICK_N; break;
+    case SND_SAMPLER:
+        cc[0] = SND_CC_KIT, val[0] = PATCH_STYLE[style][PS_KIT];
+        cc[1] = SND_CC_BREAK, val[1] = PATCH_STYLE[style][PS_BREAK];
+        return 2;
+    default: return 0;
+    }
+    for (i = 0; i < n; i++)
+        cc[i] = k[i], val[i] = v[i];
+    return n;
+}
+int eng_style_flair(int style, int part)
+{
+    return style >= 0 && style < GEN_NSTYLES && part >= 0 && part < PS_FX - PS_FLAIR ? PATCH_STYLE[style][PS_FLAIR + part] : -1;
+}
+int eng_style_fx(int style, uint8_t *param, uint8_t *val)
+{
+    static const uint8_t P[] = {SND_MIX_RSIZE, SND_MIX_RLEVEL, SND_MIX_DTIME, SND_MIX_DFB, SND_MIX_DLEVEL};
+    int i;
+    if (style < 0 || style >= GEN_NSTYLES)
+        return 0;
+    for (i = 0; i < (int)sizeof P; i++)
+        param[i] = P[i], val[i] = PATCH_FX[PATCH_STYLE[style][PS_FX]][i];
+    return (int)sizeof P;
 }
 
 /* 0.5.1, sound locks: the CC of each lock voice and the style's value for it (with the player's offset), when the

@@ -25,7 +25,8 @@
  * Kit 5, the lead (app 0.12.0): a Korg monologue-style mono synth standing in for it, on its controllers (snd.h
  * SND_L_*): two oscillators with their waves and shapes (the second's pitch, octave, ring or sync), a resonant
  * 2-pole low-pass, the drive, one envelope (gate, A/G/D or A/D) on the cutoff or the pitch, an LFO (one-shot, slow,
- * fast) on the cutoff, the shape or the pitch; last-note priority, a glide on legato notes, the bend range by RPN 0.
+ * fast) on the cutoff, the shape or the pitch; last-note priority, a glide on legato notes, the bend range by RPN 0. App
+ * 0.26.0: what a Minimoog has and a monologue doesn't: a third oscillator, a 4-pole low-pass, a glide on every note.
  *
  * Kit 6, the FM (app 0.13.0): a six-operator FM synth standing in for the Korg Volca FM, playing DX7 voices: program
  * change 0-31 picks one of the GEN-1 Styles bank's 32 (snd_fm.h, the bank on Grumo's Volca), and the Volca's controllers
@@ -71,11 +72,17 @@ enum { SND_MIDI, SND_DRUMS, SND_SAMPLER, SND_BASS, SND_KICK, SND_LEAD, SND_FM, S
 /* the bass's controllers (0.11.0; 74 is also its filter for the core's macro) */
 enum { SND_B_ENV = 12, SND_B_ACCENT = 16, SND_B_DRIVE = 17, SND_B_WAVE = 70, SND_B_RES = 71, SND_B_CUTOFF = 74,
        SND_B_DECAY = 75 };
-/* the lead's controllers (0.12.0): the monologue's numbers, and a glide time of its own (CC 5) */
+/* the lead's controllers (0.12.0): the monologue's numbers, and a glide time of its own (CC 5). 0.26.0: more of its own:
+ * the cutoff (74), which the monologue's CC 43 now moves around (the core's Flair, macro and wobble: 64 none, so they
+ * no longer leave their own cutoff behind); a third oscillator, a 4-pole filter, how far the cutoff follows the key, a
+ * glide on every note, and a trim to make sounds as loud as each other (SND_TRIM, also the basses' and the kick's) */
 enum { SND_L_GLIDE = 5, SND_L_ATTACK = 16, SND_L_DECAY = 17, SND_L_LFORATE = 24, SND_L_EGINT = 25, SND_L_LFOINT = 26,
        SND_L_DRIVE = 28, SND_L_V2PITCH = 35, SND_L_V1SHAPE = 36, SND_L_V2SHAPE = 37, SND_L_V1LEVEL = 39,
        SND_L_V2LEVEL = 40, SND_L_CUTOFF = 43, SND_L_RES = 44, SND_L_V2OCT = 49, SND_L_V1WAVE = 50, SND_L_V2WAVE = 51,
-       SND_L_LFOTGT = 56, SND_L_LFOWAVE = 58, SND_L_LFOMODE = 59, SND_L_SYNC = 60, SND_L_EGTYPE = 61, SND_L_EGTGT = 62 };
+       SND_L_LFOTGT = 56, SND_L_LFOWAVE = 58, SND_L_LFOMODE = 59, SND_L_SYNC = 60, SND_L_EGTYPE = 61, SND_L_EGTGT = 62,
+       SND_L_BASECUT = 74, SND_L_V3WAVE = 76, SND_L_V3OCT = 77, SND_L_V3PITCH = 78, SND_L_V3LEVEL = 79, SND_L_POLES = 80,
+       SND_L_KTRACK = 81, SND_L_GLIDEALL = 82 };
+#define SND_TRIM 83                              /* 64 none, 12 dB either way */
 /* the FM's (0.13.0): the Volca FM's numbers (and the pajen firmware's mod wheel, to the pitch modulation depth) */
 enum { SND_F_WHEEL = 1, SND_F_TRANSPOSE = 40, SND_F_MATTACK = 42, SND_F_MDECAY = 43, SND_F_CATTACK = 44, SND_F_CDECAY = 45,
        SND_F_LFORATE = 46, SND_F_LFOPITCH = 47, SND_F_ALGO = 48 };
@@ -164,10 +171,11 @@ typedef struct {                                 /* the bass's voice (0.11.0) */
     uint8_t note, gate, acc, held[8], nheld;
 } snd_bass_t;
 typedef struct {                                 /* the lead's voice (0.12.0) */
-    float ph1, ph2, lf, lt, glide, bend;         /* phases; log2 frequency now and the target; the glide; bend (semis) */
+    float ph1, ph2, ph3, lf, lt, glide, bend;    /* phases; log2 frequency now and the target; the glide; bend (semis) */
     float eg, egr, amp, vel, lph, lhold;         /* the envelope and its stage's rate; the amp; velocity; the LFO */
     float nz, last, click, cdec;                 /* (VCO 2's noise, filtered) */
     snd_svf_t f;
+    float st[4];                                 /* (0.26.0) the 4-pole filter's states */
     uint8_t note, gate, stage, held[8], nheld, rpn[2], brange, lfo_done;
 } snd_lead_t;
 typedef struct {                                 /* a DX7 voice, unpacked (0.13.0); [k] OP6 first, as stored */

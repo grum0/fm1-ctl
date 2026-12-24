@@ -951,6 +951,47 @@ static void test_lead(void)
         }
         CHECK(memcmp(x1, x2, sizeof x1) == 0, "lead: two renders differ");
     }
+    /* 0.26.0: the third oscillator alone, two octaves down; its octaves in steps; none at the start */
+    CHECK(S.lcc[SND_L_V3LEVEL] == 0 && S.lcc[SND_L_POLES] < 64 && S.lcc[SND_L_GLIDEALL] < 64 && S.lcc[SND_L_CUTOFF] == 64 &&
+          S.lcc[SND_L_BASECUT] == 70, "lead: the start as before 0.26.0");
+    lead_plain();
+    midi3(0xB4, SND_L_V1LEVEL, 0);
+    midi3(0xB4, SND_L_V3LEVEL, 127);
+    midi3(0xB4, SND_L_V3OCT, 32);
+    midi3(0x94, 81, 100);
+    snd_run(&S, buf, RATE / 2);
+    f = freq(buf, RATE / 10, RATE / 2);
+    CHECK(fabs(f / 220.0 - 1.0) < 0.01, "lead VCO 3 two octaves down: %.2f Hz, want 220", f);
+    /* the cutoff and the movement around it: 50 with +20 is 70 with none; the four-pole filter takes more off */
+    {
+        double r[4];
+        for (int k = 0; k < 4; k++) {
+            lead_plain();
+            midi3(0xB4, SND_L_RES, 0);
+            midi3(0xB4, SND_L_BASECUT, k == 1 ? 50 : k == 2 ? 50 : 70);
+            midi3(0xB4, SND_L_CUTOFF, k == 1 ? 84 : 64);
+            midi3(0xB4, SND_L_POLES, k == 3 ? 127 : 0);
+            midi3(0x94, 45, 100);
+            snd_run(&S, buf, RATE / 2);
+            r[k] = 0.0;                          /* (the top: the steps between frames) */
+            for (int i = RATE / 4; i < RATE / 2; i++)
+                r[k] += (double)(buf[2 * i] - buf[2 * i - 2]) * (buf[2 * i] - buf[2 * i - 2]);
+        }
+        CHECK(fabs(r[1] / r[0] - 1.0) < 1e-3 && r[2] < 0.8 * r[0], "lead: movement around the cutoff: %.4g %.4g %.4g", r[0], r[1], r[2]);
+        CHECK(r[3] < 0.9 * r[0], "lead: four poles %.4g, two %.4g", r[3], r[0]);
+    }
+    /* glide on every note: one let go before the next still glides, only when it is on */
+    for (int on = 0; on < 2; on++) {
+        lead_plain();
+        midi3(0xB4, SND_L_GLIDEALL, on * 127);
+        midi3(0x94, 60, 100);
+        snd_run(&S, buf, RATE / 10);
+        midi3(0x84, 60, 0);
+        snd_run(&S, buf, RATE / 10);
+        midi3(0x94, 72, 100);
+        snd_run(&S, buf, RATE / 200);
+        CHECK((S.lead.lf < S.lead.lt - 0.1f) == (on == 1), "glide on every note %d: %.2f to %.2f", on, S.lead.lf, S.lead.lt);
+    }
     printf("  lead: in tune, VCO 2 octave, glide, last note, envelope types, bend range, the same every time\n");
 }
 
@@ -2157,6 +2198,148 @@ static void mix_defaults(void)                   /* (0.16.0) the app's starting 
         snd_mix_set(&S, p, snd_mix_default(p));
 }
 
+/* 0.26.0: the styles' own sounds (patches.tsv): a style's own line on one built-in kit alone, four bars, no effects; its
+ * loudness, and its peak. Without its sound: the kit's starting one. */
+static double patch_loud(int style, int kitn, int own, float *peak, int *sounds)
+{
+    static float out[2 * RATE * 20];
+    static loud_meter_t meter;
+    const int frames_per = RATE * 4 / 1000;
+    uint8_t cc[ENG_SOUND_MAX], val[ENG_SOUND_MAX];
+    const int lead_bass = eng_inst_info(eng_style_inst(style, GP_BASS), II_OUT) == SND_LEAD;   /* (Dubstep, Grime, Drum and bass) */
+    const int part = kitn == SND_KICK ? GP_KICK : kitn == SND_LEAD && !lead_bass ? GP_LEAD : GP_BASS;
+    const int ch = 3, dev = kitn == SND_KICK ? DV_MBASE : kitn == SND_LEAD ? DV_MONOLOGUE : kitn == SND_BASS ? DV_MB33 : DV_HADES;
+    int bpm, frames = 0, n;
+    kit();
+    snd_set_chan(&S, ch, kitn);
+    vnow = 1000 * MS;
+    notes = 0;
+    eng_init(sink, 0);
+    eng_set(F_STYLE, style, vnow);
+    bpm = eng_style_tempo(1);
+    eng_set(F_TEMPO, bpm, vnow);
+    for (int p = 0; p < GEN_NPARTS; p++)
+        eng_set(F_PART(p, PF_ON), p == part, vnow);
+    eng_set(F_PART(part, PF_CHAN), ch, vnow);
+    eng_set(F_PART(part, PF_DEV), dev, vnow);
+    if (own) {
+        n = eng_style_sound(style, kitn, cc, val);
+        for (int k = 0; k < n; k++)
+            eng_send_now((uint8_t)(0xB0 | ch), cc[k], val[k], vnow);
+        eng_set(F_PART(part, PF_FLAIR), eng_style_flair(style, part), vnow);
+    }
+    eng_play(1, vnow);
+    loud_init(&meter, RATE);
+    *peak = 0.0f;
+    while (frames + frames_per <= RATE * 20 && frames < (int)((int64_t)RATE * 4 * 4 * 60 / bpm)) {
+        eng_pump(vnow);
+        snd_render(&S, out, frames_per, vnow - 20 * MS);
+        loud_add(&meter, out, frames_per);
+        for (int i = 0; i < 2 * frames_per; i++)
+            if (fabsf(out[i]) > *peak)
+                *peak = fabsf(out[i]);
+        frames += frames_per;
+        vnow += 4 * MS;
+    }
+    eng_play(0, vnow);
+    *sounds = notes;
+    return loud_lufs(&meter);
+}
+
+/* the styles' own sounds: every style has one for each kit, every knob in range and none of the player's or the core's
+ * own; the mix's effects and the Flair too; each sound plays, neither faint nor clipping, on a style that uses it; and
+ * every kit's page fits a scene */
+static void test_patches(void)
+{
+    static const int KITS[5] = {SND_LEAD, SND_HADES, SND_BASS, SND_KICK, SND_SAMPLER};
+    static uint8_t seen[SND_NKIT][128];
+    uint8_t cc[ENG_SOUND_MAX], val[ENG_SOUND_MAX];
+    int most = 0, played = 0;
+    double lo = 99.0, hi = -99.0;
+    for (int k = 0; k < 5; k++) {
+        const int n = eng_style_sound(0, KITS[k], cc, val);
+        CHECK(n > 0 && n <= ENG_SOUND_MAX, "kit %d: %d knobs", KITS[k], n);
+        most += n;
+        for (int st = 0; st < GEN_NSTYLES; st++) {
+            CHECK(eng_style_sound(st, KITS[k], cc, val) == n, "style %d kit %d: another number of knobs", st, KITS[k]);
+            for (int i = 0; i < n; i++)
+                CHECK(cc[i] < 120 && val[i] < 128 && cc[i] != 7 && cc[i] != 117 && !(KITS[k] == SND_LEAD && cc[i] == SND_L_CUTOFF) &&
+                      !(KITS[k] == SND_HADES && cc[i] == 1), "style %d kit %d: controller %d is %d", st, KITS[k], cc[i], val[i]);
+            if (KITS[k] == SND_SAMPLER)
+                CHECK(val[0] < SNDK_NKITS && val[1] < SNDK_NBREAKS, "style %d: kit %d, break %d", st, val[0], val[1]);
+        }
+    }
+    CHECK(most + 40 < SND_SCENE_N, "a scene: %d knobs", most);
+    CHECK(!eng_style_sound(-1, SND_LEAD, cc, val) && !eng_style_sound(GEN_NSTYLES, SND_LEAD, cc, val) &&
+          !eng_style_sound(0, SND_FM, cc, val) && !eng_style_sound(0, SND_MIDI, cc, val), "no sound where there is none");
+    for (int st = 0; st < GEN_NSTYLES; st++) {
+        const int n = eng_style_fx(st, cc, val);
+        CHECK(n == 5 && val[2] < SND_DT_N, "style %d: %d effects, echo time %d", st, n, val[2]);
+        for (int p = 0; p < GEN_NPARTS; p++)
+            CHECK(p == GP_RAND ? eng_style_flair(st, p) == -1 : eng_style_flair(st, p) >= 0 && eng_style_flair(st, p) < 128,
+                  "style %d part %d: Flair %d", st, p, eng_style_flair(st, p));
+    }
+    for (int k = 0; k < 4; k++)
+        for (int st = 0; st < GEN_NSTYLES; st++) {
+            float peak;
+            int sounds;
+            double l;
+            uint8_t *was = &seen[KITS[k]][PATCH_STYLE[st][k]];   /* (PS_LEAD, PS_HADES, PS_BASS, PS_KICK) */
+            if (*was)
+                continue;
+            *was = 1;
+            l = patch_loud(st, KITS[k], 1, &peak, &sounds);
+            if (!sounds)
+                continue;
+            played++;
+            CHECK(l > -40.0 && l < -8.0 && peak > 0.05f && peak < 0.95f, "style %d kit %d: %.1f LUFS, peak %.2f", st, KITS[k], l, peak);
+            if (l < lo) lo = l;
+            if (l > hi) hi = l;
+        }
+    CHECK(played >= 90, "%d sounds played", played);
+    printf("  %d of the styles' sounds: %.1f to %.1f LUFS alone; %d knobs a style\n", played, lo, hi, most);
+}
+
+/* `snd_test trims`: each sound's loudness over the styles that use it, and the trim that brings it to its kit's starting
+ * sound (for patches.tsv) */
+static void patch_trims(void)
+{
+    static const struct { int kit, col, count; const char *name; } K[] = {
+        {SND_LEAD, PS_LEAD, sizeof PATCH_LEAD / sizeof PATCH_LEAD[0], "lead"},
+        {SND_HADES, PS_HADES, sizeof PATCH_HADES / sizeof PATCH_HADES[0], "hades"},
+        {SND_BASS, PS_BASS, sizeof PATCH_BASS / sizeof PATCH_BASS[0], "bass"},
+        {SND_KICK, PS_KICK, sizeof PATCH_KICK / sizeof PATCH_KICK[0], "kick"}};
+    for (unsigned k = 0; k < sizeof K / sizeof K[0]; k++)
+        for (int q = 0; q < K[k].count; q++) {
+            double d = 0.0;
+            float hi = 0.0f;
+            int c = 0, now = 64;
+            for (int st = 0; st < GEN_NSTYLES; st++) {
+                float pa, pb;
+                int na, nb;
+                double a, b;
+                uint8_t cc[ENG_SOUND_MAX], val[ENG_SOUND_MAX];
+                if (PATCH_STYLE[st][K[k].col] != q)
+                    continue;
+                a = patch_loud(st, K[k].kit, 1, &pa, &na);
+                b = patch_loud(st, K[k].kit, 0, &pb, &nb);
+                for (int i = eng_style_sound(st, K[k].kit, cc, val) - 1; i >= 0; i--)
+                    if (cc[i] == SND_TRIM)
+                        now = val[i];
+                if (a < -70.0 || b < -70.0)
+                    continue;
+                d += b - a, c++;
+                if (pa > hi)
+                    hi = pa;
+            }
+            d = c ? d / c - (K[k].kit == SND_LEAD ? 2.0 : 0.0) : 0.0;   /* (the starting lead is a loud, bright one) */
+            if (hi > 0.0f && d > 20.0 * log10(0.6 / hi))                 /* (a short pluck stays under a peak of 0.6) */
+                d = 20.0 * log10(0.6 / hi);
+            printf("trim %s %d %d now %d: %+.1f dB over %d styles, peak %.2f\n", K[k].name, q,
+                   (int)lrint(now + d * (32.0 / 6.0206)), now, d, c, hi);
+        }
+}
+
 int main(int argc, char **argv)
 {
     const char *dir = argc > 2 && !strcmp(argv[1], "wav") ? argv[2] : 0;
@@ -2165,6 +2348,8 @@ int main(int argc, char **argv)
         printf("snd_test: the app's sound files were not found: run it from android/host-test\n");
         return 1;
     }
+    if (argc > 1 && !strcmp(argv[1], "trims"))
+        return patch_trims(), 0;
     if (dir)
         voices_wav(dir), fm_programs_wav(dir), jv_programs_wav(dir);
     printf("snd: the drum voices\n");
@@ -2193,6 +2378,8 @@ int main(int argc, char **argv)
     printf("snd: the Hades-style bass\n");
     test_hades();
     test_hades_clean();
+    printf("snd: the styles' own sounds\n");
+    test_patches();
     printf("snd: the mix\n");
     test_mix();
     test_mix_at();

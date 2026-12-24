@@ -22,6 +22,12 @@ fun PartsScreen(s: Store) {
             style = MaterialTheme.typography.bodySmall,
             color = valueColor(),
         )
+        if (s.soundFollows) Text(                           // 0.26.0
+            "Flair follows it too (Settings follow the style): a change here lasts until the next style.",
+            Modifier.padding(top = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = valueColor(),
+        )
         for (p in 0 until F.NPARTS) PartCard(s, p)
     }
 }

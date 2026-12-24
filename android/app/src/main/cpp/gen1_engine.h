@@ -131,7 +131,7 @@ enum { PV_DRUM, PV_MONO, PV_POLY };                       /* voices */
 enum { PK_CC, PK_PC, PK_TEMPO };                          /* a CC, a program change (options), the tempo by CC */
 enum { PI_CHAN, PI_VOICES, PI_PARTS, PI_CUTOFF, PI_NCC, PI_NDRUM };
 enum { PS_KEY, PS_NAME, PS_SOURCE, PS_CC_NAME, PS_CC_SECTION, PS_CC_OPTIONS, PS_DRUM_NAME };
-enum { PC_KIND, PC_NUM, PC_LO, PC_HI, PC_DEF, PC_DRUM_NOTE };
+enum { PC_KIND, PC_NUM, PC_LO, PC_HI, PC_DEF, PC_DRUM_NOTE, PC_APP };   /* (PC_APP 0.26.0: 1 for a control only the app shows) */
 /* 0.7.7: the instrument list (tools/profiles/instruments.tsv, the one list for the app's Rig, the core and the MPC
  * plugin): in its order, by key, never reordered; each with a name, a short name (the plugin page), its device
  * (DV_*), default channel and profile (-1 none), and each part's instrument in a new setup. 0.9.0: its output,
@@ -205,6 +205,13 @@ const char *eng_sound_hint(int style, int what);  /* UTF-8, "" if none */
  * the built-in FM the Volca FM program the style guide names for that part (sound_data.h); 0.14.0, the built-in JV
  * the JV-1010 part the suggestions name (jv_data.h: its programs 0-15 are the parts 1-16); -1 none (keep its own) */
 int eng_style_prog(int style, int part, int kit);
+/* 0.26.0, "Settings follow the style" (patches.tsv): a built-in kit's knobs for a style, every one but its volume, into cc
+ * and val (ENG_SOUND_MAX each; for the sampler its kit and break); returns how many, 0 for a kit without. A part's
+ * Flair (drums to melodic kick; -1 for Marble's Chance). The mix's effects (SND_MIX_* of the room and the echo). */
+#define ENG_SOUND_MAX 40
+int eng_style_sound(int style, int kit, uint8_t *cc, uint8_t *val);
+int eng_style_flair(int style, int part);
+int eng_style_fx(int style, uint8_t *param, uint8_t *val);
 void eng_panic(int64_t now);                     /* every note off; all notes off, all sound off, reset controllers
                                                   * and pitch bend centred on every channel (transport unchanged) */
 void eng_send_now(uint8_t st, uint8_t d1, uint8_t d2, int64_t now);   /* a message from the screen: keys, knobs, wheels */

@@ -825,6 +825,10 @@ static void sampler_midi(snd_t *s, const uint8_t *m, int len)
 
 /* ------------------------------------------------------------------------------------ the bass (0.11.0) --- */
 
+/* 0.26.0: a sound's own trim (SND_TRIM): 64 none, 12 dB either way, so the styles' sounds are as loud as each other
+ * while Volume stays the player's */
+static float sound_trim(int v) { return v == 64 ? 1.0f : exp2f((float)(v - 64) * (1.0f / 32.0f)); }
+
 #define BASS_GAIN 0.40f
 static float cb(const snd_t *s, int cc) { return (float)s->bcc[cc] * (1.0f / 127.0f); }
 
@@ -838,6 +842,7 @@ static void bass_defaults(snd_t *s)
     s->bcc[SND_B_DECAY] = 45;
     s->bcc[SND_B_ACCENT] = 80;
     s->bcc[SND_B_DRIVE] = 25;
+    s->bcc[SND_TRIM] = 64;
 }
 
 static void bass_on(snd_t *s, int note, int vel)
@@ -850,7 +855,7 @@ static void bass_on(snd_t *s, int note, int vel)
     b->lt = ((float)note - 69.0f) / 12.0f + 8.78136f;   /* (log2 of the frequency: log2 440 = 8.78136) */
     b->glide = 1.0f - expf(-1.0f / (0.045f * (float)s->rate));
     b->acc = (uint8_t)acc;
-    b->gain = BASS_GAIN * (acc ? 1.0f + 0.8f * cb(s, SND_B_ACCENT) : 1.0f);
+    b->gain = BASS_GAIN * sound_trim(s->bcc[SND_TRIM]) * (acc ? 1.0f + 0.8f * cb(s, SND_B_ACCENT) : 1.0f);
     if (acc)                                     /* the accent's sweep: it builds over accents in a row */
         b->accsw = fminf(b->accsw + 0.6f * cb(s, SND_B_ACCENT), 2.0f);
     if (!slide) {                                /* a new note: the envelopes start again (a slide keeps them) */
@@ -968,9 +973,10 @@ static void lead_defaults(snd_t *s)              /* a starting sound: two saws a
     static const uint8_t D[][2] = {
         {7, 100}, {SND_L_GLIDE, 20}, {SND_L_ATTACK, 0}, {SND_L_DECAY, 60}, {SND_L_EGINT, 84}, {SND_L_LFORATE, 70},
         {SND_L_LFOINT, 64}, {SND_L_DRIVE, 20}, {SND_L_V2PITCH, 75}, {SND_L_V1SHAPE, 0}, {SND_L_V2SHAPE, 0},
-        {SND_L_V1LEVEL, 110}, {SND_L_V2LEVEL, 70}, {SND_L_CUTOFF, 70}, {SND_L_RES, 40}, {SND_L_V2OCT, 40},
+        {SND_L_V1LEVEL, 110}, {SND_L_V2LEVEL, 70}, {SND_L_CUTOFF, 64}, {SND_L_RES, 40}, {SND_L_V2OCT, 40},
         {SND_L_V1WAVE, 100}, {SND_L_V2WAVE, 100}, {SND_L_LFOTGT, 100}, {SND_L_LFOWAVE, 64}, {SND_L_LFOMODE, 64},
-        {SND_L_SYNC, 64}, {SND_L_EGTYPE, 64}, {SND_L_EGTGT, 0}};
+        {SND_L_SYNC, 64}, {SND_L_EGTYPE, 64}, {SND_L_EGTGT, 0}, {SND_L_BASECUT, 70}, {SND_L_V3WAVE, 100}, {SND_L_V3OCT, 32},
+        {SND_L_V3PITCH, 64}, {SND_L_V3LEVEL, 0}, {SND_L_POLES, 0}, {SND_L_KTRACK, 64}, {SND_L_GLIDEALL, 0}, {SND_TRIM, 64}};
     memset(s->lcc, 0, sizeof s->lcc);
     for (unsigned i = 0; i < sizeof D / sizeof D[0]; i++)
         s->lcc[D[i][0]] = D[i][1];
@@ -989,7 +995,8 @@ static void lead_go(snd_t *s, int note, int retrig)
         const float ams = 0.5f * exp2f(12.0f * cl(s, SND_L_ATTACK));
         l->click = l->amp > 1e-4f ? l->last : 0.0f;
         l->cdec = fdec(s, 6.0f);
-        l->lf = l->lt;
+        if (s->lcc[SND_L_GLIDEALL] < 64 || l->lf == 0.0f)   /* (0.26.0: or from the last note, as a Minimoog's) */
+            l->lf = l->lt;
         l->stage = 1;
         l->egr = 1.0f / (ams * 0.001f * (float)s->rate);
         l->lph = 0.0f;
@@ -1052,7 +1059,7 @@ static float lead_voice(snd_t *s)
     snd_lead_t *l = &s->lead;
     const int type = third(s, SND_L_EGTYPE), etgt = third(s, SND_L_EGTGT), ltgt = third(s, SND_L_LFOTGT);
     const float ei = bip(s, SND_L_EGINT), li = bip(s, SND_L_LFOINT);
-    float lfo, p1, p2, dt1, dt2, o1, o2, x, fc, g, k, a1, a2, a3, v1, v2, v3, sh1, sh2;
+    float lfo, p1, p2, dt1, dt2, o1, o2, o3 = 0.0f, x, fc, g, k, sh1, sh2;
     /* the envelope: attack, then hold while the gate is (A/G/D) or fall (A/D, and gate's own) */
     if (l->stage == 1) {
         l->eg += l->egr;
@@ -1133,10 +1140,22 @@ static float lead_voice(snd_t *s)
         if (third(s, SND_L_SYNC) == 0)
             o2 *= o1;                            /* (ring) */
     }
-    x = 0.7f * (cl(s, SND_L_V1LEVEL) * o1 + cl(s, SND_L_V2LEVEL) * o2);
-    /* the filter: 2-pole, the cutoff with half key tracking, the envelope and the LFO */
+    if (s->lcc[SND_L_V3LEVEL]) {                 /* (0.26.0) VCO 3: -3 to +2 octaves in sixths, and its own fine pitch */
+        const float d = bip(s, SND_L_V3PITCH);
+        float dt3 = exp2f(p1 + (float)(s->lcc[SND_L_V3OCT] * 6 / 128 - 3) + d * d * d) * s->inv;
+        if (dt3 > 0.45f)
+            dt3 = 0.45f;
+        l->ph3 += dt3;
+        if (l->ph3 >= 1.0f)
+            l->ph3 -= 1.0f;
+        o3 = lead_osc(third(s, SND_L_V3WAVE), l->ph3, dt3, 0.0f);
+    }
+    x = 0.7f * (cl(s, SND_L_V1LEVEL) * o1 + cl(s, SND_L_V2LEVEL) * o2 + cl(s, SND_L_V3LEVEL) * o3);
+    /* the filter: 2-pole or 4-pole, the cutoff with its key tracking (half, unless set), the core's moves around it, the
+     * envelope and the LFO */
     {
-        float oct = 4.32193f + 10.0f * cl(s, SND_L_CUTOFF) + 0.5f * (l->lf - 8.03136f);   /* (20 Hz up; C4 the middle) */
+        float oct = 4.32193f + (10.0f / 127.0f) * ((float)s->lcc[SND_L_BASECUT] + (float)s->lcc[SND_L_CUTOFF] - 64.0f) +
+                    (float)s->lcc[SND_L_KTRACK] * (1.0f / 128.0f) * (l->lf - 8.03136f);   /* (20 Hz up; C4 the middle) */
         if (etgt == 0)
             oct += ei * 5.0f * l->eg;
         if (ltgt == 0)
@@ -1146,20 +1165,35 @@ static float lead_voice(snd_t *s)
     if (fc > 0.45f * (float)s->rate)
         fc = 0.45f * (float)s->rate;
     g = tanf(3.14159265f * fc * s->inv);
-    k = 2.0f * (1.0f - 0.97f * cl(s, SND_L_RES));
-    a1 = 1.0f / (1.0f + g * (g + k));
-    a2 = g * a1;
-    a3 = g * a2;
-    v3 = x - l->f.ic2;
-    v1 = a1 * l->f.ic1 + a2 * v3;
-    v2 = l->f.ic2 + a2 * l->f.ic1 + a3 * v3;
-    l->f.ic1 = 2.0f * v1 - l->f.ic1;
-    l->f.ic2 = 2.0f * v2 - l->f.ic2;
+    if (s->lcc[SND_L_POLES] < 64) {
+        float a1, a2, a3, v1, v2, v3;
+        k = 2.0f * (1.0f - 0.97f * cl(s, SND_L_RES));
+        a1 = 1.0f / (1.0f + g * (g + k));
+        a2 = g * a1;
+        a3 = g * a2;
+        v3 = x - l->f.ic2;
+        v1 = a1 * l->f.ic1 + a2 * v3;
+        v2 = l->f.ic2 + a2 * l->f.ic1 + a3 * v3;
+        l->f.ic1 = 2.0f * v1 - l->f.ic1;
+        l->f.ic2 = 2.0f * v2 - l->f.ic2;
+        x = v2;
+    } else {                                     /* (0.26.0) a 4-pole ladder, as the Hades-style bass's */
+        const float G = g / (1.0f + g), G2 = G * G;
+        float u, sig = (G2 * G * l->st[0] + G2 * l->st[1] + G * l->st[2] + l->st[3]) * (1.0f - G);
+        k = 3.8f * cl(s, SND_L_RES);
+        u = soft(x - k * (G2 * G2 * x + sig) / (1.0f + k * G2 * G2));
+        for (int i = 0; i < 4; i++) {
+            const float v = (u - l->st[i]) * G, y = v + l->st[i];
+            l->st[i] = y + v;
+            u = y;
+        }
+        x = u * (1.0f + 0.5f * k);
+    }
     {
         const float dr = 1.0f + 5.0f * cl(s, SND_L_DRIVE);
-        x = soft(v2 * dr) / soft(dr);
+        x = soft(x * dr) / soft(dr);
     }
-    x = x * l->amp * l->vel * LEAD_GAIN + l->click;
+    x = x * l->amp * l->vel * LEAD_GAIN * sound_trim(s->lcc[SND_TRIM]) + l->click;
     l->click *= l->cdec;
     l->last = x;
     return x;
@@ -2225,6 +2259,7 @@ static void hades_defaults(snd_t *s)             /* a starting sound: dark, a st
     s->hcc[SND_H_DRIVE] = 30;
     s->hcc[SND_H_GLIDE] = 30;
     s->hcc[SND_H_REL] = 20;
+    s->hcc[SND_TRIM] = 64;
     s->hades.brange = 3;                         /* (the Hades' bend, as the core sends it) */
 }
 
@@ -2344,7 +2379,7 @@ static float hades_voice(snd_t *s)               /* one frame, mono */
         const int a = h->osi + i, b = h->osi + HADES_TAPS - 1 - i;
         x += HADES_FIR[i] * (h->os[a < HADES_TAPS ? a : a - HADES_TAPS] + h->os[b < HADES_TAPS ? b : b - HADES_TAPS]);
     }
-    x = x * h->amp * HADES_GAIN + h->click;
+    x = x * h->amp * HADES_GAIN * sound_trim(s->hcc[SND_TRIM]) + h->click;
     h->click *= h->cdec;
     h->last = x;
     return x;
@@ -2396,6 +2431,7 @@ static void kick_defaults(snd_t *s)
     s->kcc[105] = 20;                            /* Noise */
     s->kcc[106] = 64;                            /* Attack (scales the pulse and noise) */
     s->kcc[117] = 110;                           /* Volume (velocity scales up to it) */
+    s->kcc[SND_TRIM] = 64;
 }
 
 static void kick_on(snd_t *s, int note, int vel)
@@ -2415,7 +2451,7 @@ static void kick_on(snd_t *s, int note, int vel)
     k->nz = ck(s, 105) * a;
     k->ndec = fdec(s, 25.0f);
     k->drive = 1.0f + 5.0f * ck(s, 103);
-    k->gain = 0.7f * ((float)s->kcc[117] / 127.0f) * ((float)vel / 127.0f);
+    k->gain = 0.7f * ((float)s->kcc[117] / 127.0f) * ((float)vel / 127.0f) * sound_trim(s->kcc[SND_TRIM]);
     svf_set(s, &k->lp, 5000.0f, 0.7f);
     svf_set(s, &k->bp, 3000.0f, 1.5f);
     k->on = 1;

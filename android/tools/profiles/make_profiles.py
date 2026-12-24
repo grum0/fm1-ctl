@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """GEN-1's instrument profiles (0.5.7): instruments.tsv plus the CC maps it names (MIDI Guide CSVs in midiguide/,
-CC BY-SA 4.0, and ours in own/, same columns plus `kind` (cc, pc, tempo) and `options`) ->
+CC BY-SA 4.0, and ours in own/, same columns plus `kind` (cc, pc, tempo) and `options`; `usage` app: only the app shows it, 0.26.0) ->
 app/src/main/cpp/profile_data.h, read by the portable core (gen1_engine.c, eng_prof_*). Run after editing any of
 them; commit the output. `--check` exits 1 if an output is stale. NRPN-only rows are left out.
 0.6.6 / app 0.7.7: instruments.tsv's `inst` and `parts` lines are the one instrument list: the C table in
@@ -86,7 +86,8 @@ def load():
                 de = (r.get('cc_default_value') or '').strip()
                 de = num(de, src) if de else -1
                 nm = renames.get((key, cc), r['parameter_name'].strip()) if kind == 'cc' else r['parameter_name'].strip()
-                ccs.append((KINDS[kind], cc, lo, hi, de, nm, (r.get('section') or '').strip(), (r.get('options') or '').strip()))
+                app = int((r.get('usage') or '').strip() == 'app')   # (0.26.0: a control only the app shows)
+                ccs.append((KINDS[kind], cc, lo, hi, de, app, nm, (r.get('section') or '').strip(), (r.get('options') or '').strip()))
         dr = []
         if drums != '-':
             for d in drums.split(','):
@@ -168,13 +169,13 @@ def render(profs, rig):
          'static const prof_cc_t PROF_CC[] = {']
     cc0, dr0, rows = 0, 0, []
     for key, name, chan, voices, parts, src, cut, ccs, dr in profs:
-        for kind, cc, lo, hi, de, nm, sec, opts in ccs:
-            o.append('    {%s, %s, %s, %s, %d, %d, %d, %d},' % (cstr(nm), cstr(sec), cstr(opts), kind, cc, lo, hi, de))
+        for kind, cc, lo, hi, de, app, nm, sec, opts in ccs:
+            o.append('    {%s, %s, %s, %s, %d, %d, %d, %d, %d},' % (cstr(nm), cstr(sec), cstr(opts), kind, cc, lo, hi, de, app))
         rows.append((key, name, chan, voices, parts, src, cut, cc0, len(ccs), dr0, len(dr)))
         cc0 += len(ccs)
         dr0 += len(dr)
     if cc0 == 0:
-        o.append('    {"", "", "", PK_CC, 0, 0, 0, 0},')
+        o.append('    {"", "", "", PK_CC, 0, 0, 0, 0, 0},')
     o += ['};', 'static const prof_drum_t PROF_DRUM[] = {']
     for p in profs:
         for nm, note in p[8]:

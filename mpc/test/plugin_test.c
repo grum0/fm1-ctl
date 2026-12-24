@@ -919,6 +919,42 @@ int main(void)
                     pos += 128 * ppf;
                     CHECK(br_get(F_HOLD_FILL) == 0, "let go");
                     CHECK(e->dispatcher(e, effProcessEvents, 0, 0, NULL, 0.0f) == 1, "no events");
+                    /* 0.10.4: a note of its own coming back (the same bytes, within half a second) presses no pad, and
+                     * neither does its note-off; with another velocity, or later, it is a pad's */
+                    {
+                        int k = -1, c = 0, vel = 0;
+                        for (int b = 0; b < 4000 && k < 0; b++) {
+                            ti.ppqPos = pos;
+                            e->processReplacing(e, NULL, out, 128);
+                            pos += 128 * ppf;
+                            for (int i = 0; i < s->last_n; i++)
+                                if ((s->ev[i].st & 0xF0) == 0x90 && s->ev[i].vel > 1 && s->ev[i].note < 100)
+                                    k = s->ev[i].note, c = s->ev[i].st & 15, vel = s->ev[i].vel;
+                        }
+                        CHECK(k >= 0, "a note went out");
+                        k = k < 0 ? 0 : k;
+                        const int heard = st_get(s, S_PAD_N), back = st_get(s, S_PAD_ECHO);
+                        e->setParameter(e, P_PAD_BASE, (float)k / 127.0f);
+                        for (int t = 0; t < 6; t++) {      /* on, off as sent; softer, off; as sent but late, off */
+                            const int on = !(t & 1);
+                            if (t == 4)
+                                s->sent[c][k].at[0] = s->sent[c][k].at[1] = s->samples - (int64_t)s->sr;
+                            m[0].midiData[0] = (char)((on ? 0x90 : 0x80) | c);
+                            m[0].midiData[1] = (char)k;
+                            m[0].midiData[2] = (char)(!on ? 0 : t == 2 ? (s->sent[c][k].vel[1] == vel - 1 ? 126 : vel - 1) : vel);
+                            if (t == 2)                    /* (whatever went out meanwhile) */
+                                s->sent[c][k].vel[0] = s->sent[c][k].vel[1] = (uint8_t)vel;
+                            ep->numEvents = 1;
+                            e->dispatcher(e, effProcessEvents, 0, 0, ep, 0.0f);
+                            CHECK((__atomic_load_n(&s->pad_held, __ATOMIC_RELAXED) & 1) == (on && t > 1),
+                                  "a note back, step %d: pad held %d", t, s->pad_held);
+                        }
+                        CHECK(st_get(s, S_PAD_N) == heard + 2 && st_get(s, S_PAD_ECHO) == back + 1, "%d pads, %d back",
+                              st_get(s, S_PAD_N) - heard, st_get(s, S_PAD_ECHO) - back);
+                        ti.ppqPos = pos;
+                        e->processReplacing(e, NULL, out, 128);
+                        pos += 128 * ppf;
+                    }
                     e->setParameter(e, P_PAD_BASE, 24.0f / 127.0f);
                     /* 0.5.6: A04 Mutate (the most while held), A05 New seed, A06 / A07 style down / up, A09 drums
                      * muted while held, A08 Solo + A10: bass soloed */

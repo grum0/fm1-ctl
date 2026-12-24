@@ -397,7 +397,8 @@ Plugin page
              before 0.6.2 has no steps locked
   Pads from  (0.5.3) the note of pad A01 on the plugin's track, C0 (24) by default; the 15 notes
              from it are the pads in "Pads". Any channel; other notes are ignored. The report's
-             "pads:" line shows the last note the plugin heard.
+             "pads:" line shows the last note the plugin heard, and how many of its own came back (0.10.4:
+             those are ignored).
 The project saves the whole plugin page and every GEN-1 setting (Hold fill, Drop, Macro and Panic
 excepted).
 
@@ -479,7 +480,9 @@ style. For the new styles in automation, record Styles. Saved projects load as b
 the first beat again;
 0.10.3 (app 0.25.0's generator) Miami bass: the kick on 1, 7 and 11, the bass with it. Soulquarians in Major: a new
 progression. Jazz-funk: a chord a bar in Minor, and a bass line of its own while the bass's Mode is Style (Herbie
-is the old one). Nothing on the page changes, and saved projects load as before.
+is the old one). Nothing on the page changes, and saved projects load as before;
+0.10.4 the plugin's own notes, should the MPC play them back into its track, no longer press the pads (the
+report's "pads:" line says how many came back). Nothing on the page changes.
 
 Remove
 ------

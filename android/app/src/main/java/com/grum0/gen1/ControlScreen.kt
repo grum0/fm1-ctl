@@ -156,6 +156,10 @@ private fun InstrumentPage(s: Store, instNames: List<String>) {
                 )
             }
         }
+        if (s.hasStyleSound(t)) {                           // 0.26.0
+            SmallButton("Back to the style's sound") { s.takeStyleSound(t) }
+            Pick("Take the sound of", "another style", s.styleNames) { s.takeStyleSound(t, it) }
+        }
         if (prof.fromMidiGuide) Text("Controllers from MIDI Guide (midi.guide, CC BY-SA 4.0).", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
     }
     if (prof != null && prof.drums.isNotEmpty()) {

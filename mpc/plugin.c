@@ -8,7 +8,8 @@
  *
  * It plays the fixed pattern of testpat.c (or the 16ths timing pattern) from the MPC's transport (xport.c), on
  * four channels set by parameters, and a quiet blip on its own audio at each kick, so its timing can be heard
- * against the MPC. Incoming MIDI is ignored (no echo, so no feedback loop through the port).
+ * against the MPC. The only incoming MIDI it takes is the pads of its own track (0.5.3, effProcessEvents); nothing is
+ * passed on, and its own notes coming back from the MPC are left out (0.10.4), so there is no loop through the port.
  *  - 10.2 timing: Timing = Direct or Queue and an output delay (out.c); the audio thread measures the host's
  *    position jitter and the callback's timing for the report.
  *  - 10.3 CV: Watch (read-only) or Ramp on the MPC's `Private` port (cv.c), on a worker thread, off by default.
@@ -431,6 +432,7 @@ enum {
     S_PAD_N, S_PAD_LAST, S_PAD_CH,         /* 0.5.3: notes heard from the track's pads, the last one and its channel */
     S_SND_SENT,                            /* 0.5.8: instrument controls sent */
     S_REPORTED,                            /* 0.5.9: display updates asked of the host (0.10.1: or left out) */
+    S_PAD_ECHO,                            /* 0.10.4: its own notes that came back as incoming MIDI (ignored) */
     NSTAT
 };
 
@@ -496,6 +498,10 @@ typedef struct {
     uint8_t held[OUT_PORTS][16][16];   /* 0.4.5, audio thread: notes sounding, per port and channel (a bit per note) */
     int prog_req;               /* 0.5.0: an app preset picked, for the audio thread (0: none) */
     char wait_has[F_COUNT];     /* 0.5.0: which settings of wait_vals are waiting */
+    /* 0.10.4, audio thread: the last two note-ons sent, per channel and note (when, on `samples`, and the velocity), so
+     * that one coming back is known for what it is; and those that did, until their note-off (a bit per note) */
+    struct { int64_t at[2]; uint8_t vel[2]; } sent[16][128];
+    uint8_t echo[16][16];
     uint32_t route_key;         /* 0.4.5: Routing and the channel ports as last sent (route_ok: there is one) */
     int route_ok;
     /* worker */
@@ -801,6 +807,41 @@ static int tz_emit(Inst *s, int n, int frame, int from)
     st_inc(s, S_TZ_SENT);
     s->tz_pend = 0;
     return n + s->tz_n;
+}
+
+/* 0.10.4: with the plugin's track armed the MPC can play the plugin's own output back into it (Open MPC's timing notes,
+ * a Force on 3.9.1), where its bass and drum notes would press the pads. The block's note-ons are kept as sent; the same
+ * bytes coming in within half a second (and the output delay) are that note, not a pad. Audio thread. */
+static void echo_note(Inst *s, int n)
+{
+    for (int i = 0; i < n; i++) {
+        const tp_ev *v = &s->ev[i];
+        if ((v->st & 0xF0) != 0x90 || !v->vel)
+            continue;
+        const int c = v->st & 15, k = v->note & 127;
+        s->sent[c][k].at[1] = s->sent[c][k].at[0];
+        s->sent[c][k].vel[1] = s->sent[c][k].vel[0];
+        s->sent[c][k].at[0] = s->samples;
+        s->sent[c][k].vel[0] = v->vel & 127;
+    }
+}
+static int is_echo(Inst *s, int ch, int note, int vel, int on)
+{
+    uint8_t *held = &s->echo[ch][note >> 3];
+    const uint8_t bit = (uint8_t)(1u << (note & 7));
+    if (!on) {                                   /* (its note-off goes the same way) */
+        const int was = *held & bit;
+        *held &= (uint8_t)~bit;
+        return was != 0;
+    }
+    for (int i = 0; i < 2; i++)
+        if (s->sent[ch][note].vel[i] == vel &&
+            (double)(s->samples - s->sent[ch][note].at[i]) < s->sr * (0.5 + 0.001 * par_get(s, P_DELAY))) {
+            *held |= bit;
+            return 1;
+        }
+    *held &= (uint8_t)~bit;                      /* (a pad on the same note, meanwhile) */
+    return 0;
 }
 
 /* 0.5.8: the instruments' controls that changed (or all that were set, after Start, GEN-1 on, a restore, Panic), as
@@ -1256,6 +1297,7 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
         n = ledger_off(s, n, frames - 1);
     s->last_n = n;
     const int delay = (int)((double)par_get(s, P_DELAY) * s->sr / 1000.0 + 0.5);
+    echo_note(s, n);
     out_block(&s->out, s->ev, n, frames, s->sr, par_get(s, P_TIMING), delay);
 
     /* The blip: a short 1.2 kHz tone at each kick of part A (each beat in the 16ths pattern), at the event's
@@ -1386,10 +1428,11 @@ static void write_report(Inst *s, worker_t *w, long uptime_ms)
             st_get(s, S_CH_APPLIED), prog_name(s, s->program), st_get(s, S_PROG_SET), st_get(s, S_PROG_ASKED));
     fprintf(f, "pads: %d notes heard, the last %s%d (%d) on channel %d; Pads from %s%d (%d): A01 Hold fill, A02 Drop, "
                "A03 Panic, A04 Mutate, A05 New seed, A06 / A07 style down / up, A08 Solo, A09-A15 drums, bass, chords, "
-               "lead, arp, kick, Marble%s\n",
+               "lead, arp, kick, Marble%s; %d of GEN-1's own notes came back from the MPC (ignored)\n",
             st_get(s, S_PAD_N), KEY_TXT[st_get(s, S_PAD_LAST) % 12], st_get(s, S_PAD_LAST) / 12 - 2, st_get(s, S_PAD_LAST),
             st_get(s, S_PAD_CH), KEY_TXT[par_get(s, P_PAD_BASE) % 12], par_get(s, P_PAD_BASE) / 12 - 2,
-            par_get(s, P_PAD_BASE), __atomic_load_n(&s->pad_held, __ATOMIC_RELAXED) ? " (one held now)" : "");
+            par_get(s, P_PAD_BASE), __atomic_load_n(&s->pad_held, __ATOMIC_RELAXED) ? " (one held now)" : "",
+            st_get(s, S_PAD_ECHO));
     {
         int set = 0;
         for (int i = 0; i < NINST; i++)
@@ -2317,6 +2360,11 @@ static intptr_t dispatcher(AEffect *e, int32_t op, int32_t idx, intptr_t val, vo
             if (st != 0x90 && st != 0x80)
                 continue;
             const int on = st == 0x90 && vel > 0;
+            if (is_echo(s, (unsigned char)m->midiData[0] & 15, note, vel, on)) {
+                if (on)
+                    st_inc(s, S_PAD_ECHO);
+                continue;
+            }
             if (on) {
                 st_inc(s, S_PAD_N);
                 st_set(s, S_PAD_LAST, note);
@@ -2431,17 +2479,23 @@ __attribute__((visibility("default"))) AEffect *VSTPluginMain(audioMasterCallbac
             const int pr = eng_prof_find(INST[i].key);
             /* (the Tanzbaer's page is its offsets, Tz ..: its style sets its sound and the key its tunings) */
             const int nc = pr < 0 || INST[i].dev == DV_TANZBAR ? 0 : eng_prof_info(pr, PI_NCC);
-            g_snd_n[i] = (uint8_t)(nc < 0 ? 0 : nc > NSND ? NSND : nc);
-            for (int c = 0; c < g_snd_n[i]; c++) {
-                const int lo = eng_prof_cc(pr, c, PC_LO), hi = eng_prof_cc(pr, c, PC_HI);
-                g_snd[i][c].kind = (int8_t)eng_prof_cc(pr, c, PC_KIND);
-                g_snd[i][c].num = (uint8_t)(eng_prof_cc(pr, c, PC_NUM) & 127);
+            int c = 0;
+            /* (0.10.4: the controls only the app has are left out; the saved values go by the place in this list, so
+             * the others keep theirs) */
+            for (int j = 0; j < nc && c < NSND; j++) {
+                const int lo = eng_prof_cc(pr, j, PC_LO), hi = eng_prof_cc(pr, j, PC_HI);
+                if (eng_prof_cc(pr, j, PC_APP) == 1)
+                    continue;
+                g_snd[i][c].kind = (int8_t)eng_prof_cc(pr, j, PC_KIND);
+                g_snd[i][c].num = (uint8_t)(eng_prof_cc(pr, j, PC_NUM) & 127);
                 g_snd[i][c].lo = (uint8_t)(lo < 0 ? 0 : lo > 127 ? 127 : lo);
                 g_snd[i][c].hi = (uint8_t)(hi < lo ? g_snd[i][c].lo : hi > 127 ? 127 : hi);
-                g_snd[i][c].def = (int16_t)eng_prof_cc(pr, c, PC_DEF);
-                g_snd[i][c].name = eng_prof_str(pr, PS_CC_NAME, c);
-                g_snd[i][c].opts = eng_prof_str(pr, PS_CC_OPTIONS, c);
+                g_snd[i][c].def = (int16_t)eng_prof_cc(pr, j, PC_DEF);
+                g_snd[i][c].name = eng_prof_str(pr, PS_CC_NAME, j);
+                g_snd[i][c].opts = eng_prof_str(pr, PS_CC_OPTIONS, j);
+                c++;
             }
+            g_snd_n[i] = (uint8_t)c;
         }
         for (int i = 0; i < NEMAP; i++) {
             int lo, hi;

@@ -607,6 +607,35 @@ JNIEXPORT jint JNICALL J(nStyleProg)(JNIEnv *env, jobject self, jint style, jint
     (void)env, (void)self;
     return eng_style_prog(style, part, kit);
 }
+/* 0.26.0: "Settings follow the style": a built-in kit's knobs, a part's Flair, the mix's effects; (number, value) pairs
+ * into out, the count returned */
+static jint pairs(JNIEnv *env, jintArray out, const uint8_t *a, const uint8_t *b, int n)
+{
+    jint w[2 * ENG_SOUND_MAX];
+    if (2 * n > (*env)->GetArrayLength(env, out))
+        return 0;
+    for (int i = 0; i < n; i++)
+        w[2 * i] = a[i], w[2 * i + 1] = b[i];
+    (*env)->SetIntArrayRegion(env, out, 0, 2 * n, w);
+    return n;
+}
+JNIEXPORT jint JNICALL J(nStyleSound)(JNIEnv *env, jobject self, jint style, jint kit, jintArray out)
+{
+    uint8_t cc[ENG_SOUND_MAX], v[ENG_SOUND_MAX];
+    (void)self;
+    return pairs(env, out, cc, v, eng_style_sound(style, kit, cc, v));
+}
+JNIEXPORT jint JNICALL J(nStyleFlair)(JNIEnv *env, jobject self, jint style, jint part)
+{
+    (void)env, (void)self;
+    return eng_style_flair(style, part);
+}
+JNIEXPORT jint JNICALL J(nStyleFx)(JNIEnv *env, jobject self, jint style, jintArray out)
+{
+    uint8_t p[ENG_SOUND_MAX], v[ENG_SOUND_MAX];
+    (void)self;
+    return pairs(env, out, p, v, eng_style_fx(style, p, v));
+}
 /* 0.17.0: "Instruments follow the style": a part's built-in instrument for a style; the style coming in */
 JNIEXPORT jint JNICALL J(nStyleInst)(JNIEnv *env, jobject self, jint style, jint part)
 {
@@ -873,7 +902,7 @@ JNIEXPORT void JNICALL J(nSndMixAt)(JNIEnv *env, jobject self, jintArray values,
 }
 
 /* 0.25.0: a preset slot's mix (or null: it stays) and its built-in instruments' messages (3 bytes each, one int each:
- * status << 16 | data 1 << 8 | data 2), on their bar line. False: more than it holds */
+ * status << 16 | data 1 << 8 | data 2), on their bar line, or at once (0: a time long past). False: more than it holds */
 JNIEXPORT jboolean JNICALL J(nSndSceneAt)(JNIEnv *env, jobject self, jintArray values, jintArray msgs, jlong when)
 {
     jint v[SND_MIX_N], q[SND_SCENE_N];
@@ -893,7 +922,7 @@ JNIEXPORT jboolean JNICALL J(nSndSceneAt)(JNIEnv *env, jobject self, jintArray v
         m[i][1] = (uint8_t)(q[i] >> 8 & 127);
         m[i][2] = (uint8_t)(q[i] & 127);
     }
-    return snd_scene_at(&gen1_snd, values ? b : 0, (const uint8_t (*)[3])m, n, when) ? JNI_TRUE : JNI_FALSE;
+    return snd_scene_at(&gen1_snd, values ? b : 0, (const uint8_t (*)[3])m, n, when > 0 ? when : 1) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jint JNICALL J(nSndMixDefault)(JNIEnv *env, jobject self, jint param)

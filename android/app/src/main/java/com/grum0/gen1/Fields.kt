@@ -154,6 +154,9 @@ object F {
     const val SND_USER0 = 160
     const val SND_CC_KIT = 20
     const val SND_CC_BREAK = 21
+    const val SND_F_LFORATE = 46
+    const val SND_F_LFOPITCH = 47
+    const val SND_F_ALGO = 48
     const val SND_MIX_LEVEL = 0
     const val SND_MIX_REV = 16
     const val SND_MIX_DLY = 32
