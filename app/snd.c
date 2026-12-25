@@ -2291,6 +2291,8 @@ static void hades_go(snd_t *s, int note, int retrig)
         h->click = h->amp > 1e-4f ? h->last : 0.0f;
         h->cdec = fdec(s, 6.0f);
         h->lf = h->lt;
+        if (s->hcc[SND_H_DETUNE])                /* (two oscillators start together, so each note beats alike) */
+            h->ph = h->ph2 = h->sph = 0.0f;
         h->fe = 1.0f;
         h->fdec = fdec(s, 60.0f + 2500.0f * ch_(s, SND_H_DECAY) * ch_(s, SND_H_DECAY));
         h->att = 1.0f / ((0.002f + 0.5f * ch_(s, SND_H_ATTACK) * ch_(s, SND_H_ATTACK)) * (float)s->rate);
@@ -2337,15 +2339,21 @@ static const float HADES_FIR[HADES_TAPS / 2] = {
     -0.040634f, -0.015245f, 0.041094f, 0.116830f, 0.189290f, 0.233594f,
 };
 
+/* 0.30.0: Detune, a second oscillator of the same wave, a fifth of a cent sharper a step and the louder of the two (matched
+ * to a model of the "Flash Light" recipe Grumo picked). At 0 there is only the first, as before. */
+#define HADES_SECOND 0.65f
+
 static float hades_voice(snd_t *s)               /* one frame, mono */
 {
     snd_hades_t *h = &s->hades;
+    const int det = s->hcc[SND_H_DETUNE];
     const float w = ch_(s, SND_H_WAVE), fold = ch_(s, SND_H_FOLD), sublev = 0.8f * ch_(s, SND_H_SUB);
     const float dr = 1.0f + 6.0f * ch_(s, SND_H_DRIVE), k = 3.8f * ch_(s, SND_H_RES), rate = HADES_OS * (float)s->rate;
     const float push = 1.5707963f * (1.0f + 5.0f * fold), makeup = (1.0f + 0.5f * k) * dr, level = 1.0f / soft(dr);
-    float dt, x, fc, g, G, G2, G4, r;
+    float dt, dt2, x, fc, g, G, G2, G4, r;
     h->lf += (h->lt - h->lf) * h->glide;
     dt = exp2f(h->lf + h->bend * (1.0f / 12.0f)) / rate;
+    dt2 = det ? dt * exp2f((float)det * (0.2f / 1200.0f)) : dt;
     if (h->rel > 0.0f) {                         /* the amp: attack, held, released */
         h->amp *= h->rel;
         if (h->amp < 1e-5f)
@@ -2375,6 +2383,13 @@ static float hades_voice(snd_t *s)               /* one frame, mono */
         if (h->sph >= 1.0f)
             h->sph -= 1.0f;
         x = (1.0f - w) * (2.0f * h->ph - 1.0f - blep(h->ph, dt)) + w * sq_bl(h->ph, dt);
+        if (det) {
+            h->ph2 += dt2;
+            if (h->ph2 >= 1.0f)
+                h->ph2 -= 1.0f;
+            x = (1.0f - HADES_SECOND) * x +
+                HADES_SECOND * ((1.0f - w) * (2.0f * h->ph2 - 1.0f - blep(h->ph2, dt2)) + w * sq_bl(h->ph2, dt2));
+        }
         x = 0.7f * x + sublev * sq_bl(h->sph, 0.5f * dt);
         if (fold > 0.0f) {                       /* the wavefolder: folded back over itself as it is pushed */
             const float d = x - h->fx, mid = x - 0.5f * d;
@@ -2392,6 +2407,8 @@ static float hades_voice(snd_t *s)               /* one frame, mono */
         h->os[h->osi] = soft(u * makeup) * level;
         h->osi = (uint8_t)((h->osi + 1) % HADES_TAPS);
     }
+    if (!det)
+        h->ph2 = h->ph;                          /* (Detune turned up on a note: from the same place) */
     x = 0.0f;
     for (int i = 0; i < HADES_TAPS / 2; i++) {   /* (osi: the oldest) */
         const int a = h->osi + i, b = h->osi + HADES_TAPS - 1 - i;

@@ -11,6 +11,9 @@
 # The Minimoog-like leads (three oscillators, the four-pole filter, a third of the keyboard on it): gfunk, screwed, pfunk,
 # jazz (Jazz-funk, Blaxploitation, Broken beat, JB funk, Go-go), modboogie, boogie, talkbox, soul, kraftwerk (0.26.0).
 # "gfunk" is matched to Reverb's Minimoog patch (gen1-style-accuracy.md), at the cutoff Grumo liked best.
+# The Hades "rubber" (P-Funk) is after "Flash Light", "odyssey" (Jazz-funk) after "Chameleon": fitted to models of the
+# recipes at syntorial.com/preset-recipe/parliament-funkadelic-flashlight-bass and .../herbie-hancock-chameleon-bass, the
+# octave layer from Reverb's Minimoog patch (0.30.0; Grumo's picks). detune: 5 steps a cent.
 
 sound	lead	soul	v1wave=tri v1level=100 v2wave=saw v2level=50 v2pitch=-6c v3wave=sq v3oct=-1 v3level=30 cutoff=60 res=22 poles=4 ktrack=43 attack=8 decay=65 egint=78 glide=25 lfoint=70 lforate=92
 sound	lead	gfunk	v1wave=sq v1level=60 v2wave=saw v2level=60 v2oct=8 v2pitch=5c v3wave=saw v3oct=-2 v3level=42 cutoff=67 res=40 poles=4 ktrack=43 egtype=gate egint=64 glide=48 glideall=on drive=0 trim=78
@@ -78,7 +81,7 @@ sound	hades	gfunk	wave=10 sub=85 fold=0 cutoff=50 res=50 env=58 decay=62 drive=3
 sound	hades	dirt	wave=70 sub=80 fold=45 cutoff=50 res=40 env=60 decay=32 drive=80 rel=8 trim=56
 sound	hades	punch	wave=15 sub=80 fold=0 cutoff=46 res=45 env=68 decay=36 drive=30 rel=10 trim=70
 sound	hades	tight	wave=60 sub=60 fold=5 cutoff=46 res=45 env=62 decay=30 drive=30 rel=6 trim=73
-sound	hades	rubber	wave=20 sub=70 fold=10 cutoff=36 res=90 env=85 decay=48 drive=40 glide=35 rel=12 trim=68
+sound	hades	rubber	wave=0 sub=33 fold=0 detune=25 cutoff=72 res=45 env=27 decay=47 drive=16 glide=18 rel=7 trim=82
 sound	hades	jazz	wave=35 sub=70 fold=10 cutoff=44 res=62 env=70 decay=48 drive=30 glide=28 trim=70
 sound	hades	electro	wave=100 sub=50 fold=0 cutoff=48 res=50 env=60 decay=32 drive=25 rel=6 trim=67
 sound	hades	acid	wave=10 sub=40 fold=30 cutoff=38 res=95 env=90 decay=46 drive=85 trim=54
@@ -99,6 +102,7 @@ sound	hades	pluck	wave=45 sub=60 fold=8 cutoff=42 res=30 env=66 decay=24 drive=2
 sound	hades	drone	wave=40 sub=110 fold=15 cutoff=34 res=30 env=10 attack=20 drive=30 rel=60
 sound	hades	deep	wave=25 sub=110 fold=0 cutoff=36 res=25 env=25 decay=65 drive=20 glide=60 rel=30 trim=69
 sound	hades	bounce	wave=30 sub=100 fold=0 cutoff=44 res=55 env=55 decay=38 drive=30 glide=45 rel=12
+sound	hades	odyssey	wave=88 sub=122 fold=0 cutoff=68 res=66 env=74 decay=35 drive=12 glide=28 rel=27 trim=64
 
 sound	bass	line
 sound	bass	hard	cutoff=44 res=100 env=85 decay=40 accent=105 drive=70 trim=52
@@ -145,7 +149,7 @@ GS_NPG	npg	jazz	funk	funk	2	3	65,50,50,65,60,45	room
 GS_NJS	njs	punch	funk	punch	5	5	60,50,40,50,45,40	big
 GS_BOOGIE	boogie	punch	funk	funk	3	12	40,45,25,55,55,30	room
 GS_PFUNK	pfunk	rubber	funk	funk	1	9	65,55,40,85,85,50	room
-GS_JAZZFUNK	jazz	jazz	funk	funk	3	9	60,50,45,55,75,45	jazz
+GS_JAZZFUNK	jazz	odyssey	funk	funk	3	9	60,50,45,55,75,45	jazz
 GS_ELECTRO	electro	electro	dark	boom	4	11	45,25,25,35,30,15	std
 GS_ELECTRO2	drexciya	electro	dark	short	4	11	30,20,25,35,25,10	club
 GS_WONKY	wonky	wonky	funk	boom	4	3	70,65,60,75,85,45	big

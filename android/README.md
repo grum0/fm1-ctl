@@ -298,6 +298,19 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.30.0** (2026-12-25, two basses Grumo asked for, picked from before / after snippets):
+
+- **P-Funk's Hades** (`rubber`) is after "Flash Light", **Jazz-funk's** (`odyssey`, new) after "Chameleon". Each recipe was
+  modelled as the synth it describes (Syntorial's pages; the octave layer from Reverb's Minimoog patch; an early ARP Odyssey's
+  two-pole filter) and the Hades fitted to the model on GEN-1's own lines: third-octave bands over the whole line within 1 dB
+  (they were 3.6 and 2.6 off). What the percentages of the recipes stand for is an assumption: a cutoff of 45% was taken as
+  450 Hz, 40% as 320 Hz (20 Hz to 20 kHz). Prince NPG 90s keeps `jazz`, the sound Jazz-funk had.
+- **Detune** on the built-in Hades (CC 77; Control page, under Fold; the app only): a second oscillator of the same wave, 0 to 25
+  cents sharp, for P-Funk's (5 cents). At 0, where every other sound has it, the Hades is bit for bit as before. Its notes start
+  both oscillators together. A slot from before loads with it at 0.
+- What the Hades still can't do: a pulse width of its own (a mix of saw and square), a two-pole filter (it is four), noise.
+- Tests: `test_hades_detune`. No pattern changed; the MPC plugin is as it was.
+
 **0.29.0** (2026-12-25, from a report on funk synth vibrato Grumo sent; he heard both as before / after snippets in G-Funk and
 P-Funk: "Keep all changes"):
 
@@ -581,7 +594,7 @@ Hades (built in)*, channel 9 (the Hades' own: none spare), in the Dreadbox Hades
 velocity, glide on legato, a 3-semitone bend, the core's moves and accents on the mod wheel). A dark mono bass: a
 saw-to-square oscillator with a square sub an octave down, a wavefolder, a resonant 4-pole low-pass swept by its
 envelope and by the mod wheel (CC 1, with a depth trim as on Grumo's Hades), drive after it; last-note priority.
-Its knobs are its own controllers (`own/gen1hades.csv`: waveform 70, sub 18, fold 76, glide 5, filter movement 1,
+Its knobs are its own controllers (`own/gen1hades.csv`: waveform 70, sub 18, fold 76, detune 77 (0.30.0), glide 5, filter movement 1,
 wheel depth 2, cutoff 74, resonance 71, env amount 12, decay 75, attack 73, release 72, drive 17, volume 7). With it
 every unit of the rig has a built-in stand-in. Also:
 - **Cut-A-Dor's expansion** ("The Extra Crate", 48 more recorded hits, every one CC0: Karoryfer Gogodze Phu Vol. II,

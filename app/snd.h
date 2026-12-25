@@ -98,7 +98,7 @@ enum { SND_J_WHEEL = 1, SND_J_PAN = 10, SND_J_EXPR = 11, SND_J_HOLD = 64, SND_J_
  * trim; the rest controllers of its own, as the Hades has none over MIDI */
 enum { SND_H_WHEEL = 1, SND_H_DEPTH = 2, SND_H_GLIDE = 5, SND_H_ENV = 12, SND_H_DRIVE = 17, SND_H_SUB = 18,
        SND_H_WAVE = 70, SND_H_RES = 71, SND_H_REL = 72, SND_H_ATTACK = 73, SND_H_CUTOFF = 74, SND_H_DECAY = 75,
-       SND_H_FOLD = 76 };
+       SND_H_FOLD = 76, SND_H_DETUNE = 77 };     /* (Detune: 0.30.0) */
 
 /* the drums' voices, and the Tanzbär Lite's note for each (36 kick ... 47 cymbal; 42 plays nothing). 0.9.2: a
  * high tom and a high conga of the kit's own (a fourth and a fifth above the Tanzbär's one tom and one conga, on the
@@ -214,7 +214,8 @@ typedef struct {                                 /* the FM kit */
 } snd_fm_t;
 #define HADES_TAPS 48                            /* (0.23.0) its low-pass from four times the rate */
 typedef struct {                                 /* the Hades-style bass's voice (0.15.0) */
-    float ph, sph, lf, lt, glide, bend;          /* phases (the oscillator, the sub); log2 frequency and its target */
+    float ph, ph2, sph, lf, lt, glide, bend;     /* phases (the oscillator, its detuned second (0.30.0), the sub); log2
+                                                  * frequency and its target */
     float fe, fdec, amp, att, rel, last, click, cdec, st[4];
     float fx;                                    /* (0.23.0) the wave as it last went into the folder */
     float os[HADES_TAPS];                        /* (0.23.0) its last frames at four times the rate, a ring */

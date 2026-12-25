@@ -1641,6 +1641,46 @@ static void test_hades(void)
     printf("  hades: in tune, the sub, the wheel on the filter, no velocity, glide and last note, bend, the same every time\n");
 }
 
+/* 0.30.0, the Hades' Detune: a second oscillator, 5 cents up at 25: the note's own level swells and dips once per beat
+ * (0.35 against 0.65 of it: 10.5 dB), alike on every note; at 0 one oscillator, steady */
+static void test_hades_detune(void)
+{
+    const double beat = 440.0 * (pow(2.0, 5.0 / 1200.0) - 1.0);
+    for (int det = 0; det <= 25; det += 25) {
+        double lo = 1e9, hi = 0.0, at = 0.0;
+        kit();
+        midi3(0xB8, SND_H_WAVE, 0), midi3(0xB8, SND_H_SUB, 0), midi3(0xB8, SND_H_FOLD, 0), midi3(0xB8, SND_H_DRIVE, 0);
+        midi3(0xB8, SND_H_CUTOFF, 127), midi3(0xB8, SND_H_RES, 0), midi3(0xB8, SND_H_ENV, 0), midi3(0xB8, SND_H_DETUNE, det);
+        midi3(0x98, 69, 100);
+        snd_run(&S, buf, RATE);
+        for (int a = RATE / 50; a + 4800 <= RATE; a += 480) {
+            double re = 0.0, im = 0.0, m;
+            for (int i = 0; i < 4800; i++) {
+                const double p = 2.0 * 3.14159265358979 * 440.0 * (a + i) / RATE;
+                re += buf[2 * (a + i)] * cos(p), im += buf[2 * (a + i)] * sin(p);
+            }
+            m = sqrt(re * re + im * im);
+            if (m < lo)
+                lo = m, at = (double)(a + 2400) / RATE;
+            if (m > hi)
+                hi = m;
+        }
+        if (!det)
+            CHECK(20.0 * log10(hi / lo) < 0.5, "Hades, no detune: the note moves by %.1f dB", 20.0 * log10(hi / lo));
+        else {
+            CHECK(20.0 * log10(hi / lo) > 7.0 && 20.0 * log10(hi / lo) < 12.0, "Hades detuned: the note moves by %.1f dB", 20.0 * log10(hi / lo));
+            CHECK(fabs(at - 0.5 / beat) < 0.04, "Hades detuned 5 cents: the first dip after %.2f s, want %.2f", at, 0.5 / beat);
+        }
+    }
+    midi3(0x88, 69, 0);
+    midi3(0x98, 45, 100);
+    CHECK(S.hades.ph == S.hades.ph2 && S.hades.ph == S.hades.sph, "Hades detuned: a note's oscillators start together");
+    midi3(0xB8, SND_H_DETUNE, 0);
+    snd_run(&S, buf, RATE / 10);
+    CHECK(S.hades.ph == S.hades.ph2, "Hades: Detune at 0, the second waits with the first");
+    printf("  hades: Detune beats at its 5 cents, notes alike; none at 0\n");
+}
+
 static void jv_programs_wav(const char *dir)    /* each JV program: a chord held a second, then three notes up */
 {
     static float out[2 * RATE * 3 * 30];
@@ -2639,6 +2679,7 @@ int main(int argc, char **argv)
     test_trims();
     printf("snd: the Hades-style bass\n");
     test_hades();
+    test_hades_detune();
     test_hades_clean();
     printf("snd: the styles' own sounds\n");
     test_patches();

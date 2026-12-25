@@ -244,6 +244,7 @@ static const prof_cc_t PROF_CC[] = {
     {"Waveform", "Oscillator", "", PK_CC, 70, 0, 127, 30, 0},
     {"Sub", "Oscillator", "", PK_CC, 18, 0, 127, 90, 0},
     {"Fold", "Oscillator", "", PK_CC, 76, 0, 127, 20, 0},
+    {"Detune", "Oscillator", "", PK_CC, 77, 0, 127, 0, 1},
     {"Glide", "Oscillator", "", PK_CC, 5, 0, 127, 30, 0},
     {"Filter movement", "Filter", "", PK_CC, 1, 0, 127, 0, 0},
     {"Wheel depth", "Filter", "", PK_CC, 2, 0, 127, 80, 0},
@@ -362,8 +363,8 @@ static const prof_t PROF[] = {
     {"gen1fm", "GEN-1 FM (built in)", "own/gen1fm.csv", 6, PV_POLY, 1, -1, 208, 11, 74, 0},
     {"gen1jv", "GEN-1 JV (built in)", "own/gen1jv.csv", 13, PV_POLY, 16, 74, 219, 9, 74, 0},
     {"gen1jvb", "GEN-1 JV, 2nd part (built in)", "own/gen1jv.csv", 7, PV_POLY, 16, 74, 228, 9, 74, 0},
-    {"gen1hades", "GEN-1 Hades (built in)", "own/gen1hades.csv", 9, PV_MONO, 1, 1, 237, 15, 74, 0},
-    {"gen1fm2", "GEN-1 FM, 2nd part (built in)", "own/gen1fm.csv", 2, PV_POLY, 1, -1, 252, 11, 74, 0},
+    {"gen1hades", "GEN-1 Hades (built in)", "own/gen1hades.csv", 9, PV_MONO, 1, 1, 237, 16, 74, 0},
+    {"gen1fm2", "GEN-1 FM, 2nd part (built in)", "own/gen1fm.csv", 2, PV_POLY, 1, -1, 253, 11, 74, 0},
 };
 #define PROF_N 19
 

@@ -2,6 +2,7 @@ manufacturer,device,section,parameter_name,parameter_description,cc_msb,cc_lsb,c
 GEN-1,GEN-1 Hades (built in),Oscillator,Waveform,"Saw to square",70,,0,127,30,,,,,,0-based,app 0.15.0 (app/snd.c),,cc,
 GEN-1,GEN-1 Hades (built in),Oscillator,Sub,"The square an octave down",18,,0,127,90,,,,,,0-based,,,cc,
 GEN-1,GEN-1 Hades (built in),Oscillator,Fold,"The wavefolder: brighter, hollower as it folds",76,,0,127,20,,,,,,0-based,,,cc,
+GEN-1,GEN-1 Hades (built in),Oscillator,Detune,"A second oscillator, sharper: 0 none, 25 is 5 cents, 127 25 cents",77,,0,127,0,,,,,,0-based,app 0.30.0,app,cc,
 GEN-1,GEN-1 Hades (built in),Oscillator,Glide,"On legato notes",5,,0,127,30,,,,,,0-based,,,cc,
 GEN-1,GEN-1 Hades (built in),Filter,Filter movement,"The mod wheel, patched to the filter as on your Hades (the core's accents and moves)",1,,0,127,0,,,,,,0-based,,,cc,
 GEN-1,GEN-1 Hades (built in),Filter,Wheel depth,"How far the mod wheel opens it (the Hades' trim knob)",2,,0,127,80,,,,,,0-based,,,cc,

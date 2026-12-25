@@ -32,7 +32,7 @@ KITS = {
         'poles': (80, {'2': 0, '4': 127}), 'ktrack': 81, 'glideall': (82, ONOFF), 'trim': 83}),
     'hades': ('gen1hades', {
         'depth': 2, 'glide': 5, 'env': 12, 'drive': 17, 'sub': 18, 'wave': 70, 'res': 71, 'rel': 72, 'attack': 73,
-        'cutoff': 74, 'decay': 75, 'fold': 76, 'trim': 83}),
+        'cutoff': 74, 'decay': 75, 'fold': 76, 'detune': 77, 'trim': 83}),
     'bass': ('gen1bass', {
         'env': 12, 'accent': 16, 'drive': 17, 'wave': 70, 'res': 71, 'cutoff': 74, 'decay': 75, 'trim': 83}),
     'kick': ('gen1kick', {
