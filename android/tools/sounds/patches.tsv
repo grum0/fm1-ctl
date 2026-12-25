@@ -134,6 +134,19 @@ fx	haze	size=105 room=112 time=4 fb=60 echo=106
 fx	jazz	size=70 room=104 time=8t fb=25 echo=88
 fx	club	size=70 room=98 time=8d fb=55 echo=102
 
+# The built-in JV's program for a style's lead (app 0.32.0): the styles whose lead goes to the JV (sounds.tsv) where the real
+# JV-1010's performance has no part for it (jv1010/hints.tsv: "-", and it stays so), by the program's name in
+# profiles/own/gen1jv.csv. A style with a part there needs none here.
+# jvlead	style	program
+jvlead	GS_MADLIB	Vibes
+jvlead	GS_BLAX	Flute
+jvlead	GS_JUNGLE	Horn Stab
+jvlead	GS_REPHLEX	Toy Bells
+jvlead	GS_AFROBEAT	Horn Section
+jvlead	GS_GRIME	Pizzicato
+jvlead	GS_TRIBAL	Pan Flute
+jvlead	GS_CUMBIA	Accordion
+
 # Per style: each kit's sound, the sampler's kit (1-9: Dusty, Studio, Vintage, Electro, Club, Heavy, Dusty Room, Velvet
 # Cut, Break Pit) and break (1-12, near the style's tempo), the Flair of drums, chords, arp, bass, lead and melodic kick
 # (48 is the generator's default; Marble's Chance is left alone), the effects, and (0.31.0) the lead's level in dB, on
@@ -177,7 +190,7 @@ GS_MEMPHIS	nepdark	sub	dark	long	4	10	35,30,35,20,30,10	haze	-1.5
 GS_TRAP	pluck	slide808	dark	long	4	10	75,30,45,40,35,10	haze	-1.5
 GS_NATIVE	soul	upright	round	round	7	2	55,35,25,40,40,30	jazz	-3.5
 GS_WUTANG	nepdark	dull	dark	dry	9	7	40,25,25,25,30,20	room	-3.5
-GS_MADLIB	soul	round	round	round	1	8	65,40,35,45,45,40	room	-1
+GS_MADLIB	soul	round	round	round	1	8	65,40,35,45,45,40	room	0
 GS_ABSTRACT	abstract	dirt	hard	hard	9	8	70,55,70,55,65,40	room	-2.5
 GS_OLDSCHOOL	oldschool	dirt	dark	punch	6	9	45,30,20,20,35,15	slap	-5.5
 GS_BOUNCE	blip	sub	dark	boom	4	9	50,20,25,15,30,10	std	-3
@@ -208,9 +221,9 @@ GS_REPHLEX	braindance	slap	dream	short	4	11	60,45,65,60,45,35	std	-3
 GS_DANCEHALL	melodica	dub	dark	short	4	2	45,40,25,30,40,20	dub	-5.5
 GS_REGGAETON	reggaeton	slide808	dark	boom	6	3	45,30,30,20,50,10	std	-6
 GS_REGGAETON2	pluck	slide808	dark	boom	8	2	35,45,35,50,40,10	haze	-3
-GS_AFROBEAT	npg	pluck	funk	funk	2	11	70,45,60,50,50,40	room	-2
+GS_AFROBEAT	npg	pluck	funk	funk	2	11	70,45,60,50,50,40	room	-3
 GS_BAILE	baile	sub	dark	short	6	11	60,35,25,15,45,10	dry	-5
-GS_GRIME	grime	sub	dark	short	4	11	35,25,25,55,30,10	slap	0
+GS_GRIME	grime	sub	dark	short	4	11	35,25,25,55,30,10	slap	-1
 GS_DNB	reese	sub	hard	punch	6	11	65,50,40,50,35,20	big	0
 GS_JACK	detroit	disco	line	punch	5	11	40,25,25,30,30,15	dry	-2
 GS_JUKE	juke	sub	dark	hard	5	11	65,40,50,15,50,25	dry	-4
@@ -222,9 +235,9 @@ GS_BALLROOM	blip	sub	line	punch	5	11	45,35,20,20,35,10	std	-3
 GS_JERSEY	chop	sub	dark	short	5	11	55,30,35,15,50,10	std	0
 GS_GQOM	whistle	drone	dark	hard	6	11	45,35,20,30,45,15	haze	-2.5
 GS_KUDURO	kuduro	sub	dark	hard	6	11	70,30,40,20,55,20	dry	-4.5
-GS_TRIBAL	boc	sub	round	punch	5	11	60,35,30,20,45,15	room	-1
+GS_TRIBAL	boc	sub	round	punch	5	11	60,35,30,20,45,15	room	-2
 GS_GHETTOTECH	electro	sub	hard	short	4	11	45,25,40,20,45,15	dry	-1.5
-GS_CUMBIA	melodica	dub	round	round	2	8	50,40,30,30,50,20	room	-3.5
+GS_CUMBIA	melodica	dub	round	round	2	8	50,40,30,30,50,20	room	-2
 GS_FREESTYLE	freestyle	electro	funk	punch	4	11	55,55,40,45,60,25	big	-7
 GS_PUNKFUNK	flat	pluck	funk	dry	2	11	50,30,20,35,20,20	slap	-1.5
 GS_ACIDTECH	detroit	acid	hard	hard	5	11	35,30,20,45,20,10	club	0

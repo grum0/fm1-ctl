@@ -298,6 +298,25 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.32.0** (2026-12-25, "give each style its own program"):
+
+- **Eight styles' leads have a sound of their own on the built-in JV.** They play it because the style guide gives their lead to
+  the JV-1010, but the JV's *GEN-1 Keys* performance has no part for them (`jv1010/hints.tsv`, unchanged: that is the real unit's), so
+  "Program follows the style" left whatever was last chosen there, a Rhodes in a new setup. Now, from the guide's own words: Madlib
+  *Vibes*, Blaxploitation *Flute*, Jungle *Horn Stab*, Braindance *Toy Bells*, Afrobeat *Horn Section*, Grime *Pizzicato*, Tribal
+  guarachero *Pan Flute*, Cumbia *Accordion* (`jvlead` lines in `patches.tsv`, read by `eng_style_prog`). No style is left with a lead on
+  the built-in FM or JV and no program.
+- **Seven new JV programs, 25-31, from recordings** (after the orchestra hit, a new kind of voice, `JK_REC`): four notes each of a
+  flute, a pan flute (an ocarina with a pan pipe's odd harmonics and breath added), an accordion (a harmonica's free reeds: two a
+  little apart and one an octave down), pizzicato violins, horns in unison (two trumpets, tenor saxophone, trombone; the stab is the
+  same players cut short, falling in and driven) and a glockenspiel. A held note goes round a loop made without a seam. All CC0, put
+  together by `tools/kits/make_leads.py`, which writes the files (1.9 MB, slots 129-152) and `app/snd_leads.h`; none from a record or a
+  sample CD.
+- Their levels against the band measured again, Grime's over 16 bars (its lead comes in at the ninth and measured as silent).
+- Tests: `test_jv_leads` (C4 to C7 in tune, held notes steady round the loop, no click where it turns, plucked ones end, silent
+  without their files), `test_lead_programs`. No pattern and no MIDI out changed (the program changes go to the built-in JV only); the
+  MPC plugin is as it was.
+
 **0.31.0** (2026-12-25, Grumo's picks and notes on the before / after snippets of the basses):
 
 - **The built-in Hades' Waveform no longer cancels the note's own pitch** in the middle of its range: the saw and the square were
@@ -632,11 +651,12 @@ and last note, the bend, the same every time; the engine playing G-funk, Dilla a
 for its two parts, *GEN-1 JV (built in)* on channel 13 and *GEN-1 JV, 2nd part (built in)* on 7 (the JV-1010's
 channels: no spare one was left, and a part plays the built-in JV or the unit, not both), in the JV-1010's place
 (`DV_JV1010`: notes 24-108, eight voices, the core's filter moves on CC 74). One multitimbral kit: a part per channel,
-sixteen voices between them. **25 programs** (program change 0-24, on its page by name): 0-15 are the sounds of the
+sixteen voices between them. **32 programs** (program change 0-31, on its page by name; 25-31 from 0.32.0): 0-15 are the sounds of the
 "GEN-1 Keys" performance's parts 1-16 (Jazz Rhodes, Vinyl Rhodes, Grungy Wurly, Clav1, WahWah Clav1, B3 Sermon,
 House Organ, Moody Tron, Space Tron, a piano where part 10 is off, Tron Choir, Old Lead, MKS-80 Brass,
 OrchestraHit, Harp, House Chord), so the JV suggestions (`jv1010/hints.tsv`) name them as they name the JV's parts;
-then Strings, Slow Pad, Synth Brass, Brass Section, Vibes, Choir Pad, Poly Synth, Jazz Organ and Dark Pad. Three
+then Strings, Slow Pad, Synth Brass, Brass Section, Vibes, Choir Pad, Poly Synth, Jazz Organ and Dark Pad; then the
+recorded leads (0.32.0): Flute, Pan Flute, Accordion, Pizzicato, Horn Section, Horn Stab and Toy Bells. Three
 kinds of voice: subtractive (up to four oscillators, a noise burst and a falling pitch for the orchestra hit, a
 resonant low- or band-pass with its envelope, or two vowel formants for the choirs), a drawbar organ (nine sines,
 percussion on a key alone, key click, a rotary that speeds up with the mod wheel) and FM (the e-pianos, clav, vibes,
@@ -646,7 +666,7 @@ Its page (`own/gen1jv.csv`, both instruments): the program; cutoff, resonance, a
 range work too. **Program follows the style** as on the FM: each part takes the JV part the suggestions name for
 the GEN-1 part it plays (chords, Marble, arp, lead). Also: a built-in instrument not in use no longer sends its
 page's values to its channel (its channel can be a unit's), and one taken into use while the phone's audio is
-already open gets them then (before 0.14.0 only when the audio opened). `snd_test`: all 25 programs sound and end,
+already open gets them then (before 0.14.0 only when the audio opened). `snd_test`: every program sounds and ends,
 two parts with their own programs, in tune, the bend range, sixteen voices, the hold pedal, the pages' program names
 the same as the engine's, the same every time; the engine playing Dilla, G-funk, Bomb Squad, Prince NPG and
 Detroit chords and Marble on it. `wav` writes `gen1-jv-programs.wav`.
@@ -1036,7 +1056,10 @@ effects. The rest of the generators (`app/gen.c`) and of the app is GPL-3.0-or-l
   (the comb and all-pass lengths, the damping, the room size), written anew in `app/snd.c`.
 - **VS Chamber Orchestra: Community Edition** by Sam Gossner and Simon Dalzell (CC0 1.0,
   https://github.com/sgossner/VSCO-2-CE): the players in the built-in JV's orchestra hit (from 0.24.0), put together by
-  `tools/kits/make_orch.py`.
+  `tools/kits/make_orch.py`, and in its flute, pizzicato and horns (from 0.32.0, `tools/kits/make_leads.py`).
+- **Versilian Community Sample Library** by Sam Gossner and contributors (CC0 1.0, https://github.com/sgossner/VCSL): the
+  ocarina in the built-in JV's pan flute, the harmonica in its accordion, the tenor saxophone in its horns and the glockenspiel in
+  its toy bells (from 0.32.0, `tools/kits/make_leads.py`).
 - **MIDI Guide** (https://midi.guide, Pencil Research and contributors, CC BY-SA 4.0): the controller maps of the
   Tanzbär Lite, MBase 11, Hades, Monologue, JV-1010 and Volca FM, copied unchanged in
   `tools/profiles/midiguide/` (with the licence) and turned into the instrument profiles from 0.5.7.

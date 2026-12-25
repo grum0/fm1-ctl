@@ -1229,6 +1229,8 @@ int eng_style_prog(int style, int part, int kit)
     }
     if (kit == SND_JV) {                         /* (0.14.0: the JV-1010 part the hints name; its programs 0-15 are */
         col = part == GP_CHORD ? 0 : part == GP_RAND ? 1 : part == GP_ARP ? 2 : part == GP_LEAD ? 3 : -1;   /* the parts') */
+        if (col == 3 && !JV_HINT[style][col])    /* (0.32.0: the JV-1010's performance has no part for it: the built-in */
+            return (int)PATCH_JV_LEAD[style] - 1;    /* JV's own flute, horns...) */
         return col < 0 ? -1 : (int)JV_HINT[style][col] - 1;
     }
     return -1;

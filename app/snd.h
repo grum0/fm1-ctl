@@ -42,8 +42,10 @@
  * the style suggestions (jv1010/hints.tsv) name them as they name the JV's parts, then strings, pads, brass, vibes,
  * choir, a jazz organ. Each a kind of voice: subtractive (up to four oscillators, a noise burst and a falling pitch,
  * a resonant filter with its envelope, or two vowel formants), a drawbar organ (nine sines, percussion, key click, a
- * rotary), FM (its e-pianos, clav, vibes, piano and harp: DX7 voices in snd_fm.h), or, for the orchestra hit (app
- * 0.24.0), recorded players (four of the sampler's slots, SNDK_ORCH), with drive, vibrato and tremolo. On the JV-1010's controllers (snd.h SND_J_*), the bend range by RPN 0.
+ * rotary), FM (its e-pianos, clav, vibes, piano and harp: DX7 voices in snd_fm.h), or recorded players in slots of the
+ * sampler's: the orchestra hit (app 0.24.0, SNDK_ORCH) and the flute, pan flute, accordion, pizzicato, horns and toy bells
+ * of some styles' leads (0.32.0, SNDK_LEADS, four notes each); with drive, vibrato and tremolo. On the JV-1010's
+ * controllers (snd.h SND_J_*), the bend range by RPN 0.
  *
  * Kit 8, the Hades-style bass (app 0.15.0): a dark analogue-style mono bass standing in for the Dreadbox Hades: a
  * saw-to-square oscillator with a square sub an octave down, a wavefolder, a resonant 4-pole low-pass swept by its
@@ -224,13 +226,13 @@ typedef struct {                                 /* the Hades-style bass's voice
 } snd_hades_t;
 typedef struct {                                 /* (0.24.0) a recorded sound in a JV voice */
     const snd_sample_t *d;                       /* what it plays (checked against its slot every block), or none */
-    uint32_t ip;
+    uint32_t ip, from, to;                       /* (0.32.0) from, to: its loop, or 0, 0 */
     float fp, step;
     uint8_t slot;
 } snd_jvs_t;
 typedef struct {                                 /* a JV voice (0.14.0) */
     snd_fmv_t fm;                                /* an FM program's operators */
-    snd_jvs_t sm[2];                             /* the orchestra hit's players, and its low (one note's of a chord) */
+    snd_jvs_t sm[2];                             /* a recorded lead's note, or the orchestra hit's players and its low */
     uint32_t oph[9];                             /* the organ's drawbars (sines) */
     float ph[4], lr[4];                          /* the oscillators' phases and pitch ratios */
     float f0, amp, akd, akr, ar, fe, fkd, far, nz, nzd, pd, pdd, perc, percd, ck, vph, vdel, vel, cut0;

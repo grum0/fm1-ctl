@@ -1424,6 +1424,121 @@ static void test_orch(void)
            "      ends by itself\n", worst);
 }
 
+/* 0.32.0: the recorded leads (JV programs 25-31). Every note from C4 to C7 in tune (the toy bells an octave up, as a
+ * glockenspiel is written), a held one going on round its loop as loud as before and without a click where it turns, a
+ * plucked one ending by itself; silent without their recordings. */
+static double level_at(int from, int n)         /* frames of buf, dB */
+{
+    double e = 0.0;
+    for (int i = from; i < from + n; i++)
+        e += buf[2 * i] * (double)buf[2 * i] + buf[2 * i + 1] * (double)buf[2 * i + 1];
+    return 10.0 * log10(e / n + 1e-12);
+}
+static double cents_off(const float *x, int n, double f)   /* the strongest pitch within 60 cents of f, cents from it */
+{
+    double best = 0.0, at = 0.0;
+    for (int c = -60; c <= 60; c += 2) {
+        double e = 0.0;
+        for (int h = 1; h <= 2; h++) {
+            const double k = 2.0 * cos(6.283185307179586 * h * f * pow(2.0, c / 1200.0) / RATE);
+            double a = 0.0, b = 0.0;
+            for (int i = 0; i < n; i++) {
+                const double y = x[2 * i] * (0.5 - 0.5 * cos(6.283185307179586 * i / n)) + k * a - b;
+                b = a;
+                a = y;
+            }
+            e += a * a + b * b - k * a * b;
+        }
+        if (e > best)
+            best = e, at = c;
+    }
+    return at;
+}
+static void test_jv_leads(void)
+{
+    double off = 0.0, dip = 0.0, click = -99.0;
+    CHECK(snd_jv_count() == 32 && !strcmp(snd_jv_name(25), "Flute") && !strcmp(snd_jv_name(31), "Toy Bells"), "the recorded leads");
+    for (int p = 25; p < 32; p++) {
+        const int bells = p == 31, held = p != 31 && p != 28 && p != 30;
+        for (int note = 60; note <= 96; note++) {
+            double c, was, lv;
+            kit();
+            midi3(0xCC, p, 0);
+            midi3(0xBC, SND_J_WHEEL, 0);
+            midi3(0x9C, note, 100);
+            snd_run(&S, buf, RATE / 2);
+            c = cents_off(buf + 2 * (RATE / 10), RATE * 3 / 10, 440.0 * pow(2.0, (note + 12 * bells - 69) / 12.0));
+            off = fmax(off, fabs(c));
+            CHECK(fabs(c) <= 25.0, "%s, note %d: %+.0f cents", snd_jv_name(p), note, c);
+            was = level_at(RATE / 4, RATE / 4);
+            for (int k = 1; k < 8; k++) {        /* four seconds: round its loop a few times */
+                snd_run(&S, buf, RATE / 2);
+                lv = level_at(0, RATE / 2) - was;
+                if (held) {
+                    dip = fmax(dip, fabs(lv));
+                    CHECK(fabs(lv) < 3.5, "%s, note %d: %+.1f dB after %.1f s", snd_jv_name(p), note, lv, 0.5 * k);
+                }
+            }
+            CHECK(held ? jv_sounding(&S) == 1 : p == 30 || jv_sounding(&S) == 0, "%s, note %d after 4 s: %d voices", snd_jv_name(p),
+                  note, jv_sounding(&S));
+            midi3(0x8C, note, 0);
+            for (int k = 0; k < 4; k++)
+                snd_run(&S, buf, RATE / 2);
+            CHECK(jv_sounding(&S) == 0, "%s, note %d: still sounding 2 s after its release", snd_jv_name(p), note);
+        }
+    }
+    for (int i = 0; i < 4 * SL_N; i++) {         /* the loops themselves: the step where each turns, against the steps around it */
+        const snd_rec_t *z = &SND_LEADS[i / 4][i % 4];
+        const int16_t *x = SMP[SNDK_LEADS + i].pcm;
+        double most = 1.0, turn;
+        if (!z->to)
+            continue;
+        CHECK(z->to < SMP[SNDK_LEADS + i].frames && z->from + 4000 < z->to, "lead recording %d: its loop", i);
+        for (uint32_t k = z->to - 2000; k < z->to - 2; k++)
+            most = fmax(most, abs(x[k + 1] - 2 * x[k] + x[k - 1]));
+        turn = fmax(abs(x[z->from] - 2 * x[z->to - 1] + x[z->to - 2]), abs(x[z->from + 1] - 2 * x[z->from] + x[z->to - 1]));
+        click = fmax(click, db(turn, most));
+        CHECK(turn <= 1.1 * most, "lead recording %d: a step of %.0f where it turns, %.0f before it", i, turn, most);
+    }
+    kit();
+    midi3(0xCC, 25, 0);
+    midi3(0x9C, 72, 100);
+    snd_run(&S, buf, RATE / 10);
+    for (int i = 0; i < 4 * SL_N; i++)
+        snd_slot_set(&S, SNDK_LEADS + i, 0);
+    snd_run(&S, buf, RATE / 2);
+    CHECK(jv_sounding(&S) == 0 && isfinite(buf[0]), "a recorded lead: still sounding without its recording");
+    midi3(0x9C, 72, 100);
+    memset(buf, 0, sizeof buf);
+    snd_run(&S, buf, RATE / 10);
+    CHECK(jv_sounding(&S) == 0 && peak_of(buf, RATE / 10) < 1e-2f, "a recorded lead: sounds without its recording");
+    printf("  recorded leads: seven programs, C4 to C7 within %.0f cents, held notes within %.1f dB over 4 s, no click where a\n"
+           "      loop turns (%.1f dB against the wave's own steps)\n", off, dip, click);
+}
+
+/* 0.32.0: each style's lead program on the built-in JV, where the JV-1010's performance has no part for it (patches.tsv,
+ * jvlead); the hints of the real one stay as they were, and no style is left with a lead on a built-in FM or JV and no
+ * program. */
+static void test_lead_programs(void)
+{
+    static const struct { int style; const char *name; } LEAD[] = {
+        {GS_MADLIB, "Vibes"}, {GS_BLAX, "Flute"}, {GS_JUNGLE, "Horn Stab"}, {GS_REPHLEX, "Toy Bells"},
+        {GS_AFROBEAT, "Horn Section"}, {GS_GRIME, "Pizzicato"}, {GS_TRIBAL, "Pan Flute"}, {GS_CUMBIA, "Accordion"}};
+    for (unsigned i = 0; i < sizeof LEAD / sizeof LEAD[0]; i++) {
+        const int kit = eng_inst_info(eng_style_inst(LEAD[i].style, GP_LEAD), II_OUT), pr = eng_style_prog(LEAD[i].style, GP_LEAD, SND_JV);
+        int part[4];
+        CHECK(kit == SND_JV && !strcmp(snd_jv_name(pr), LEAD[i].name), "%s: kit %d, the lead's program %d %s",
+              gen_style_name(LEAD[i].style), kit, pr, snd_jv_name(pr));
+        CHECK(eng_jv_hint(LEAD[i].style, part) && part[3] == 0, "%s: the JV-1010's hint", gen_style_name(LEAD[i].style));
+    }
+    for (int st = 0; st < GEN_NSTYLES; st++) {
+        const int kit = eng_inst_info(eng_style_inst(st, GP_LEAD), II_OUT), pr = eng_style_prog(st, GP_LEAD, kit);
+        CHECK((kit != SND_FM && kit != SND_JV) || pr >= 0, "%s: a lead without a program", gen_style_name(st));
+        CHECK(eng_style_prog(st, GP_LEAD, SND_JV) < snd_jv_count(), "%s: JV program %d", gen_style_name(st), pr);
+    }
+    printf("  leads: eight styles with a program of their own on the built-in JV, none on the FM or JV without one\n");
+}
+
 static void fm_programs_wav(const char *dir)    /* each program: a chord, then three notes up, two seconds each */
 {
     static float out[2 * RATE * 2 * SNDFM_NVOICE];
@@ -1483,7 +1598,8 @@ static double kweight(double *z, double x)
 
 static double prog_level(int ch, int prog, float *peak)
 {
-    static const uint8_t N[4] = {48, 55, 60, 64};
+    static const uint8_t LOW[4] = {48, 55, 60, 64}, HIGH[4] = {67, 72, 79, 84};
+    const uint8_t *N = ch == 12 && prog >= 25 ? HIGH : LOW;   /* (0.32.0: the recorded leads where leads play) */
     static float x[RATE * 4];
     static double e[RATE * 2 + 1];
     double sum = 0.0;
@@ -1687,9 +1803,9 @@ static void test_hades_detune(void)
 
 static void jv_programs_wav(const char *dir)    /* each JV program: a chord held a second, then three notes up */
 {
-    static float out[2 * RATE * 3 * 30];
+    static float out[2 * RATE * 3 * 40];
     static const int chord[4] = {48, 60, 63, 67}, line[3] = {72, 75, 79};
-    const int n = snd_jv_count() < 30 ? snd_jv_count() : 30;
+    const int n = snd_jv_count() < 40 ? snd_jv_count() : 40;
     char path[512];
     memset(out, 0, sizeof out);
     for (int p = 0; p < n; p++) {
@@ -2521,7 +2637,8 @@ static double lead_over(int style, int bars, int lev)   /* the lead against the 
 static void lead_levels(void)
 {
     for (int st = 0; st < GEN_NSTYLES; st++) {
-        const double was = lead_over(st, 8, 0), want = -8.0 + 0.3 * (was + 3.0), d = was < -90.0 ? 0.0 : fmin(0.0, want - was);
+        const double at8 = lead_over(st, 8, 0), was = at8 > -90.0 ? at8 : lead_over(st, 16, 0);   /* (Grime's: bars 9 to 16) */
+        const double want = -8.0 + 0.3 * (was + 3.0), d = was < -90.0 ? 0.0 : fmin(0.0, want - was);
         printf("lead %d %.1f (%s: %.1f, then %.1f dB)\n", st, 0.5 * floor(2.0 * d + 0.5), gen_style_name(st), was, was + d);
         fflush(stdout);
     }
@@ -2791,6 +2908,8 @@ int main(int argc, char **argv)
     printf("snd: the JV\n");
     test_jv();
     test_orch();
+    test_jv_leads();
+    test_lead_programs();
     test_trims();
     printf("snd: the Hades-style bass\n");
     test_hades();

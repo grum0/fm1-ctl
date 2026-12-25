@@ -5,7 +5,7 @@
 #pragma once
 #include <stdint.h>
 
-#define SNDK_NSAMPLES 129
+#define SNDK_NSAMPLES 153
 /* each slot: its file, name, rate (as checked) and, for a break, its tempo (0 for a hit) */
 static const struct { const char *file, *name; uint16_t rate; uint8_t bpm; } SNDK_SAMPLE[SNDK_NSAMPLES] = {
     {"sp_bd_808.wav", "808 Round", 16000, 0},
@@ -137,6 +137,30 @@ static const struct { const char *file, *name; uint16_t rate; uint8_t bpm; } SND
     {"orch_e3.wav", "Orchestra E3", 32000, 0},
     {"orch_c4.wav", "Orchestra C4", 32000, 0},
     {"orch_gs4.wav", "Orchestra G#4", 32000, 0},
+    {"flute_69.wav", "Flute 69", 24000, 0},
+    {"flute_76.wav", "Flute 76", 24000, 0},
+    {"flute_81.wav", "Flute 81", 24000, 0},
+    {"flute_88.wav", "Flute 88", 24000, 0},
+    {"pan_69.wav", "Pan flute 69", 24000, 0},
+    {"pan_76.wav", "Pan flute 76", 24000, 0},
+    {"pan_80.wav", "Pan flute 80", 24000, 0},
+    {"pan_85.wav", "Pan flute 85", 24000, 0},
+    {"accord_67.wav", "Accordion 67", 32000, 0},
+    {"accord_72.wav", "Accordion 72", 32000, 0},
+    {"accord_79.wav", "Accordion 79", 32000, 0},
+    {"accord_84.wav", "Accordion 84", 32000, 0},
+    {"pizz_66.wav", "Pizzicato 66", 32000, 0},
+    {"pizz_72.wav", "Pizzicato 72", 32000, 0},
+    {"pizz_76.wav", "Pizzicato 76", 32000, 0},
+    {"pizz_83.wav", "Pizzicato 83", 32000, 0},
+    {"horns_63.wav", "Horns 63", 32000, 0},
+    {"horns_69.wav", "Horns 69", 32000, 0},
+    {"horns_75.wav", "Horns 75", 32000, 0},
+    {"horns_81.wav", "Horns 81", 32000, 0},
+    {"bells_67.wav", "Toy bells 67", 32000, 0},
+    {"bells_72.wav", "Toy bells 72", 32000, 0},
+    {"bells_79.wav", "Toy bells 79", 32000, 0},
+    {"bells_84.wav", "Toy bells 84", 32000, 0},
 };
 #define SNDK_NKITS 9
 static const char *const SNDK_KIT_NAME[SNDK_NKITS] = {"Dusty", "Studio", "Vintage", "Electro", "Club", "Heavy", "Dusty Room", "Velvet Cut", "Break Pit"};
@@ -155,3 +179,4 @@ static const uint8_t SNDK_KIT[SNDK_NKITS][16] = {
 #define SNDK_NBREAKS 12
 static const uint8_t SNDK_BREAK[SNDK_NBREAKS] = {65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76};   /* the breaks' slots, in order */
 #define SNDK_ORCH 125                            /* the JV's orchestra hit: its low, then E3, C4, G#4 */
+#define SNDK_LEADS 129                           /* the JV's recorded leads, four a sound (snd_leads.h) */

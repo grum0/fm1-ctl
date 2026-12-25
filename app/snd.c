@@ -3,6 +3,7 @@
 #include "snd.h"
 #include "snd_tanz.h"
 #include "snd_kits.h"
+#include "snd_leads.h"
 #include "snd_fm.h"
 #include <math.h>
 #include <string.h>
@@ -1728,13 +1729,13 @@ static void fm_midi(snd_t *s, const uint8_t *m, int len)
 
 /* -------------------------------------------------------------------------------------- the JV (0.14.0) --- */
 
-enum { JK_VA, JK_ORGAN, JK_FM, JK_ORCH };        /* a program's kind of voice */
+enum { JK_VA, JK_ORGAN, JK_FM, JK_ORCH, JK_REC }; /* a program's kind of voice (the last two recorded) */
 enum { JF_LP, JF_BP, JF_AH, JF_OO };             /* its filter: low-pass, band-pass, or the vowels' formants */
 enum { JW_SAW, JW_SQUARE, JW_SINE, JW_TRI };
 typedef struct { uint8_t w; int8_t semi, cents; uint8_t lvl; } jv_osc_t;
 typedef struct {
     const char *name;
-    uint8_t kind, fm, nosc;                      /* JK_*; JK_FM: its voice in SNDFM_JV; JK_VA: oscillators */
+    uint8_t kind, fm, nosc;                      /* JK_*; JK_FM: its voice in SNDFM_JV, JK_REC: its recordings, SL_*; JK_VA: oscillators */
     jv_osc_t o[4];
     uint8_t bars[9], perc, rotary;               /* JK_ORGAN: drawbars 16' .. 1' (0-8), percussion (2nd, 3rd), */
     uint8_t ft;                                  /* rotary */
@@ -1809,6 +1810,21 @@ static const jv_prog_t JV_PROG[] = {
     {.name = "Dark Pad", .nosc = 2, .o = {{JW_SAW, 0, -10, 65}, {JW_SAW, 0, 10, 65}}, .ft = JF_LP, .cut = 600, .res = 20,
      .fenv = 8, .fa = 1000, .fd = 2000, .fs = 50, .kf = 30, .a = 900, .d = 3000, .sus = 95, .r = 2000, .vib = 3, .vibhz = 2,
      .gain = 85},
+    /* 25-31 (0.32.0): recorded leads, for the styles whose lead the guide gives to one of these (make_leads.py) */
+    {.name = "Flute", .kind = JK_REC, .fm = SL_FLUTE, .ft = JF_LP, .cut = 9000, .kf = 30, .fvel = 60, .a = 4, .sus = 100, .r = 130,
+     .avel = 50, .gain = 100},
+    {.name = "Pan Flute", .kind = JK_REC, .fm = SL_PAN, .ft = JF_LP, .cut = 9000, .fvel = 60, .a = 1, .sus = 100, .r = 160,
+     .pdrop = -1, .pdec = 30, .avel = 50, .vib = 10, .vibhz = 52, .vibdel = 35, .gain = 100},
+    {.name = "Accordion", .kind = JK_REC, .fm = SL_ACCORD, .ft = JF_LP, .cut = 7000, .fvel = 40, .a = 4, .sus = 100, .r = 70,
+     .avel = 40, .gain = 100},
+    {.name = "Pizzicato", .kind = JK_REC, .fm = SL_PIZZ, .ft = JF_LP, .cut = 9000, .fvel = 80, .a = 0, .sus = 100, .r = 500,
+     .avel = 60, .gain = 100},
+    {.name = "Horn Section", .kind = JK_REC, .fm = SL_HORNS, .ft = JF_LP, .cut = 3200, .fenv = 14, .fa = 45, .fd = 500, .fs = 55,
+     .kf = 50, .fvel = 90, .a = 6, .d = 500, .sus = 88, .r = 120, .avel = 50, .gain = 100},
+    {.name = "Horn Stab", .kind = JK_REC, .fm = SL_HORNS, .ft = JF_LP, .cut = 4200, .res = 10, .fvel = 60, .a = 1, .d = 650,
+     .sus = 15, .r = 180, .pdrop = -2, .pdec = 45, .avel = 50, .drive = 55, .gain = 100},
+    {.name = "Toy Bells", .kind = JK_REC, .fm = SL_BELLS, .ft = JF_LP, .cut = 12000, .fvel = 40, .a = 0, .sus = 100, .r = 900,
+     .avel = 60, .gain = 100},
 };
 #define JV_NPROG (int)(sizeof JV_PROG / sizeof JV_PROG[0])
 #define JV_GAIN 0.22f
@@ -1820,7 +1836,8 @@ static const float JV_TRIM[] = {
       1.0f, /* 12 MKS-80 Brass */  -2.4f, /* 13 OrchestraHit */  -1.5f, /* 14 Harp */          4.5f, /* 15 House Chord */
       0.5f, /* 16 Strings */       2.0f, /* 17 Slow Pad */     -0.5f, /* 18 Synth Brass */   0.0f, /* 19 Brass Section */
      -2.0f, /* 20 Vibes */        -1.0f, /* 21 Choir Pad */     2.0f, /* 22 Poly Synth */    3.0f, /* 23 Jazz Organ */
-      1.5f, /* 24 Dark Pad */
+      1.5f, /* 24 Dark Pad */      2.5f, /* 25 Flute */        3.0f, /* 26 Pan Flute */     1.0f, /* 27 Accordion */
+      2.5f, /* 28 Pizzicato */     3.0f, /* 29 Horn Section */  -0.8f, /* 30 Horn Stab */    -0.7f, /* 31 Toy Bells */
 };
 _Static_assert(sizeof JV_TRIM / sizeof JV_TRIM[0] == sizeof JV_PROG / sizeof JV_PROG[0], "a trim for every program");
 static const float JV_FOOT[9] = {0.5f, 1.5f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 8.0f};   /* the drawbars' pitches */
@@ -1879,26 +1896,40 @@ static void jv_release(snd_t *s, snd_jvv_t *v)
         fm_release(s, &v->fm);
 }
 
-/* 0.24.0: the orchestra hit. Each note its players (the recording nearest it, moved a few semitones); the low strings,
- * tuba, timpani, bass drum and cymbals once a chord, under its lowest note, whatever order its notes come in. */
-#define ORCH_LOW 1.15f                           /* the low against a note's players */
-static void orch_sound(const snd_t *s, snd_jvs_t *m, int k, float semi)
+/* A recording in a player, moved semi semitones: a sampler slot, or none if the slot is empty */
+static void rec_sound(const snd_t *s, snd_jvs_t *m, int slot, float semi)
 {
-    m->slot = (uint8_t)(SNDK_ORCH + k);
+    m->slot = (uint8_t)slot;
     m->d = snd_slot_get(s, m->slot);
     m->ip = 0;
     m->fp = 0.0f;
+    m->from = m->to = 0;
     if (m->d && (!m->d->pcm || m->d->frames < 4 || !m->d->rate))
         m->d = 0;
     m->step = m->d ? (float)m->d->rate * s->inv * exp2f(semi / 12.0f) : 0.0f;
 }
 
+/* 0.32.0: a recorded lead's note: the recording nearest it; a held one goes round its loop (made without a seam) */
+static void rec_on(snd_t *s, snd_jvv_t *v, int set)
+{
+    const snd_rec_t *z = SND_LEADS[set];
+    int k = 0;
+    while (k < 3 && 2 * v->note > z[k].note + z[k + 1].note)
+        k++;
+    rec_sound(s, &v->sm[0], SNDK_LEADS + 4 * set + k, (float)(v->note - z[k].note));
+    if (v->sm[0].d && z[k].to > z[k].from && z[k].to < v->sm[0].d->frames)
+        v->sm[0].from = z[k].from, v->sm[0].to = z[k].to;
+}
+
+/* 0.24.0: the orchestra hit. Each note its players (the recording nearest it, moved a few semitones); the low strings,
+ * tuba, timpani, bass drum and cymbals once a chord, under its lowest note, whatever order its notes come in. */
+#define ORCH_LOW 1.15f                           /* the low against a note's players */
 static void orch_on(snd_t *s, snd_jvv_t *v)
 {
     const int k = v->note < 56 ? 0 : v->note < 64 ? 1 : 2, under = (v->note + 60 - 52 + 6) % 12 - 6;
     snd_jvs_t *low = &v->sm[1];
-    orch_sound(s, &v->sm[0], 1 + k, (float)(v->note - (52 + 8 * k)));
-    orch_sound(s, low, 0, (float)under);         /* (its own octave: E1 and E2, up to six semitones off) */
+    rec_sound(s, &v->sm[0], SNDK_ORCH + 1 + k, (float)(v->note - (52 + 8 * k)));
+    rec_sound(s, low, SNDK_ORCH, (float)under);  /* (its own octave: E1 and E2, up to six semitones off) */
     for (int i = 0; i < SND_JV_NV; i++) {        /* (a note of the same chord has it already: 30 ms) */
         snd_jvv_t *o = &s->jv[i];
         snd_jvs_t *h = &o->sm[1];
@@ -1916,7 +1947,7 @@ static void orch_on(snd_t *s, snd_jvv_t *v)
     }
 }
 
-static float orch_run(snd_jvs_t *m, float fac)   /* a recorded sound's next frame (four points, a cubic) */
+static float rec_run(snd_jvs_t *m, float fac)   /* a recorded sound's next frame (four points, a cubic) */
 {
     const int16_t *p;
     float a, b, c, d, t, y;
@@ -1934,6 +1965,8 @@ static float orch_run(snd_jvs_t *m, float fac)   /* a recorded sound's next fram
     adv = (uint32_t)m->fp;
     m->fp -= (float)adv;
     m->ip += adv;
+    if (m->to && m->ip >= m->to)
+        m->ip = m->from + (m->ip - m->to) % (m->to - m->from);
     if (m->ip >= m->d->frames)
         m->d = 0;
     return y * (1.0f / 32768.0f);
@@ -2012,6 +2045,8 @@ static void jv_on(snd_t *s, int ch, int note, int vel)
     v->sm[0].d = v->sm[1].d = 0;
     if (p->kind == JK_ORCH)
         orch_on(s, v);
+    if (p->kind == JK_REC)
+        rec_on(s, v, p->fm);
     if (p->kind == JK_FM) {                      /* (its own envelopes; the operators from the program) */
         static const uint8_t ad[4] = {64, 64, 64, 64};
         snd_dx7_t d;
@@ -2055,7 +2090,9 @@ static float jv_voice(snd_t *s, snd_jvv_t *v, float rot)
     if (p->kind == JK_FM)
         x = fm_voice(s, &v->fm, (s->jvp[ch].bend + vib) * (1.0f / 12.0f), 0.0f) * (0.8f / FM_GAIN);
     else if (p->kind == JK_ORCH)
-        x = orch_run(&v->sm[0], fac) + ORCH_LOW * orch_run(&v->sm[1], fac);
+        x = rec_run(&v->sm[0], fac) + ORCH_LOW * rec_run(&v->sm[1], fac);
+    else if (p->kind == JK_REC)
+        x = 2.0f * rec_run(&v->sm[0], fac);
     else if (p->kind == JK_ORGAN) {
         f = v->f0 * fac;
         for (int k = 0; k < 9; k++) {
@@ -2136,7 +2173,7 @@ static float jv_voice(snd_t *s, snd_jvv_t *v, float rot)
     v->click *= v->cdec;
     v->last = x;
     if (p->kind == JK_FM ? !v->fm.on && fabsf(v->click) < 1e-5f
-                         : ((v->ast == 3 && v->amp < 1e-4f) || (p->kind == JK_ORCH && !v->sm[0].d && !v->sm[1].d)) &&
+                         : ((v->ast == 3 && v->amp < 1e-4f) || (p->kind >= JK_ORCH && !v->sm[0].d && !v->sm[1].d)) &&
                                fabsf(v->click) < 1e-5f)
         v->on = 0, v->last = v->click = 0.0f;
     return x;
