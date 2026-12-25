@@ -125,36 +125,42 @@ you saw where it failed. (The old step numbers are in brackets, for older messag
      reports the touch and the let-go together, so the page can't tell a held finger. To play them held, use
      pads A01 and A02. A tap on PANIC stops every note.
  S3. The stutter while tweaking: STILL OPEN. (0.10.2 fixed something else: a control turned over a bar line played
-     the first beat again. You heard the two apart, 2026-12-24.) Do a) to g), with 0.10.2 or later:
-       a) Turn a control on another plugin, or an MPC track's own setting, while GEN-1 plays: does GEN-1
-          stutter then too? (If yes, the cause is on the MPC's side.)
-       b) SETUP: Timing = Queue instead of Direct: less stutter, the same, or more?
-       c) Does it happen by touch, with a Q-Link, or both?
-       d) Do all parts stutter at once, or do some notes come out doubled or cut short? Which control makes
-          it worst?
-       e) (0.10.1) Which half of it is it? Play GEN-1 with the MPC's metronome (or a plain MPC drum track) on, and
-          for half a minute each:
-            1. DRUMS, GRID page: tap through the lanes. The plugin tells the MPC "my page changed", the music stays
-               the same.
-            2. Drums dens: the bar playing is made again, no such message.
-            3. A knob on another plugin: neither.
-          Which of them stutters, and does the metronome stutter too? Yes: the whole MPC stalls. No: only GEN-1's
-          notes come late or double; then try Timing = Queue. (Not Style for this: it does both.)
-       f) (0.10.1) The test build. The same plugin without the message "my page changed" (sent up to once a second
-          after a lane, style, genre, Band, instrument or pad, never for a plain knob). Worth it above all if e) 1
-          stutters:
+     the first beat again. You heard the two apart, 2026-12-24.) New in 0.10.7: the report does the noting. It keeps
+     what you turned and when, every gap between the MPC's audio blocks, how long GEN-1 itself took, and when it told
+     the MPC "my page changed" (audioMasterUpdateDisplay). All you have to do is listen:
+       a) Install 0.10.7 (the normal build), load the project where it stutters, turn the MPC's metronome on, and leave
+          Report = On and Timing = Direct.
+       b) Do these plays one after the other, half a minute each, pressing Stop in between. Turn ONE thing per play:
+            1. Nothing at all.
+            2. The control that makes it stutter most.
+            3. Drums dens (the bar playing is made again; no "my page changed").
+            4. DRUMS, GRID page: tap through the lanes ("my page changed"; the music stays the same).
+            5. A knob on another plugin.
+            6. Play 2 again with Timing = Queue. Set it back to Direct afterwards.
+       c) After the last Stop wait 3 s and send me "GEN-1 report.txt" from the plugin's folder on the stick. It keeps
+          the last 8 plays. With it, for each play: did GEN-1 stutter, and did the METRONOME stutter with it? (The
+          report can't hear that, and it is what proves its verdict right or wrong.)
+       d) If you want to look yourself: the top of the file, "STUTTER LOG", has one verdict per play:
+            THE WHOLE MPC STALLED: its sound stopped, the metronome with it.
+            ONLY GEN-1'S NOTES WERE LATE: the MPC's sound went on, but it ran GEN-1 late.
+            ONLY GEN-1 DROPPED OUT: the song went on without it.
+            NOTHING LATE: every note left GEN-1 on time; a stutter you heard came after that, in how the MPC takes
+              the notes in.
+          Under the plays: what was going on in the second before the gaps (the controls you turned, page refreshes,
+          the report being written), then everything in time order.
+       e) The stutter test build, only if play 4 stuttered, or if the report counts page refreshes before most of the
+          gaps. It is the same plugin, with the same log, without the message "my page changed":
             1. Save the project and power off. On the stick, in "grumo - VST - GEN-1 Port Test/VST", keep
                gen1-porttest-arm32.so somewhere safe and put the file of the same name from "Stutter test build" in
                its place. Start and load the same project: SETUP's Status says "OK, test".
-            2. e) 1 again: gone, less, or the same?
+            2. Plays 2 and 4 again, and the report: gone, less, or the same?
             3. Check that nothing goes stale: a style changed with a pad (A06 / A07) lights its tile and moves the
                genre picker; a genre changes the tiles; Band lights the part switches; an instrument on SOUNDS
                shows its own names and values; the Q-Links follow; the MPC's preset list still opens, lists GEN-1's
                presets (and yours from the app), loads one and shows its name.
           Then put the normal file back, whatever you find, and tell me.
-       g) Once it has stuttered, press Stop, wait 3 s (Report = On, the default) and send me "GEN-1 report.txt": its
-          "time spent per block" (worst) says whether the plugin itself took too long (a block is 2.9 ms; it was
-          0.229 ms before; I expect well under 1 ms even while a control turns).
+       f) Only if the report counts "this report being written" before most of the gaps: play 2 again with Report =
+          Off. Stop, set Report = On, wait 3 s (the log goes on without the file, so that play is in it too).
  S4. Fill type, density above 64 and the JV-1010 velocities: done (2026-12-13), all as expected.
  S5. The new pages (was S11). Change a few controls on each while playing: each does what the same control
      does in the app.
@@ -346,7 +352,8 @@ Plugin page
   CV slot    1..8, CV level 25/50/100 %, CV time 2/4/8/16 s: the ramp's slot, height and length
              (unused while Ramp is off)
   Report     On: the plugin writes "GEN-1 report.txt" into its own folder on the stick every 2 s
-             (ports, timing numbers, CV findings, what the MPC did with saving and presets)
+             (0.10.7: the stutter log first; then ports, timing numbers, CV findings, what the MPC did
+             with saving and presets)
   Source     GEN-1 (the generator, the default) or Test (the fixed pattern)
   Style, Key, Scale, Seed, Band   GEN-1's, as in the app (0.5.2: styles by a short name of 12
              characters at most, e.g. "Nep. T-click" for Neptunes Tongue-click; the report uses the full ones).
@@ -487,7 +494,10 @@ report's "pads:" line says how many came back). Nothing on the page changes;
 over into the next, short sliding notes, and vibrato on the mod wheel (CC 1), so a synth on the lead's track needs its
 mod wheel set to vibrato. The lead's Flair sets how much, 0 for none;
 0.10.6 (app 0.29.0's generator) in those styles the vibrato comes in later, swells and eases off, mostly on the notes the
-line comes to rest on, and the last bar of a phrase ends on a held note. Nothing on the page changes.
+line comes to rest on, and the last bar of a phrase ends on a held note. Nothing on the page changes;
+0.10.7 the report starts with a stutter log (S3): the controls turned, the gaps between audio blocks, the page
+refreshes, and a verdict for each of the last 8 plays. In the stutter test build too. The generator and the page are
+those of 0.10.6, and saved projects load as before.
 
 Remove
 ------

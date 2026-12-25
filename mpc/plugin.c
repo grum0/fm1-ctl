@@ -31,6 +31,7 @@
 #include <time.h>
 
 #include "bridge.h"
+#include "stutter.h"
 #include "presets.h"
 #include "cv.h"
 #include "gen.h"            /* (app/: the style count and names) */
@@ -433,6 +434,7 @@ enum {
     S_SND_SENT,                            /* 0.5.8: instrument controls sent */
     S_REPORTED,                            /* 0.5.9: display updates asked of the host (0.10.1: or left out) */
     S_PAD_ECHO,                            /* 0.10.4: its own notes that came back as incoming MIDI (ignored) */
+    S_POS,                                 /* 0.10.7: the song's position, quarter notes x 100 (the last one played) */
     NSTAT
 };
 
@@ -445,6 +447,8 @@ typedef struct {
     tp_state tp;
     out_t out;
     int32_t st[NSTAT];
+    int64_t load_us;            /* 0.10.7: when it was loaded: the stutter log's times count from here */
+    slog slog;                  /* 0.10.7: what happened when, for the report (stutter.h) */
     /* audio thread only */
     float env, phase;           /* blip */
     double last_ppq, last_blk, last_tempo;
@@ -719,6 +723,7 @@ static void all_off_now(Inst *s)
     out_flush_now(&s->out, s->ev, n);
     xp_reset(&s->xp);
     st_set(s, S_PLAYING, 0);
+    sl_end(&s->slog);
 }
 
 /* ---- audio thread ---- */
@@ -728,6 +733,8 @@ static int32_t to_i32(double v)
 {
     return !(v > -2e9) ? (v == v ? -2000000000 : 0) : v >= 2e9 ? 2000000000 : (int32_t)v;
 }
+
+static int64_t ts_us(const struct timespec *t) { return (int64_t)t->tv_sec * 1000000 + t->tv_nsec / 1000; }
 
 static void measure(Inst *s, const xp_time *t, int frames, int flags)
 {
@@ -758,9 +765,16 @@ static void measure(Inst *s, const xp_time *t, int frames, int flags)
             st_inc(s, S_PPQ_N);
         }
     }
+    /* 0.10.7: and how far it lies past the last block's end, jumps and all (the stutter log: did the song go on?) */
+    const double jump = playing && s->last_ok && !(flags & (XP_START | XP_WRAP))
+        ? (t->ppq - (s->last_ppq + s->last_blk)) / s->last_tempo * 60e6 : 0.0;
+    if (playing)
+        st_set(s, S_POS, to_i32(t->ppq * 100.0));
     /* the callback's timing: the time since the last call against the last block's length */
     struct timespec now;
     if (clock_gettime(CLOCK_MONOTONIC, &now) == 0) {
+        sl_block(&s->slog, (double)(ts_us(&now) - s->load_us), frames, s->sr, (flags & XP_START) != 0, (flags & XP_STOP) != 0,
+                 st_get(s, S_POS), jump);
         if (playing && s->ts_ok && s->last_ok && !(flags & XP_START)) {
             double dt = (double)(now.tv_sec - s->last_ts.tv_sec) * 1e6 + (double)(now.tv_nsec - s->last_ts.tv_nsec) / 1e3;
             double want = s->last_blk / s->last_tempo * 60.0 * 1e6;
@@ -1332,6 +1346,10 @@ static void process_replacing(AEffect *e, float **in, float **out, int32_t frame
     s->clock_ns += (int64_t)((double)frames * 1e9 / s->sr);
     struct timespec done;
     if (s->ts_ok && st_get(s, S_PLAYING) && clock_gettime(CLOCK_MONOTONIC, &done) == 0) {
+        int ons = 0;                            /* (0.10.7: the stutter log: the notes this block sent) */
+        for (int i = 0; i < n; i++)
+            ons += (s->ev[i].st & 0xF0) == 0x90 && s->ev[i].vel;
+        sl_done(&s->slog, (double)(ts_us(&done) - s->load_us), ons, count_get(&s->out.failed) + count_get(&s->out.dropped));
         int32_t us = (int32_t)((done.tv_sec - s->last_ts.tv_sec) * 1000000L + (done.tv_nsec - s->last_ts.tv_nsec) / 1000L);
         st_mean_add(s, S_CPU_SUM, S_CPU_N, us);
         if (us > st_get(s, S_CPU_MAX)) st_set(s, S_CPU_MAX, us);
@@ -1345,11 +1363,20 @@ static void process_acc(AEffect *e, float **in, float **out, int32_t frames)
 
 /* ---- worker thread: CV and the report ---- */
 
+static void param_text_of(Inst *s, int i, int k, int of, char *dst);
+
 static long ms_now(void)
 {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (long)t.tv_sec * 1000L + t.tv_nsec / 1000000L;
+}
+
+static int64_t us_now(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return ts_us(&t);
 }
 
 static void sleep_ms(int ms)
@@ -1391,9 +1418,196 @@ typedef struct {
     long play_age[4];               /*        and how old the counter was at Play, ms */
     int plays;
     long tx_age;                    /*        how old play_tx0 was when the play began, ms */
+    sl_view log;                    /* 0.10.7: the stutter log's lists */
 } worker_t;
 
 static const char *err_text(int e) { return e ? strerror(-e) : "none"; }
+
+/* ---- the stutter log in the report (0.10.7) ---- */
+
+/* " 128.40  5.2 ": seconds since the plugin loaded, the song's bar.beat in 4/4 ("-": stopped) */
+static void log_when(FILE *f, uint32_t at, int32_t pos)
+{
+    char b[24] = "-";
+    if (pos >= 0)
+        snprintf(b, sizeof b, "%d.%d", (int)(pos / 400) + 1, (int)(pos / 100 % 4) + 1);
+    fprintf(f, "%9.2f %7s  ", at / 1000.0, b);
+}
+
+static void log_name(FILE *f, int par, int aux)
+{
+    if (par == NPAR)
+        fprintf(f, "Preset");
+    else if (par >= P_SND0 && par <= P_SND_LAST && par - P_SND0 < g_snd_n[aux % NINST])
+        fprintf(f, "%s (%s %s)", PAR_NAME[par], INST[aux % NINST].name, g_snd[aux % NINST][par - P_SND0].name);
+    else if (par >= P_GON0 && par <= P_GOFF_LAST)
+        fprintf(f, "Grid %s %s", gen_lane_name(aux), PAR_NAME[par]);
+    else if (par >= 0 && par < NPAR)
+        fprintf(f, "%s", PAR_NAME[par]);
+}
+
+static void log_value(Inst *s, FILE *f, int par, int aux, int k)
+{
+    char b[STR_MAX + 1] = "";
+    if (par == NPAR)
+        snprintf(b, sizeof b, "%s", prog_name(s, k));
+    else if (par >= 0 && par < NPAR)
+        param_text_of(s, par, k, aux, b);
+    fprintf(f, "%s", b);
+}
+
+static void log_play(FILE *f, const int32_t *play, uint32_t now, int going)
+{
+    int32_t p[PL_COUNT];
+    for (int i = 0; i < PL_COUNT; i++)
+        p[i] = pl_get(play, i);
+    const uint32_t end = p[PL_END] ? (uint32_t)p[PL_END] : going ? now : 0u;
+    fprintf(f, "Play %d (", p[PL_NO]);
+    if (end)
+        fprintf(f, "%.1f s ", (end - (uint32_t)p[PL_AT]) / 1000.0);
+    fprintf(f, "from %.2f, %d notes): ", (uint32_t)p[PL_AT] / 1000.0, p[PL_NOTES]);
+    const double blk = p[PL_BLOCK] / 1000.0;
+#define BAR(x) (int)(p[x] / 400) + 1, (int)(p[x] / 100 % 4) + 1
+    switch (sl_verdict(p)) {
+    case SV_FAST:
+        fprintf(f, "faster than real time (a bounce): nothing to judge.\n");
+        return;
+    case SV_STALL:
+        fprintf(f, "THE WHOLE MPC STALLED. Its sound stopped ");
+        if (p[PL_LOST_N] == 1)
+            fprintf(f, "once, for");
+        else
+            fprintf(f, "%d times, %.1f ms in all, the longest", p[PL_LOST_N], p[PL_LOST_US] / 1000.0);
+        fprintf(f, " %.1f ms (at %.2f, bar %d.%d).\n", p[PL_LOST_MAX] / 1000.0, (uint32_t)p[PL_LOST_AT] / 1000.0,
+                BAR(PL_LOST_POS));
+        break;
+    case SV_SKIP:
+        fprintf(f, "ONLY GEN-1 DROPPED OUT. The song went on without it %d time%s, %.1f ms in all.\n", p[PL_SKIP_N],
+                p[PL_SKIP_N] == 1 ? "" : "s", p[PL_SKIP_US] / 1000.0);
+        break;
+    case SV_LATE:
+        fprintf(f, "ONLY GEN-1'S NOTES WERE LATE. The MPC's sound went on, but it ran GEN-1 late %d time%s.\n",
+                p[PL_LATE_N], p[PL_LATE_N] == 1 ? "" : "s");
+        break;
+    default:
+        fprintf(f, p[PL_LATE_N] ? "NO NOTE LATE. The MPC ran GEN-1 late, but no note fell in it.\n"
+                                : "NOTHING LATE. The MPC ran GEN-1 on time and every note left on time.\n");
+        fprintf(f, "    If you heard a stutter in this play, it came after GEN-1 had sent the notes: how the MPC took "
+                   "them in, or the synth.\n");
+        break;
+    }
+    if (p[PL_LATE_N])
+        fprintf(f, "    Late, then caught up: %d time%s, %.1f ms at the most (at %.2f, bar %d.%d); %d notes in it.\n",
+                p[PL_LATE_N], p[PL_LATE_N] == 1 ? "" : "s", p[PL_LATE_US] / 1000.0, (uint32_t)p[PL_LATE_AT] / 1000.0,
+                BAR(PL_LATE_POS), p[PL_LATE_NOTES]);
+    fprintf(f, "    Longest time between two blocks: %.1f ms (a block is %.1f; at %.2f, bar %d.%d).\n    GEN-1's own work: "
+               "%.2f ms at the most (at %.2f, bar %d.%d)%s.\n", p[PL_GAP_US] / 1000.0, blk,
+            (uint32_t)p[PL_GAP_AT] / 1000.0, BAR(PL_GAP_POS), p[PL_OWN_US] / 1000.0,
+            (uint32_t)p[PL_OWN_AT] / 1000.0, BAR(PL_OWN_POS),
+            p[PL_OWN_US] > p[PL_BLOCK] ? ", LONGER THAN A BLOCK: it can be the cause" :
+            p[PL_OWN_US] > p[PL_BLOCK] / 2 ? ", more than half a block" : "");
+#undef BAR
+    if (p[PL_FAIL])
+        fprintf(f, "    %d messages didn't get out (see \"MIDI out\").\n", p[PL_FAIL]);
+}
+
+static void write_log(Inst *s, FILE *f, const sl_view *v)
+{
+    const slog *l = &s->slog;
+    const uint32_t now = (uint32_t)((us_now() - s->load_us) / 1000);
+    fprintf(f, "STUTTER LOG (times: seconds since the plugin loaded, now %.2f; then the song's bar.beat in 4/4)\n\n",
+            now / 1000.0);
+    /* the plays, the last one first */
+    int newest = 0, any = 0;
+    for (int i = 0; i < SL_PLAYS; i++)
+        if (pl_get(l->play[i], PL_NO) > newest)
+            newest = pl_get(l->play[i], PL_NO);
+    for (int no = newest; no > 0 && no > newest - SL_PLAYS; no--, any = 1)
+        log_play(f, l->play[(no - 1) % SL_PLAYS], now, no == newest && st_get(s, S_PLAYING));
+    if (!any)
+        fprintf(f, "No play yet.\n");
+    /* what came before the gaps */
+    sv_near near[24];
+    int gaps, refresh, writing;
+    int nn = sl_near(v, near, 24, &gaps, &refresh, &writing);
+    if (nn > 6)
+        nn = 6;
+    if (gaps) {
+        fprintf(f, "\nIn the second before the %d gap%s below: ", gaps, gaps == 1 ? "" : "s");
+        for (int i = 0; i < nn; i++) {
+            fprintf(f, "%s", i ? ", " : "");
+            log_name(f, near[i].par, near[i].aux);
+            fprintf(f, " %d", near[i].n);
+        }
+        fprintf(f, "%s; page refresh %d; this report being written %d.\n", nn ? "" : "no control turned", refresh, writing);
+    }
+    if (v->wr_n)
+        fprintf(f, "%sWriting this report took %d ms at the most (%d times).\n", gaps ? "" : "\n", v->wr_ms, v->wr_n);
+    const uint32_t lost = __atomic_load_n(&l->lost, __ATOMIC_RELAXED);
+    if (lost || v->chg_lost)
+        fprintf(f, "Lines left out, too many at once: %u events, %u changes.\n", (unsigned)lost, (unsigned)v->chg_lost);
+
+    /* the three lists as one, in time order, the newest last */
+    fprintf(f, "\n  seconds     bar  what\n");
+    uint32_t e = v->ev_n > SV_EVS ? v->ev_n - SV_EVS : 0, r = v->run_n > SV_RUNS ? v->run_n - SV_RUNS : 0,
+             t = v->told_n > SV_TOLD ? v->told_n - SV_TOLD : 0;
+    while (e != v->ev_n || r != v->run_n || t != v->told_n) {
+        const uint32_t ea = e != v->ev_n ? v->ev[e % SV_EVS].at : UINT32_MAX,
+                       ra = r != v->run_n ? v->run[r % SV_RUNS].at : UINT32_MAX,
+                       ta = t != v->told_n ? v->told[t % SV_TOLD].at : UINT32_MAX;
+        if (r != v->run_n && ra <= ea && ra <= ta) {
+            const sv_run *x = &v->run[r++ % SV_RUNS];
+            log_when(f, x->at, x->pos);
+            log_name(f, x->par, x->aux);
+            fprintf(f, ": ");
+            log_value(s, f, x->par, x->aux, x->from);
+            fprintf(f, " > ");
+            log_value(s, f, x->par, x->aux, x->to);
+            if (x->n > 1)
+                fprintf(f, " (%d changes in %.1f s)", x->n, (x->end - x->at) / 1000.0);
+            fprintf(f, "\n");
+        } else if (t != v->told_n && ta <= ea) {
+            const sv_told *x = &v->told[t++ % SV_TOLD];
+            log_when(f, x->at, x->pos);
+            fprintf(f, "told the MPC: ");
+            for (int i = 0; i < 3 && i < x->n; i++) {
+                fprintf(f, "%s%s ", i ? ", " : "", PAR_NAME[x->par[i]]);
+                log_value(s, f, x->par[i], par_get(s, P_SND_INST), x->val[i]);
+            }
+            if (x->n > 3)
+                fprintf(f, " and %d more", x->n - 3);
+            fprintf(f, " (%.1f ms)", x->auto_us / 1000.0);
+            if (x->upd == 1)
+                fprintf(f, " + PAGE REFRESH, audioMasterUpdateDisplay (%.1f ms)", x->upd_us / 1000.0);
+            else if (x->upd == 2)
+                fprintf(f, " (page refresh left out: the stutter test build)");
+            fprintf(f, "\n");
+        } else {
+            const int wr = v->ev_wr[e % SV_EVS];
+            const sl_ev *x = &v->ev[e++ % SV_EVS];
+            log_when(f, x->at, x->pos);
+            switch (x->kind) {
+            case SL_START: fprintf(f, "--- play %d ---\n", x->gap); break;
+            case SL_STOP: fprintf(f, "--- stop ---\n"); break;
+            case SL_OWN:
+                fprintf(f, "GEN-1's own work took %.2f ms of a %.1f ms block (%d notes)\n", x->own / 1000.0,
+                        x->gap / 1000.0, x->notes);
+                break;
+            default:
+                fprintf(f, "GAP: %.1f ms between two blocks; ", x->gap / 1000.0);
+                if (x->kind == SL_LATE)
+                    fprintf(f, "%.1f ms late, caught up after %d ms, %d notes late", x->late / 1000.0, x->ms, x->notes);
+                else
+                    fprintf(f, "%s %.1f ms", x->kind == SL_LOST ? "the MPC's sound stopped for" :
+                            "the song went on without GEN-1 for", x->late / 1000.0);
+                fprintf(f, " (GEN-1's own work around it %.2f ms%s)\n", x->own / 1000.0,
+                        wr ? "; this report was being written" : "");
+                break;
+            }
+        }
+    }
+    fprintf(f, "\n");
+}
 
 static void write_report(Inst *s, worker_t *w, long uptime_ms)
 {
@@ -1406,6 +1620,8 @@ static void write_report(Inst *s, worker_t *w, long uptime_ms)
     fprintf(f, "GEN-1 Port Test %s report (rewritten every 2 s while Report is On)\n", PT_VERSION_TEXT);
     fprintf(f, "plugin running for %ld s; page updates %s: %d\n\n", uptime_ms / 1000,
             PT_DISPLAY ? "asked of the MPC" : "left out (the stutter test build)", st_get(s, S_REPORTED));
+    write_log(s, f, &w->log);
+    fprintf(f, "THE REST\n");
     fprintf(f, "MIDI out: %s", o->seq ? "open" : "NOT OPEN");
     if (o->seq)
         fprintf(f, ", ALSA client %d \"GEN-1 Test\", ports All=%d A=%d B=%d C=%d D=%d, queue %d\n", o->client,
@@ -1571,26 +1787,42 @@ static int shown(Inst *s, int i)
  * the value). */
 static _Thread_local int t_echo;
 
-static void report_params(Inst *s, long now, long *upd_at)
+static void report_params(Inst *s, long now, long *upd_at, sl_view *v)
 {
     int any = 0;
+    sv_told told = { 0 };                       /* (0.10.7: for the stutter log) */
+    const int64_t t0 = us_now();
     for (int i = 0; i < NPAR; i++) {
         if (i == P_STATUS || g_steps[i] < 2)
             continue;
-        const int v = shown(s, i);
+        const int k = shown(s, i);
         int last = __atomic_load_n(&s->rep[i], __ATOMIC_RELAXED);
-        if (v != last && __atomic_compare_exchange_n(&s->rep[i], &last, v, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+        if (k != last && __atomic_compare_exchange_n(&s->rep[i], &last, k, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
             t_echo = 1;
-            s->master(&s->fx, audioMasterAutomate, i, 0, NULL, (float)v / (float)(g_steps[i] - 1));
+            s->master(&s->fx, audioMasterAutomate, i, 0, NULL, (float)k / (float)(g_steps[i] - 1));
             t_echo = 0;
             any = 1;
+            if (told.n < 3) {
+                told.par[told.n] = i;
+                told.val[told.n] = k;
+            }
+            told.n++;
         }
     }
+    const int64_t t1 = any ? us_now() : t0;
     if (any && now - *upd_at >= 1000) {
         if (PT_DISPLAY)
             s->master(&s->fx, audioMasterUpdateDisplay, 0, 0, NULL, 0.0f);
         *upd_at = now;
         st_inc(s, S_REPORTED);
+        told.upd = PT_DISPLAY ? 1 : 2;
+        told.upd_us = sl_us((double)(us_now() - t1));
+    }
+    if (any) {
+        told.at = (uint32_t)((t0 - s->load_us) / 1000);
+        told.pos = st_get(s, S_PLAYING) ? st_get(s, S_POS) : -1;
+        told.auto_us = sl_us((double)(t1 - t0));
+        v->told[v->told_n++ % SV_TOLD] = told;
     }
 }
 
@@ -1697,19 +1929,24 @@ static void *worker(void *arg)
             ramp_off(w);
         }
 
+        sl_drain(&s->slog, &w->log);        /* (0.10.7) */
         if (par_get(s, P_REPORT) && s->report_path[0] && now >= next_report && reports(s)) {
+            const int64_t w0 = us_now();
             write_report(s, w, now - t0);
             next_report = now + 2000;
+            sl_wrote(&w->log, (uint32_t)((w0 - s->load_us) / 1000), (uint32_t)((us_now() - s->load_us) / 1000));
         }
-        report_params(s, now, &upd_at);     /* (0.5.9) */
+        report_params(s, now, &upd_at, &w->log);    /* (0.5.9) */
         for (int r = 0; r < 5 && !__atomic_load_n(&s->stop, __ATOMIC_RELAXED); r++) {
             sleep_ms(20);                   /* (0.6.7: values every 20 ms, so a pad's light follows the pad; the rest
                                              * of this loop still runs every 100 ms) */
-            report_params(s, ms_now(), &upd_at);
+            sl_drain(&s->slog, &w->log);
+            report_params(s, ms_now(), &upd_at, &w->log);
         }
     }
     ramp_off(w);
     cv_close(&w->w);
+    sl_drain(&s->slog, &w->log);
     if (par_get(s, P_REPORT) && s->report_path[0] && reports(s))
         write_report(s, w, ms_now() - t0);
     return NULL;
@@ -1762,6 +1999,17 @@ static void mom_write(Inst *s, int i, int k)
     par_set(s, i, k);
 }
 
+/* 0.10.7: a parameter the MPC changed (NPAR: a preset it picked), for the stutter log: any thread, no lock. */
+static void note_change(Inst *s, int i, int from, int to)
+{
+    struct timespec t;
+    if (clock_gettime(CLOCK_MONOTONIC, &t) != 0)
+        return;
+    const int aux = i >= P_SND0 && i <= P_SND_LAST ? par_get(s, P_SND_INST) % NINST     /* (whose control, whose step) */
+                    : i >= P_GON0 && i <= P_GOFF_LAST ? par_get(s, P_GRID_LANE) % GEN_NLANES : 0;
+    sl_change(&s->slog, (uint32_t)((ts_us(&t) - s->load_us) / 1000), st_get(s, S_PLAYING) ? st_get(s, S_POS) : -1, i, aux, from, to);
+}
+
 static void set_parameter(AEffect *e, int32_t i, float v)
 {
     Inst *s = self(e);
@@ -1787,6 +2035,8 @@ static void set_parameter(AEffect *e, int32_t i, float v)
     }
     __atomic_store_n(&s->rep[i], k, __ATOMIC_RELAXED);   /* (0.5.9: the host knows this one) */
     if (i == P_HOLD || i == P_DROP) {
+        if (k != par_get(s, i))
+            note_change(s, i, par_get(s, i), k);
         mom_write(s, i, k);
         return;
     }
@@ -1794,6 +2044,8 @@ static void set_parameter(AEffect *e, int32_t i, float v)
         __atomic_store_n(&s->touch_panic, 1, __ATOMIC_RELAXED);   /* (0.6.8: a press shorter than a block counts too) */
     if (k == shown(s, i) && k != par_get(s, i))
         return;     /* (0.6.7: a pad's light coming back later than the report: not a value) */
+    if (k != par_get(s, i) && !(i >= P_GSTYLE0 && i <= P_GSTYLE_LAST && (k < 1 || k > g_cat_n[i - P_GSTYLE0])))
+        note_change(s, i, par_get(s, i), k);    /* (0.10.7) */
     if (i == P_BAND && k != par_get(s, P_BAND))
         set_on_mask(s, BAND_PARTS[k % 5]);     /* (0.5.5: Band is a shortcut: it sets the seven parts' switches) */
     if (i >= P_GSTYLE0 && i <= P_GSTYLE_LAST && k != par_get(s, i)) {
@@ -1853,16 +2105,16 @@ static float get_parameter(AEffect *e, int32_t i)
     return (float)shown(s, i) / (float)(g_steps[i] - 1);   /* (0.6.7: as the page shows it) */
 }
 
-static void param_text(Inst *s, int i, char *dst)
+/* 0.10.7: value `k` of parameter `i`, as the page shows it; `of`: the instrument whose controls the Sound slots are */
+static void param_text_of(Inst *s, int i, int k, int of, char *dst)
 {
     char b[STR_MAX + 1];
-    int k = par_get(s, i);
     if (i >= P_GON0 && i <= P_GOFF_LAST) {      /* (0.6.2) */
         copy_str(dst, k ? (i >= P_GOFF0 ? "Out" : "On") : "-");
         return;
     }
     if (i >= P_SND0 && i <= P_SND_LAST) {        /* (0.5.8: the control's value, or its option's name) */
-        const int inst = par_get(s, P_SND_INST) % NINST, c = i - P_SND0;
+        const int inst = of % NINST, c = i - P_SND0;
         if (c >= g_snd_n[inst]) {
             snprintf(b, sizeof b, "-");
         } else {
@@ -2026,6 +2278,8 @@ static void param_text(Inst *s, int i, char *dst)
     }
     copy_str(dst, b);
 }
+
+static void param_text(Inst *s, int i, char *dst) { param_text_of(s, i, par_get(s, i), par_get(s, P_SND_INST), dst); }
 
 /* ---- saved state (0.4.0): the host's thread ----
  * Text, one "key=value" per line: the plugin's parameters by name ("plugin.Style=3"), the program, and every
@@ -2217,6 +2471,7 @@ static void set_program(Inst *s, int idx)
     st_set(s, S_PROG_ASKED, idx);
     if (idx < 0 || idx >= prog_count(s) || idx == s->program)
         return;
+    note_change(s, NPAR, s->program, idx);      /* (0.10.7) */
     s->program = idx;
     st_inc(s, S_PROG_SET);
     if (idx == 0)
@@ -2524,6 +2779,7 @@ __attribute__((visibility("default"))) AEffect *VSTPluginMain(audioMasterCallbac
     {
         struct timespec t;
         clock_gettime(CLOCK_MONOTONIC, &t);
+        s->load_us = ts_us(&t);                 /* (0.10.7) */
         s->rng = (uint32_t)t.tv_nsec * 2654435761u ^ (uint32_t)(uintptr_t)s;
         if (!s->rng)
             s->rng = 0x9E3779B9u;

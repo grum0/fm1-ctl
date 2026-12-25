@@ -1266,6 +1266,57 @@ int main(void)
     e->dispatcher(e, effGetParamDisplay, P_CV, 0, buf, 0.0f);
     CHECK(!strcmp(buf, "Ramp (n/a)"), "CV out text %s", buf);
 
+    int caught_up = 0;                          /* (a busy test machine can run the second into a stall of its own) */
+    /* 0.10.7: the stutter log: a play at real time, 3 s: a knob turned, then the host held up for 40 ms with the sound
+     * stopped; the next style by pad (told to the host, with a page refresh); then held up again, caught up by itself */
+    {
+        e->setParameter(e, P_SOURCE, 1.0f);
+        ti.flags = kVstTransportPlaying | kVstPpqPosValid | kVstTempoValid;
+        ti.tempo = 120.0;
+        const double q = 128.0 / 44100.0;
+        struct timespec at;
+        clock_gettime(CLOCK_MONOTONIC, &at);
+        double t = (double)at.tv_sec + (double)at.tv_nsec / 1e9;
+        const float d0 = e->getParameter(e, P_DDENS);
+        for (int b = 0; b < 1030; b++, t += q) {
+            if (b >= 250 && b < 300)
+                e->setParameter(e, P_DDENS, 0.2f + 0.01f * (float)(b - 250));
+            if (b == 310)
+                t += 0.040;                     /* (the sound stops: everything after it is later) */
+            if (b == 700) {
+                VstMidiEvent m;
+                memset(&m, 0, sizeof m);
+                m.type = kVstMidiType;
+                m.byteSize = sizeof m;
+                m.midiData[0] = (char)0x90;
+                m.midiData[1] = (char)(par_get(s, P_PAD_BASE) + PAD_NEXT);
+                m.midiData[2] = 100;
+                struct { VstEvents e; VstEvent *more[1]; } evs;
+                memset(&evs, 0, sizeof evs);
+                evs.e.numEvents = 1;
+                evs.e.events[0] = (VstEvent *)&m;
+                e->dispatcher(e, effProcessEvents, 0, 0, &evs.e, 0.0f);
+            }
+            const double due = t + (b == 800 ? 0.040 : 0.0);
+            at.tv_sec = (time_t)due;
+            at.tv_nsec = (long)((due - (double)at.tv_sec) * 1e9);
+            clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &at, NULL);
+            ti.ppqPos = pos;
+            e->processReplacing(e, NULL, out, 128);
+            pos += 128 * 120.0 / (60.0 * 44100.0);
+        }
+        ti.flags = kVstPpqPosValid | kVstTempoValid;
+        e->processReplacing(e, NULL, out, 128);
+        const int32_t *p = s->slog.play[(s->slog.no - 1) % SL_PLAYS];
+        CHECK(sl_verdict(p) == SV_STALL && p[PL_LOST_N] >= 1 && p[PL_LOST_US] > 25000 && p[PL_NOTES] > 0,
+              "the stutter log's play: verdict %d, stopped %d times (%d us), late %d times", sl_verdict(p), p[PL_LOST_N],
+              p[PL_LOST_US], p[PL_LATE_N]);
+        caught_up = p[PL_LATE_N];
+        e->setParameter(e, P_DDENS, d0);
+        e->setParameter(e, P_SOURCE, 0.0f);
+        e->processReplacing(e, NULL, out, 128);
+    }
+
     /* 0.4.1: a copy opened while another has the engine (a project loaded before the last one closed) */
     AEffect *e3 = VSTPluginMain(host);
     e3->dispatcher(e3, effOpen, 0, 0, NULL, 0.0f);
@@ -1285,15 +1336,27 @@ int main(void)
     FILE *f = path[0] ? fopen(path, "r") : NULL;
     CHECK(f != NULL, "report at '%s'", path);
     if (f) {
-        static char text[16384];
+        static char text[65536];
         size_t n = fread(text, 1, sizeof text - 1, f);
         text[n] = 0;
         fclose(f);
-        CHECK(strstr(text, "GEN-1 Port Test") && strstr(text, "starts 7, stops 7") && strstr(text, "CV out: Ramp (n/a)"),
+        CHECK(strstr(text, "GEN-1 Port Test") && strstr(text, "starts 8, stops 8") && strstr(text, "CV out: Ramp (n/a)"),
               "report contents:\n%s", text);
         CHECK(strstr(text, "Private") != NULL, "report says what it found of the Private port");
         CHECK(strstr(text, "state: saved 12 times, restored 14 (1 not ours, 12 reached the engine)") &&
               strstr(text, "GEN-1 page: swing 10"), "report's state lines:\n%s", text);
+        /* 0.10.7: the stutter log, before the rest */
+        const char *log = strstr(text, "STUTTER LOG"), *rest = strstr(text, "THE REST"), *knob = strstr(text, "  Drums dens: "),
+                   *gap = strstr(text, "GAP: "), *pad = strstr(text, "told the MPC: Style ");
+        CHECK(log && rest && log < rest && strstr(text, "THE WHOLE MPC STALLED. Its sound stopped ") &&
+                  strstr(text, "faster than real time (a bounce)") && knob && gap && pad && strstr(knob, " changes in ") &&
+                  strstr(text, "In the second before the ") && strstr(text, "the MPC's sound stopped for ") &&
+                  (!caught_up || strstr(text, "caught up after ")) && strstr(text, "Preset: "),
+              "the report's stutter log:\n%s", text);
+        CHECK(pad && strstr(pad, PT_DISPLAY ? " + PAGE REFRESH, audioMasterUpdateDisplay (" : "(page refresh left out") &&
+                  !strstr(text, PT_DISPLAY ? "left out: the stutter test build" : "+ PAGE REFRESH"), "its page refreshes:\n%s", text);
+        if (getenv("SHOW_REPORT"))
+            printf("%s", text);
         remove(path);
     }
     /* the first copy has closed: the new one takes the engine over, from its own state (here the defaults) */

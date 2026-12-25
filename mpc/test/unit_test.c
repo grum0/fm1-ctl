@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Host test for the MPC plugin's small pieces: the output delay ring, the CV helpers (ramp, message bytes, the
- * /proc byte counter) and the 16ths timing pattern. */
+ * /proc byte counter), the 16ths timing pattern and the stutter log. */
+#include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -12,6 +14,7 @@
 #include "../out.h"
 #include "../presets.h"
 #include "../ring.h"
+#include "../stutter.h"
 #include "../testpat.h"
 #include "../xport.h"
 
@@ -251,8 +254,228 @@ static void test_presets(void)
     rmdir(dir);
 }
 
+/* ---- the stutter log (0.10.7): a host made of times, with a sound card's buffer of `slack` us ---- */
+
+typedef struct {
+    slog l;
+    sl_view v;
+    double us, next, rate, slack, ppq_jump;  /* now; when the next block is due; the card's clock against ours */
+    unsigned r;
+    int own, ons;                            /* what GEN-1 takes for a block, the notes in each */
+    int32_t pos;
+} fake;
+
+static void fk_block(fake *h, int start, int stop)
+{
+    h->r = h->r * 1664525u + 1013904223u;
+    const double t = h->us > h->next ? h->us : h->next;             /* (never before it is due) */
+    h->us = t + (h->r >> 8) % 900;                                  /* (up to 0.9 ms of jitter, as on the Live II) */
+    sl_block(&h->l, h->us, 128, 44100.0, start, stop, h->pos, h->ppq_jump);
+    h->ppq_jump = 0.0;
+    h->us += h->own;
+    sl_done(&h->l, h->us, h->ons, 0);
+    h->next += 128e6 / 44100.0 * h->rate;
+    h->pos++;
+    sl_drain(&h->l, &h->v);
+}
+/* the host is held up for `us`: its buffer covers `slack` of it, and the sound stops for the rest */
+static void fk_hold(fake *h, double us)
+{
+    h->us += us;
+    if (h->us - h->next > h->slack)
+        h->next = h->us - h->slack;
+}
+static void fk_play(fake *h, int blocks)
+{
+    for (int i = 0; i < blocks; i++)
+        fk_block(h, 0, 0);
+}
+static void fk_open(fake *h, double rate, double slack)
+{
+    memset(h, 0, sizeof *h);
+    h->us = h->next = 5e6;
+    h->rate = rate;
+    h->slack = slack;
+    h->r = 7;
+    h->own = 300;
+    h->ons = 1;
+    fk_block(h, 1, 0);
+}
+static int fk_count(const fake *h, int kind)
+{
+    int n = 0;
+    for (uint32_t i = 0; i < h->v.ev_n && i < SV_EVS; i++)
+        n += h->v.ev[i].kind == kind;
+    return n;
+}
+
+static void test_stutter(void)
+{
+    static fake h;
+    /* 60 s on time, the card's clock up to 200 ppm off, either way: nothing to say */
+    for (int k = -1; k <= 1; k++) {
+        fk_open(&h, 1.0 + 200e-6 * k, 6000);
+        fk_play(&h, 20700);
+        fk_block(&h, 0, 1);
+        const int32_t *p = h.l.play[0];
+        CHECK(sl_verdict(p) == SV_CLEAN && h.v.ev_n == 2 && p[PL_NOTES] == 20701 && !p[PL_LOST_N] && !p[PL_LATE_N] &&
+                  p[PL_GAP_US] < 4000 && p[PL_OWN_US] == 300 && p[PL_END] > p[PL_AT] + 60000,
+              "on time, clock %+d: verdict %d, %u events, gap %d", k, sl_verdict(p), h.v.ev_n, p[PL_GAP_US]);
+    }
+    /* held up for 25 ms with 30 ms in the buffer: the blocks catch up: only the notes were late */
+    fk_open(&h, 1.0, 30000);
+    fk_play(&h, 1000);
+    fk_hold(&h, 25000);
+    fk_play(&h, 1000);
+    {
+        const int32_t *p = h.l.play[0];
+        CHECK(sl_verdict(p) == SV_LATE && p[PL_LATE_N] == 1 && !p[PL_LOST_N] && p[PL_LATE_US] > 20000 && p[PL_LATE_US] < 27000 &&
+                  p[PL_LATE_NOTES] >= 7 && p[PL_LATE_NOTES] <= 14 && fk_count(&h, SL_LATE) == 1 && p[PL_END] == 0,
+              "caught up: verdict %d, %d times, %d us, %d notes", sl_verdict(p), p[PL_LATE_N], p[PL_LATE_US], p[PL_LATE_NOTES]);
+    }
+    /* held up for 25 ms with 6 ms in the buffer: the sound stops for the other 19: the whole MPC. Three times */
+    fk_open(&h, 1.0, 6000);
+    for (int i = 0; i < 3; i++) {
+        fk_play(&h, 700);
+        fk_hold(&h, 25000);
+    }
+    fk_play(&h, 700);
+    {
+        const int32_t *p = h.l.play[0];
+        CHECK(sl_verdict(p) == SV_STALL && p[PL_LOST_N] == 3 && p[PL_LOST_US] > 45000 && p[PL_LOST_US] < 63000 &&
+                  p[PL_LOST_MAX] < 22000 && !p[PL_LATE_N] && fk_count(&h, SL_LOST) == 3,
+              "the sound stopped: verdict %d, %d times, %d us, late %d", sl_verdict(p), p[PL_LOST_N], p[PL_LOST_US], p[PL_LATE_N]);
+        const sl_ev *e = &h.v.ev[1];
+        CHECK(e->kind == SL_LOST && e->at >= 5000 + 2030 && e->at <= 5000 + 2070 && e->gap > 24000 && e->gap < 29000 && e->own == 300,
+              "its line: kind %d at %u, gap %d, own %d", e->kind, e->at, e->gap, e->own);
+    }
+    /* the same, but the song's position went on meanwhile: only GEN-1 dropped out */
+    fk_open(&h, 1.0, 0);
+    fk_play(&h, 700);
+    fk_hold(&h, 40000);
+    h.ppq_jump = 38000;
+    fk_play(&h, 700);
+    CHECK(sl_verdict(h.l.play[0]) == SV_SKIP && h.l.play[0][PL_SKIP_N] == 1 && !h.l.play[0][PL_LOST_N], "went on without it: %d",
+          sl_verdict(h.l.play[0]));
+    /* 3 ms lost: too short for a late spell, found by the second after it, at the time it happened */
+    fk_open(&h, 1.0, 0);
+    fk_play(&h, 1000);
+    fk_hold(&h, 5600);
+    fk_play(&h, 1000);
+    {
+        const int32_t *p = h.l.play[0];
+        CHECK(sl_verdict(p) == SV_STALL && p[PL_LOST_N] == 1 && p[PL_LOST_US] > 1500 && p[PL_LOST_US] < 4500 &&
+                  p[PL_LOST_AT] > 7890 && p[PL_LOST_AT] < 7930, "a small loss: verdict %d, %d us at %d", sl_verdict(p),
+              p[PL_LOST_US], p[PL_LOST_AT]);
+    }
+    /* GEN-1's own work, longer than a block */
+    fk_open(&h, 1.0, 30000);
+    fk_play(&h, 500);
+    h.own = 9000;
+    fk_play(&h, 1);
+    h.own = 300;
+    fk_play(&h, 500);
+    CHECK(h.l.play[0][PL_OWN_US] == 9000 && fk_count(&h, SL_OWN) == 1 && sl_verdict(h.l.play[0]) == SV_LATE &&
+              h.v.ev[2].kind == SL_LATE && h.v.ev[2].own == 9000, "its own work: %d us, %d lines", h.l.play[0][PL_OWN_US],
+          fk_count(&h, SL_OWN));
+    /* stopped while late; then ten more plays: the last eight are kept */
+    fk_open(&h, 1.0, 0);
+    fk_play(&h, 100);
+    fk_hold(&h, 30000);
+    fk_play(&h, 5);
+    fk_block(&h, 0, 1);
+    CHECK(sl_verdict(h.l.play[0]) == SV_STALL && h.l.play[0][PL_END] && !h.l.on, "stopped while late: %d", sl_verdict(h.l.play[0]));
+    for (int i = 0; i < 10; i++) {
+        fk_block(&h, 1, 0);
+        fk_play(&h, 50);
+        if (i != 4)                 /* (a start without a stop ends the one before) */
+            fk_block(&h, 0, 1);
+    }
+    CHECK(h.l.no == 11 && h.l.play[10 % SL_PLAYS][PL_NO] == 11 && h.l.play[11 % SL_PLAYS][PL_NO] == 4 &&
+              fk_count(&h, SL_START) == 11 && fk_count(&h, SL_STOP) == 11, "plays: %d", h.l.no);
+    /* a bounce: faster than real time */
+    memset(&h, 0, sizeof h);
+    for (int i = 0; i < 2000; i++) {
+        sl_block(&h.l, 1e6 + i * 200.0 + (i % 100 == 99 ? 9000 : 0), 128, 44100.0, i == 0, 0, i, 0.0);
+        sl_done(&h.l, 1e6 + i * 200.0 + 100.0, 1, 0);
+    }
+    CHECK(sl_verdict(h.l.play[0]) == SV_FAST, "a bounce: %d", sl_verdict(h.l.play[0]));
+    /* odd numbers from a broken host: no crash, no undefined conversion */
+    static const double ODD[] = { 0.0, -1.0, 1e300, -1e300, 44100.0, 1e-300 };
+    for (int i = 0; i < 36; i++)
+        sl_block(&h.l, 2e6 + i, 128, ODD[i % 6], i % 7 == 0, i % 5 == 0, i, ODD[i / 6]);
+
+    /* the changes: a turn is one line; two knobs at once are two; a second's rest starts a new one */
+    memset(&h, 0, sizeof h);
+    for (int i = 0; i < 40; i++) {
+        sl_change(&h.l, 1000u + 20u * (unsigned)i, 400, 26, 0, 40 + i, 41 + i);
+        if (i % 2)
+            sl_change(&h.l, 1001u + 20u * (unsigned)i, 401, 27, 0, i, i + 2);
+        sl_drain(&h.l, &h.v);
+    }
+    sl_change(&h.l, 4000u, 900, 26, 0, 80, 10);
+    sl_drain(&h.l, &h.v);
+    CHECK(h.v.run_n == 3 && h.v.run[0].from == 40 && h.v.run[0].to == 80 && h.v.run[0].n == 40 && h.v.run[0].end == 1780 &&
+              h.v.run[1].par == 27 && h.v.run[1].n == 20 && h.v.run[2].to == 10 && h.v.run[2].at == 4000,
+          "turns: %u, the first %d > %d (%d)", h.v.run_n, h.v.run[0].from, h.v.run[0].to, h.v.run[0].n);
+    /* more than the ring holds before the worker looks: the newest are kept, the rest counted */
+    for (int i = 0; i < 1000; i++)
+        sl_change(&h.l, 9000u + (unsigned)i, 0, 100, 0, i, i + 1);
+    sl_drain(&h.l, &h.v);
+    CHECK(h.v.chg_lost == 1000 - SL_CHG && h.v.run[3].n == SL_CHG && h.v.run[3].to == 1000, "too many: %u left out", h.v.chg_lost);
+    /* what came before the gaps: 26 before both, 27 before one; one refresh; the report being written in one */
+    memset(&h, 0, sizeof h);
+    sl_change(&h.l, 1000, 0, 27, 0, 0, 1);
+    sl_change(&h.l, 1500, 0, 26, 0, 0, 1);
+    sl_change(&h.l, 8500, 0, 26, 0, 1, 2);
+    h.l.on = 1;
+    sl_push(&h.l, SL_LATE, 1900, 0, 20000, 17000, 9, 3, 100);
+    sl_push(&h.l, SL_LOST, 9000, 0, 20000, 17000, 0, 3, 100);
+    h.v.told[0] = (sv_told){ .at = 8990, .n = 1, .upd = 1 };
+    h.v.told_n = 1;
+    sl_wrote(&h.v, 8970, 8995);
+    sl_drain(&h.l, &h.v);
+    sv_near near[4];
+    int gaps, refresh, writing;
+    const int n = sl_near(&h.v, near, 4, &gaps, &refresh, &writing);
+    CHECK(n == 2 && gaps == 2 && refresh == 1 && writing == 1 && near[0].par == 26 && near[0].n == 2 && near[1].par == 27 &&
+              near[1].n == 1, "before the gaps: %d parameters, %d gaps, %d refreshes, %d writes", n, gaps, refresh, writing);
+}
+
+/* the changes' ring from four threads at once, emptied meanwhile: every change is in a line or counted as left out */
+static slog race;
+static void *racer(void *arg)
+{
+    const int par = (int)(intptr_t)arg;
+    for (int i = 0; i < 50000; i++)
+        sl_change(&race, 5000u, 0, par, par, i, i + 1);
+    return NULL;
+}
+static void test_stutter_threads(void)
+{
+    static sl_view v;
+    pthread_t t[4];
+    for (int i = 0; i < 4; i++)
+        pthread_create(&t[i], NULL, racer, (void *)(intptr_t)i);
+    for (int i = 0; i < 2000; i++)
+        sl_drain(&race, &v);
+    for (int i = 0; i < 4; i++)
+        pthread_join(t[i], NULL);
+    sl_drain(&race, &v);
+    unsigned n = 0;
+    int odd = 0;
+    for (uint32_t i = 0; i < v.run_n && i < SV_RUNS; i++) {
+        n += (unsigned)v.run[i].n;
+        odd += v.run[i].par != v.run[i].aux || v.run[i].par < 0 || v.run[i].par > 3;
+    }
+    CHECK(v.run_n <= 4 && n + v.chg_lost == 200000u && !odd, "four threads: %u lines, %u + %u changes, %d odd", v.run_n, n,
+          v.chg_lost, odd);
+}
+
 int main(void)
 {
+    test_stutter();
+    test_stutter_threads();
     test_presets();
     test_to_seq();
     test_ring();
