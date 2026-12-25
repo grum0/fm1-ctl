@@ -993,6 +993,36 @@ static void test_lead(void)
         snd_run(&S, buf, RATE / 200);
         CHECK((S.lead.lf < S.lead.lt - 0.1f) == (on == 1), "glide on every note %d: %.2f to %.2f", on, S.lead.lf, S.lead.lt);
     }
+    /* 0.29.0: a steady glide: the time goes with the interval (half the Glide time a semitone), up and down alike, half way
+     * at half the time; from about a fifth on no longer than 3.2 times it, so an octave arrives on a short note */
+    {
+        static const int LEAP[6] = {2, 4, 6, 9, 12, -4};
+        const double g = 5.0 + 495.0 * (48.0 / 127.0) * (48.0 / 127.0);
+        double ms[6];
+        for (int k = 0; k < 6; k++) {
+            const double want = abs(LEAP[k]) > 6 ? 3.2 * g : 0.5 * g * abs(LEAP[k]);
+            double half = 0.0;
+            float from;
+            int n = 0;
+            lead_plain();
+            midi3(0xB4, SND_L_GLIDE, 48);
+            midi3(0x94, 60, 100);
+            snd_run(&S, buf, RATE / 10);
+            from = S.lead.lf;
+            midi3(0x94, 60 + LEAP[k], 100);
+            while (fabsf(S.lead.lf - S.lead.lt) > 0.05f / 12.0f && n < RATE) {
+                snd_run(&S, buf, RATE / 1000);
+                n += RATE / 1000;
+                if (half == 0.0 && fabsf(S.lead.lf - from) >= 0.5f * fabsf(S.lead.lt - from))
+                    half = 1000.0 * n / RATE;
+            }
+            ms[k] = 1000.0 * n / RATE;
+            CHECK(ms[k] > want && ms[k] < want + 45.0, "glide over %d semitones: %.0f ms, want %.0f and its rounded end", LEAP[k], ms[k], want);
+            CHECK(fabs(half - 0.5 * want) < 3.0, "glide over %d semitones: half way after %.0f ms, want %.0f", LEAP[k], half, 0.5 * want);
+        }
+        printf("  lead: the glide over 2, 4, 6, 9, 12 semitones: %.0f, %.0f, %.0f, %.0f, %.0f ms\n", ms[0], ms[1], ms[2], ms[3], ms[4]);
+        CHECK(fabs(ms[1] - ms[5]) < 2.0, "glide down %.0f ms, up %.0f", ms[5], ms[1]);
+    }
     /* 0.27.0: the mod wheel's vibrato: the pitch counted 5 ms at a time, 5.6 Hz up and down, up to 70 cents; at rest none */
     for (int k = 0; k < 2; k++) {
         double lo = 1e9, hi = 0.0;

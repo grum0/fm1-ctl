@@ -172,7 +172,8 @@ typedef struct {                                 /* the bass's voice (0.11.0) */
     uint8_t note, gate, acc, held[8], nheld;
 } snd_bass_t;
 typedef struct {                                 /* the lead's voice (0.12.0) */
-    float ph1, ph2, ph3, lf, lt, glide, bend;    /* phases; log2 frequency now and the target; the glide; bend (semis) */
+    float ph1, ph2, ph3, lf, lt, glide, ease, bend;   /* phases; log2 frequency now and the target; the glide, octaves a
+                                                  * frame at most, and how its end rounds off; bend (semis) */
     float eg, egr, amp, vel, lph, lhold;         /* the envelope and its stage's rate; the amp; velocity; the LFO */
     float nz, last, click, cdec;                 /* (VCO 2's noise, filtered) */
     snd_svf_t f;

@@ -485,7 +485,9 @@ is the old one). Nothing on the page changes, and saved projects load as before;
 report's "pads:" line says how many came back). Nothing on the page changes;
 0.10.5 (app 0.27.0's generator) singing leads in G-Funk, P-Funk, Talkbox, Boogie and seven other styles: notes held
 over into the next, short sliding notes, and vibrato on the mod wheel (CC 1), so a synth on the lead's track needs its
-mod wheel set to vibrato. The lead's Flair sets how much, 0 for none.
+mod wheel set to vibrato. The lead's Flair sets how much, 0 for none;
+0.10.6 (app 0.29.0's generator) in those styles the vibrato comes in later, swells and eases off, mostly on the notes the
+line comes to rest on, and the last bar of a phrase ends on a held note. Nothing on the page changes.
 
 Remove
 ------

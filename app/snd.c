@@ -987,10 +987,10 @@ static void lead_defaults(snd_t *s)              /* a starting sound: two saws a
 static void lead_go(snd_t *s, int note, int retrig)
 {
     snd_lead_t *l = &s->lead;
-    const float g = 5.0f + 495.0f * cl(s, SND_L_GLIDE) * cl(s, SND_L_GLIDE);   /* (the glide: 5-500 ms) */
+    const float g = 5.0f + 495.0f * cl(s, SND_L_GLIDE) * cl(s, SND_L_GLIDE);   /* (the glide: 5-500 ms, two semitones') */
+    float leap;
     l->note = (uint8_t)note;
     l->lt = ((float)note - 69.0f) / 12.0f + 8.78136f;
-    l->glide = 1.0f - expf(-1.0f / (g * 0.001f * (float)s->rate));
     if (retrig) {
         const float ams = 0.5f * exp2f(12.0f * cl(s, SND_L_ATTACK));
         l->click = l->amp > 1e-4f ? l->last : 0.0f;
@@ -1002,6 +1002,11 @@ static void lead_go(snd_t *s, int note, int retrig)
         l->lph = 0.0f;
         l->lfo_done = 0;
     }
+    /* 0.29.0: a steady slide, as a Minimoog's: g for every two semitones. A wide leap takes 3.2 g at most, so that a short
+     * note still arrives; the end is rounded off a little */
+    leap = 12.0f * fabsf(l->lt - l->lf);
+    l->glide = (leap > 6.4f ? leap / 3.2f : 2.0f) / (12.0f * g * 0.001f * (float)s->rate);
+    l->ease = 1.0f / ((g < 48.0f ? 0.25f * g : 12.0f) * 0.001f * (float)s->rate);
 }
 
 static void lead_on(snd_t *s, int note, int vel)
@@ -1096,7 +1101,8 @@ static float lead_voice(snd_t *s)
         lfo = w == 0 ? (l->lph < 0.5f ? 1.0f : -1.0f) : w == 1 ? 4.0f * fabsf(l->lph - 0.5f) - 1.0f : 1.0f - 2.0f * l->lph;
     }
     /* the pitches (log2 Hz): the glide, the bend, the envelope and the LFO where they point */
-    l->lf += (l->lt - l->lf) * l->glide;
+    p1 = (l->lt - l->lf) * l->ease;
+    l->lf += p1 > l->glide ? l->glide : p1 < -l->glide ? -l->glide : p1;
     p1 = l->lf + l->bend / 12.0f;
     if (etgt == 2)
         p1 += ei * fabsf(ei) * 2.0f * l->eg;

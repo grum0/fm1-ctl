@@ -1918,9 +1918,33 @@ static void build_arp(void)
 enum { RM_WOBBLE = 1, RM_SING = 2 };
 typedef struct { int16_t pos, len; uint8_t note, fl, step, rsv; } mnote_t;
 
+/* A singing lead's vibrato, by the phrase (0.29.0): the notes the line comes to rest on (the very long ones, and the last
+ * long one of every second bar) nearly always; the long notes on the way seldom, and shallower. It comes in late, two
+ * fifths into the note (at most three sixteenths), swells as an S and eases off before the note ends. u: 0-99, whether;
+ * off: -10..10, how deep. Returns 1 if the note got one */
+static int sing_vib(int p, const mnote_t *m, int pos, int len, int u, int off)
+{
+    const gen_part_t *pt = &g.c->part[p];
+    const int fl = pt->flair;
+    const int ends = (m->fl & MF_END) || ((bb & 1u) && m->step + len / (int)GEN_STEP >= 13);
+    const int rest = len >= 6 * (int)GEN_STEP - 6 || (ends && len >= 3 * (int)GEN_STEP);   /* (six, whatever the jitter) */
+    const int deep = gclamp((rest ? 50 + fl / 2 : 28 + fl / 3) + off * 8 / 10, 0, 127);
+    const int late = len * 2 / 5 < 72 ? len * 2 / 5 : 72, up = len / 3 < 60 ? len / 3 : 60, down = len / 6 < 32 ? len / 6 : 32;
+    const int nu = rest ? 8 : 4, nd = rest ? 4 : 2, end = pos + len - 1;
+    int k;
+    if (u >= (rest ? 90 + fl / 8 : 12 + fl / 6))
+        return 0;
+    for (k = 1; k <= nu; k++)                            /* (3x2 - 2x3) */
+        gput_ev(p, pos + late + up * (k - 1) / nu, EV_CC, 1, deep * k * k * (3 * nu - 2 * k) / (nu * nu * nu), 1, pt->chan);
+    for (k = nd - 1; k >= 0; k--)
+        gput_ev(p, end - down * k / nd, EV_CC, 1, deep * k * k * (3 * nd - 2 * k) / (nd * nd * nd), 1, pt->chan);
+    g.moved[p] |= 4u;
+    return 1;
+}
+
 /* a line for one voice, as the device takes it: velocities, accents, slides as overlaps, ghost notes; and the
  * flourishes: filter moves on the device's controller, scoops and falls on the pitch bend. A singing lead's (0.27.0):
- * vibrato on the mod wheel that comes in on a note already sounding, and smaller filter moves */
+ * vibrato on the mod wheel (sing_vib), and smaller filter moves */
 static void render_mono(int p, mnote_t *m, int n, rng_t *r, int how)
 {
     const gen_part_t *pt = &g.c->part[p];
@@ -1930,7 +1954,7 @@ static void render_mono(int p, mnote_t *m, int n, rng_t *r, int how)
     int i;
     for (i = 0; i < n; i++) {
         int pos = m[i].pos, gap = i + 1 < n ? m[i + 1].pos - pos : (int)GEN_BAR + 48 - pos, dur = m[i].len, vel;
-        int slide = (m[i].fl & MF_SLIDE) && i + 1 < n && (d->flags & DF_LEGATO);
+        int slide = (m[i].fl & MF_SLIDE) && i + 1 < n && (d->flags & DF_LEGATO), sung = 0;
         if (slide)
             dur = gap + 4;                               /* into the next note: legato, the 303's slide */
         else if (dur > gap - 3)
@@ -1954,17 +1978,13 @@ static void render_mono(int p, mnote_t *m, int n, rng_t *r, int how)
         if (!fl || (m[i].fl & MF_ORN))
             continue;
         if (sing && d->mod && dur >= 3 * (int)GEN_STEP) {
-            const int go = chance(r, 40 + fl / 2);
-            const int deep = gclamp(40 + fl / 2 + (int)rnd(r, 21) - 10, 0, 127);
-            if (go) {                                    /* the wheel: up once the note stands, down as it ends */
-                const int from = pos + (dur / 3 < 40 ? dur / 3 : 40), up = dur / 3 < 40 ? dur / 3 : 40;
-                int k;
-                for (k = 1; k <= 5; k++)
-                    gput_ev(p, from + up * (k - 1) / 4, EV_CC, 1, deep * k / 5, 1, pt->chan);
-                gput_ev(p, pos + (dur < gap ? dur : gap) - 1, EV_CC, 1, 0, 1, pt->chan);
-                g.moved[p] |= 4u;
-            }
-            if (go || d->cc == 1)
+            const int turn = slide && i + 2 < n && (m[i + 1].fl & MF_ORN) && m[i + 2].note == m[i].note;   /* (none before one) */
+            const int u = (int)(gh(r->s, 0x51u + (uint32_t)i) % 100u);
+            const int still = chance(r, 40 + fl / 2);    /* the filter stays where it is */
+            const int off = (int)rnd(r, 21) - 10;
+            const int len = dur < gap ? dur : gap;
+            sung = !turn && sing_vib(p, &m[i], pos, pos + len < (int)GEN_BAR ? len : (int)GEN_BAR - pos, u, off);
+            if (still || d->cc == 1)
                 goto pitch;
         }
         if (d->cc) {
@@ -1978,7 +1998,7 @@ static void render_mono(int p, mnote_t *m, int n, rng_t *r, int how)
                 ramp_cc(p, pos, pos + (dur < 20 ? dur : 20), top, d->rest + (top - d->rest) / 5, 4);   /* a quack */
                 gput_cc(p, pos + (dur < 22 ? dur + 1 : 22), d->rest);
                 g.moved[p] |= 1u;
-            } else if (dur >= 3 * (int)GEN_STEP && chance(r, fl * 70 / 127)) {                       /* a swell */
+            } else if (dur >= 3 * (int)GEN_STEP && chance(r, fl * 70 / 127) && !sung) {              /* a swell */
                 ramp_cc(p, pos, pos + dur - 6, d->rest, hi, 7);
                 gput_cc(p, pos + dur, d->rest);
                 g.moved[p] |= 1u;
@@ -2282,7 +2302,7 @@ static int lead_sing(const mnote_t *m, int n, mnote_t *o, rng_t *r, int whine)
             t.len = (int16_t)(t.len - 10);
             t.fl &= (uint8_t)~MF_ACC;
         }
-        if (turn && end - t.pos >= 5 * (int)GEN_STEP) {
+        if (turn && end - t.pos >= 5 * (int)GEN_STEP && !(t.fl & MF_END)) {   /* (0.29.0: the phrase's last is held plainly) */
             const int len = end - t.pos >= 8 * (int)GEN_STEP && two ? 2 * (int)GEN_STEP : (int)GEN_STEP;
             const int at = (end - t.pos) / 2 / (int)GEN_STEP * (int)GEN_STEP;    /* (half way, on a sixteenth of its own) */
             o[k] = t;
@@ -2321,6 +2341,14 @@ static void build_lead(void)
     if (mode == LM_WHINE)
         base = (st->lead == LM_WHINE ? st->lead_base : 79) + 12 * pt->oct;
     which = lead_hits(mode, rhy, &r, hit, deg);
+    if (sing && pt->flair && last && pl > 1 && which >= 0) {
+        /* 0.29.0: a singing phrase comes to rest: in its last bar the last note on steps 7-11 is held to the end, the
+         * short ones after it left out (Flair 0: the plain line) */
+        for (s = 10; s > 5 && !hit[s]; s--)
+            ;
+        for (s = s > 5 ? s + 1 : 16; s < 16; s++)
+            hit[s] = 0;
+    }
     anchor = (int)(pseed(GP_LEAD, 0x40u) % 3u);
     for (s = 0; s < 16 && n < 16; s++) {
         chord_t c = chord_step(s);

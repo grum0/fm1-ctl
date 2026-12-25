@@ -298,6 +298,21 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.29.0** (2026-12-25, from a report on funk synth vibrato Grumo sent; he heard both as before / after snippets in G-Funk and
+P-Funk: "Keep all changes"):
+
+- **Vibrato by the phrase** (`sing_vib` in `gen.c`), wherever the lead sings (0.27.0): the notes the line comes to rest on (six
+  sixteenths or more, and the last long one of every second bar) get it nearly always; long notes on the way seldom, and
+  shallower. It comes in two fifths into the note (three sixteenths at most), swells as an S and eases off before the note ends:
+  up to twelve steps of CC 1 a note, where it was five up and a drop.
+- **A phrase ends on a held note**: in the phrase's last bar the last note on steps 7-11 is held to the end, the short ones
+  after it left out, no turn on it. With the lead's Flair at 0 the line is the plain one, as before.
+- **The built-in lead glides at a steady speed**, as a Minimoog's (`lead_go` in `snd.c`), in every style: half the Glide time for
+  each semitone, the very end rounded off. It took the same time over any interval before, fast at first and settling. From about
+  a fifth on a slide takes no longer (3.2 times the Glide time), so that an octave still arrives on a short note: the Minimoog
+  has no such limit.
+- Tests: `test_phrase_0290`, the glide's times in `snd_test`. Fingerprints: the eleven singing styles only.
+
 **0.28.0** (2026-12-24, Grumo: Android's screen recorder, with internal sound on, gets no audio from the built-in sounds):
 
 - **Screen recording** (Rig → Built-in sounds): a switch, off at every start of the app (and after "Stop and quit"), not

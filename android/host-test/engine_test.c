@@ -4222,6 +4222,56 @@ static void test_sing_0270(void)
     printf("0.27.0: singing leads ok (G-Funk: %d of %d notes held over, %d of %d bar lines; %d wheel moves)\n", gl, gn, over, lines, wheel[0]);
 }
 
+/* 0.29.0: the vibrato by the phrase: late in a note, up and down once, at rest before the next note; nearly always on the
+ * long notes; and a phrase's last bar ends on a held note, but for Flair 0 */
+static void test_phrase_0290(void)
+{
+    static const int STY[4] = {GS_GFUNK, GS_PFUNK, GS_MODBOOGIE, GS_BLAX};
+    int swells = 0, longs = 0, sung = 0, held = 0, open = 0, most = 0;
+    for (int seed = 0; seed < 240; seed++) {
+        const int st = STY[seed & 3], flair = seed % 3 == 2 ? 0 : seed % 3 ? 127 : 65;
+        int64_t on = -1, last_on = -1;               /* (subticks) the note's start; the last bar's last start */
+        int w = 0, falling = 0, vib = 0, third = 0;
+        sing_run(st, DV_MONOLOGUE, flair, seed, 8);
+        if (gb[g.cur].n[GP_LEAD] > most)
+            most = gb[g.cur].n[GP_LEAD];
+        for (int i = 0; i < nlog; i++) {
+            const uint8_t *m = log_[i].m;
+            const int64_t pos = (log_[i].t - pf_t0 + pf_per / 2) / pf_per;
+            const int bar = (int)(pos / 384), step = (int)(pos % 384 / 24);
+            if ((m[0] & 0xF0) == 0x90 && m[2]) {
+                CHECK(w == 0, "style %d seed %d: a note starts with the wheel at %d", st, seed, w);
+                if (on >= 0 && pos - on >= 8 * 24)
+                    longs += flair > 0, sung += vib;
+                if (bar % 4 == 3 && step >= 6 && step <= 10) {
+                    held += flair > 0 && !third;
+                    third = 1;
+                } else if (bar % 4 == 3 && step > 10 && third) {
+                    CHECK(!flair, "style %d seed %d: a note on step %d after the phrase's last", st, seed, step + 1);
+                    open++;
+                } else if (bar % 4 != 3)
+                    third = 0;
+                on = pos, last_on = pos, vib = 0;
+            } else if ((m[0] & 0xF0) == 0xB0 && m[1] == 1) {
+                if (!w && m[2]) {
+                    CHECK(on >= 0 && pos - on >= 24, "style %d seed %d: vibrato %d subticks into a note", st, seed, (int)(pos - on));
+                    swells++, vib = 1, falling = 0;
+                }
+                if (m[2] < w)
+                    falling = 1;
+                CHECK(m[2] <= w || !falling, "style %d seed %d: the wheel up again on one note", st, seed);
+                w = m[2];
+            }
+        }
+        CHECK(w == 0 && last_on >= 0, "style %d seed %d: the wheel left at %d", st, seed, w);
+        CHECK(flair || !vib, "Flair 0: a vibrato");
+    }
+    CHECK(sung * 5 > longs * 4 && longs > 100, "the long notes: %d of %d with vibrato", sung, longs);
+    CHECK(held > 60 && open > 20, "the phrase's end: held %d, open at Flair 0 %d", held, open);
+    CHECK(most < GEV_OFF[GP_LEAD + 1] - GEV_OFF[GP_LEAD], "the lead's events: %d", most);
+    printf("0.29.0: the vibrato by the phrase ok (%d swells; %d of %d long notes; %d phrases end held)\n", swells, sung, longs, held);
+}
+
 int main(void)
 {
     test_ranges();
@@ -4274,6 +4324,7 @@ int main(void)
     test_join_0230();
     test_melodic_0250();
     test_sing_0270();
+    test_phrase_0290();
     test_panic();
     printf(fails ? "FAILED (%d)\n" : "ok\n", fails);
     free(log_);
