@@ -8,7 +8,8 @@ must be known, every value 0-127.
 
 Loudness: `build/snd_test trims | python3 make_patches.py --trims` (from android/host-test) measures each sound on the lines
 of its styles and rewrites its `trim=`, so that the sounds of a kit play about as loud as its starting one; then run this
-again without it, and again until nothing moves."""
+again without it, and again until nothing moves. Then the leads against the band, the same way: `build/snd_test leads |
+python3 make_patches.py --leads` (0.31.0)."""
 import csv, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -40,7 +41,7 @@ KITS = {
 }
 SKIP = {7, 117, 43, 1}           # Volume is the player's; the core's own moves of a filter (the lead's 43, the Hades' 1)
 FX = {'size': None, 'room': None, 'time': ['16', '8t', '8', '8d', '4t', '4', '4d', '2'], 'fb': None, 'echo': None}
-STYLE_COLS = ['lead', 'hades', 'bass', 'kick', 'kit', 'break', 'flair', 'fx']
+STYLE_COLS = ['lead', 'hades', 'bass', 'kick', 'kit', 'break', 'flair', 'fx', 'leadlev']
 NFLAIR = 6                       # drums, chords, arp, bass, lead, kick (gen.h's part order; Marble's is its Chance)
 
 
@@ -108,9 +109,31 @@ def set_trims():
     print('patches: %d trims moved' % moved)
 
 
+def set_leads():
+    want = {}
+    for line in sys.stdin:
+        m = re.match(r'lead (\d+) (-?[\d.]+) ', line)
+        if m:
+            want[int(m.group(1))] = float(m.group(2))
+    p = os.path.join(HERE, 'patches.tsv')
+    styles, out, moved = enum_styles(), [], 0
+    for line in open(p, encoding='utf-8').read().split('\n'):
+        f = line.split('\t')
+        if f[0] in styles:
+            v = want[styles.index(f[0])]
+            if abs(v - float(f[-1])) > 0.5:      # (half a dB: leave it)
+                moved += 1
+                line = '\t'.join(f[:-1] + ['%g' % v])
+        out.append(line)
+    open(p, 'w', encoding='utf-8').write('\n'.join(out))
+    print('patches: %d leads moved' % moved)
+
+
 def main():
     if '--trims' in sys.argv[1:]:
         return set_trims()
+    if '--leads' in sys.argv[1:]:
+        return set_leads()
     styles = enum_styles()
     kits = {}
     for kit, (prof, knobs) in KITS.items():
@@ -119,7 +142,7 @@ def main():
         if set(d) - SKIP != set(ccs):
             die('%s.csv and the knobs here differ: %s' % (prof, sorted((set(d) - SKIP) ^ set(ccs))))
         kits[kit] = dict(order=sorted(ccs), default=d, knobs=knobs, names=[], rows=[])
-    fx_names, fx_rows, rows = [], [], {}
+    fx_names, fx_rows, rows, levs = [], [], {}, {}
     for n, line in enumerate(open(os.path.join(HERE, 'patches.tsv'), encoding='utf-8'), 1):
         line = line.rstrip('\n')
         if not line.strip() or line.startswith('#'):
@@ -161,6 +184,9 @@ def main():
                 die(where + ': an unknown fx, kit or break')
             rows[f[0]] = [kits[k]['names'].index(r[k]) for k in KITS] + [int(r['kit']) - 1, int(r['break']) - 1] + fl + \
                 [fx_names.index(r['fx'])]
+            if not -12 <= float(r['leadlev']) <= 0:
+                die(where + ": the lead's level is -12 to 0 dB")
+            levs[f[0]] = round(float(r['leadlev']) * 32 / 6.0206)      # (steps of SND_TRIM)
     missing = [s for s in styles if s not in rows]
     if missing:
         die('no row for ' + ', '.join(missing))
@@ -190,6 +216,9 @@ def main():
           'enum { PS_LEAD, PS_HADES, PS_BASS, PS_KICK, PS_KIT, PS_BREAK, PS_FLAIR, PS_FX = PS_FLAIR + %d, PS_N };' % NFLAIR,
           'static const uint8_t PATCH_STYLE[GEN_NSTYLES][PS_N] = {']
     h += ['    /* %s */ {%s},' % (s[3:], ', '.join(map(str, rows[s]))) for s in styles]
+    h += ['};', '/* per style: the lead\'s level under its sound\'s own, in steps of SND_TRIM */',
+          'static const int8_t PATCH_LEAD_LEV[GEN_NSTYLES] = {']
+    h += ['    /* %s */ %d,' % (s[3:], levs[s]) for s in styles]
     h += ['};', '']
     data = '\n'.join(h).encode('utf-8')
     old = open(HC, 'rb').read() if os.path.exists(HC) else None

@@ -8,3 +8,4 @@ GEN-1,GEN-1 JV (built in),Sound,Mod wheel,"Vibrato; on an organ the rotary, fast
 GEN-1,GEN-1 JV (built in),Mix,Pan,,10,,0,127,64,,,,,,centered,,,cc,
 GEN-1,GEN-1 JV (built in),Mix,Expression,,11,,0,127,127,,,,,,0-based,,,cc,
 GEN-1,GEN-1 JV (built in),Mix,Volume,"The part's level",7,,0,127,100,,,,,,0-based,,,cc,
+GEN-1,GEN-1 JV (built in),Mix,Level trim,"The part's own level, set by the style where it plays the lead: 64 none, 12 dB either way",83,,0,127,64,,,,,,0-based,app 0.31.0,app,cc,

@@ -632,11 +632,11 @@ static jint pairs(JNIEnv *env, jintArray out, const uint8_t *a, const uint8_t *b
     (*env)->SetIntArrayRegion(env, out, 0, 2 * n, w);
     return n;
 }
-JNIEXPORT jint JNICALL J(nStyleSound)(JNIEnv *env, jobject self, jint style, jint kit, jintArray out)
+JNIEXPORT jint JNICALL J(nStyleSound)(JNIEnv *env, jobject self, jint style, jint inst, jboolean lead, jintArray out)
 {
     uint8_t cc[ENG_SOUND_MAX], v[ENG_SOUND_MAX];
     (void)self;
-    return pairs(env, out, cc, v, eng_style_sound(style, kit, cc, v));
+    return pairs(env, out, cc, v, eng_style_inst_sound(style, inst, lead, cc, v));
 }
 JNIEXPORT jint JNICALL J(nStyleFlair)(JNIEnv *env, jobject self, jint style, jint part)
 {
@@ -944,6 +944,11 @@ JNIEXPORT jint JNICALL J(nSndMixDefault)(JNIEnv *env, jobject self, jint param)
 {
     (void)env, (void)self;
     return snd_mix_default(param);
+}
+JNIEXPORT jint JNICALL J(nSndMixSaved)(JNIEnv *env, jobject self, jint param, jint value, jint ver)
+{
+    (void)env, (void)self;
+    return snd_mix_saved(param, value, ver);
 }
 
 /* 0.16.0, the WAV export: the bars the MIDI export would make, played through a silent copy of the built-in sounds as

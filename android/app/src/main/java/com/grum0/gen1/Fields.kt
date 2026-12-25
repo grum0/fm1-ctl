@@ -170,6 +170,7 @@ object F {
     const val SND_MIX_DLEVEL = 55
     const val SND_MIX_MASTER = 56
     const val SND_MIX_N = 57
+    const val SND_MIX_VER = 2
     const val SND_DT_N = 8
     const val SND_NKIT = 9
     const val PK_CC = 0

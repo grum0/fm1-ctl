@@ -210,6 +210,9 @@ int eng_style_prog(int style, int part, int kit);
  * Flair (drums to melodic kick; -1 for Marble's Chance). The mix's effects (SND_MIX_* of the room and the echo). */
 #define ENG_SOUND_MAX 40
 int eng_style_sound(int style, int kit, uint8_t *cc, uint8_t *val);
+/* 0.31.0: the same for an instrument (eng_inst_*); lead: it plays the lead, whose level in the style (patches.tsv, leadlev:
+ * its place under the band) goes on its trim. The FM's and the JV's parts have only that trim. */
+int eng_style_inst_sound(int style, int inst, int lead, uint8_t *cc, uint8_t *val);
 int eng_style_flair(int style, int part);
 int eng_style_fx(int style, uint8_t *param, uint8_t *val);
 void eng_panic(int64_t now);                     /* every note off; all notes off, all sound off, reset controllers

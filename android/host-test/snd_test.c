@@ -1450,17 +1450,21 @@ static void fm_programs_wav(const char *dir)    /* each program: a chord, then t
     wav(path, out, RATE * 2 * SNDFM_NVOICE);
 }
 
-static float hades_brightness(int wheel)        /* the share of the signal's change from sample to sample (brighter: more) */
+static float hades_brightness(int wheel)        /* how much is above 700 Hz (not its share: the note's own pitch is loud) */
 {
-    double e = 0.0, d = 0.0;
+    const double c = 1.0 - exp(-2.0 * 3.14159265358979 * 700.0 / RATE);
+    double z = 0.0, d = 0.0;
     kit();
     midi3(0xB8, SND_H_SUB, 0);
     midi3(0xB8, SND_H_WHEEL, wheel);
     midi3(0x98, 45, 100);
     snd_run(&S, buf, RATE / 2);
-    for (int i = RATE / 4; i < RATE / 2; i++)
-        e += fabs(buf[2 * i]), d += fabs(buf[2 * i] - buf[2 * i - 2]);
-    return (float)(d / (e + 1e-12));
+    for (int i = 0; i < RATE / 2; i++) {
+        z += c * (buf[2 * i] - z);
+        if (i >= RATE / 4)
+            d += (buf[2 * i] - z) * (buf[2 * i] - z);
+    }
+    return (float)sqrt(d / (RATE / 4));
 }
 
 /* 0.20.0: the FM's and the JV's programs at about one level. Each program's loudest 200 ms (BS.1770's weighting, both
@@ -1753,6 +1757,12 @@ static void test_mix(void)
             ok = 0;
     }
     CHECK(ok && snd_mix_default(SND_MIX_DTIME) < SND_DT_N, "the starting mix isn't the defaults'");
+    /* 0.31.0: a saved mix from before: the drums' room moves to the new start where it was left alone; no later one does */
+    for (int p = 0; p < SND_MIX_N; p++) {
+        const int old = p == SND_MIX_REV + SND_DRUMS ? 60 : p == SND_MIX_REV + SND_SAMPLER ? 62 : snd_mix_default(p);
+        CHECK(snd_mix_saved(p, old, 1) == snd_mix_default(p) && snd_mix_saved(p, 77, 1) == 77 && snd_mix_saved(p, old, SND_MIX_VER) == old,
+              "a saved mix, setting %d: %d", p, snd_mix_saved(p, old, 1));
+    }
     /* a kit's level: 25 steps down is 10 dB down; 0 silences it while its voices play on */
     quiet_mix();
     midi3(0x99, 38, 120);
@@ -2431,6 +2441,109 @@ static void patch_trims(void)
         }
 }
 
+/* 0.31.0: a style's band as the app plays it (each part on the style's instrument with its program and sound, the starting
+ * mix, the style's room and echo): the loudness of the parts in `parts`, LUFS; lev: with the lead's level */
+static double band_loud(int style, unsigned parts, int seed, int bars, int lev)
+{
+    static float out[2 * RATE / 250];
+    static loud_meter_t meter;
+    const int frames_per = RATE * 4 / 1000;
+    uint8_t cc[ENG_TANZ_MAX > ENG_SOUND_MAX ? ENG_TANZ_MAX : ENG_SOUND_MAX], val[sizeof cc];
+    int lo, hi, bpm, n;
+    kit();
+    for (int c = 0; c < 16; c++)
+        snd_set_chan(&S, c, 0);
+    for (int i = 0; i < eng_inst_count(); i++)
+        if (eng_inst_info(i, II_OUT) != SND_MIDI)
+            snd_set_chan(&S, eng_inst_info(i, II_CHAN) - 1, eng_inst_info(i, II_OUT));
+    mix_defaults();
+    vnow = 1000 * MS;
+    eng_init(sink, 0);
+    eng_set(F_STYLE, style, vnow);
+    eng_set(F_SEED, seed, vnow);
+    gen_style_bpm(style, &lo, &hi);
+    bpm = (lo + hi) / 2;
+    eng_set(F_TEMPO, bpm, vnow);
+    snd_set_tempo(&S, bpm * 10);
+    n = eng_style_fx(style, cc, val);
+    for (int k = 0; k < n; k++)
+        snd_mix_set(&S, cc[k], val[k]);
+    for (int p = 0; p < GEN_NPARTS; p++) {
+        const int i = eng_style_inst(style, p), ch = eng_inst_info(i, II_CHAN) - 1, kitn = eng_inst_info(i, II_OUT);
+        const int prog = eng_style_prog(style, p, kitn);
+        eng_set(F_PART(p, PF_ON), (int)(parts >> p & 1u), vnow);
+        eng_set(F_PART(p, PF_CHAN), ch, vnow);
+        eng_set(F_PART(p, PF_DEV), eng_inst_info(i, II_DEV), vnow);
+        if (eng_style_flair(style, p) >= 0)
+            eng_set(F_PART(p, PF_FLAIR), eng_style_flair(style, p), vnow);
+        if (!(parts >> p & 1u))
+            continue;
+        if ((kitn == SND_FM || kitn == SND_JV) && prog >= 0)
+            eng_send_now((uint8_t)(0xC0 | ch), (uint8_t)prog, 0, vnow);
+        if (p == GP_DRUMS) {
+            for (int l = 0; l < GEN_NLANES; l++)
+                eng_set(F_LANE0 + l, eng_inst_lane(i, l), vnow);
+            if (kitn == SND_DRUMS) {
+                eng_set(F_BELL, eng_bell_melodic(BELL_STYLE), vnow);
+                n = eng_tanz_sound(0, eng_bell_melodic(BELL_STYLE), cc, val);
+                for (int k = 0; k < n; k++)
+                    eng_send_now((uint8_t)(0xB0 | ch), cc[k], val[k], vnow);
+            }
+        }
+        n = eng_style_inst_sound(style, i, lev && p == GP_LEAD, cc, val);
+        for (int k = 0; k < n; k++)
+            eng_send_now((uint8_t)(0xB0 | ch), cc[k], val[k], vnow);
+    }
+    eng_play(1, vnow);
+    loud_init(&meter, RATE);
+    for (int fr = (int)((int64_t)RATE * bars * 4 * 60 / bpm); fr >= frames_per; fr -= frames_per) {
+        eng_pump(vnow);
+        snd_render(&S, out, frames_per, vnow - 20 * MS);
+        loud_add(&meter, out, frames_per);
+        vnow += 4 * MS;
+    }
+    return loud_lufs(&meter);
+}
+#define BAND_REST (1u << GP_DRUMS | 1u << GP_CHORD | 1u << GP_BASS | 1u << GP_KICK)
+static double lead_over(int style, int bars, int lev)   /* the lead against the rest of the band, dB (two seeds) */
+{
+    double d = 0.0;
+    int c = 0;
+    for (int k = 0; k < 2; k++) {
+        const double a = band_loud(style, 1u << GP_LEAD, k ? 32 : 7, bars, lev), b = band_loud(style, BAND_REST, k ? 32 : 7, bars, 0);
+        if (a > -70.0 && b > -70.0)
+            d += a - b, c++;
+    }
+    return c ? d / c : -99.0;
+}
+/* `snd_test leads`: the lead's level in each style (patches.tsv, leadlev): 8 dB under the rest of the band, with a third
+ * of what sets the style apart from the usual 3 dB under; down only */
+static void lead_levels(void)
+{
+    for (int st = 0; st < GEN_NSTYLES; st++) {
+        const double was = lead_over(st, 8, 0), want = -8.0 + 0.3 * (was + 3.0), d = was < -90.0 ? 0.0 : fmin(0.0, want - was);
+        printf("lead %d %.1f (%s: %.1f, then %.1f dB)\n", st, 0.5 * floor(2.0 * d + 0.5), gen_style_name(st), was, was + d);
+        fflush(stdout);
+    }
+}
+static void test_lead_level(void)
+{
+    static const int ST[] = {GS_PFUNK, GS_JAZZFUNK, GS_WUTANG, GS_DUB};   /* (the built-in lead twice, the FM twice) */
+    uint8_t cc[ENG_SOUND_MAX], val[ENG_SOUND_MAX];
+    for (unsigned k = 0; k < sizeof ST / sizeof ST[0]; k++) {
+        const double d = lead_over(ST[k], 4, 1);
+        CHECK(d < -5.0 && d > -12.0, "%s: the lead is %.1f dB over the rest of the band", gen_style_name(ST[k]), d);
+    }
+    for (int st = 0; st < GEN_NSTYLES; st++)     /* every other instrument is at its sound's own level, the FM's and JV's 64 */
+        for (int i = 0; i < eng_inst_count(); i++) {
+            uint8_t c2[ENG_SOUND_MAX], v2[ENG_SOUND_MAX];
+            const int kitn = eng_inst_info(i, II_OUT), n = eng_style_inst_sound(st, i, 0, cc, val), m = eng_style_sound(st, kitn, c2, v2);
+            CHECK(n == (kitn == SND_FM || kitn == SND_JV ? 1 : m) && (n != 1 || (cc[0] == SND_TRIM && val[0] == 64)) &&
+                      (n < 2 || (!memcmp(cc, c2, (size_t)n) && !memcmp(val, v2, (size_t)n))), "style %d instrument %d: %d knobs", st, i, n);
+            CHECK(eng_style_inst_sound(st, i, 1, cc, val) == n && eng_style_inst_sound(-1, i, 1, cc, val) == 0, "style %d instrument %d, lead", st, i);
+        }
+}
+
 /* 0.28.0, Screen recording: the app's clock thread, its audio stream and MIDI out, simulated: a note every 125 ms, each
  * for a built-in sound and for MIDI out at once, made 30 ms ahead as the engine does; the stream closed and opened again
  * on the other path (rec: the long one) while it plays, the clock thread standing still meanwhile (as in gen1_audio.c). */
@@ -2649,6 +2762,8 @@ int main(int argc, char **argv)
     }
     if (argc > 1 && !strcmp(argv[1], "trims"))
         return patch_trims(), 0;
+    if (argc > 1 && !strcmp(argv[1], "leads"))
+        return lead_levels(), 0;
     if (dir)
         voices_wav(dir), fm_programs_wav(dir), jv_programs_wav(dir);
     printf("snd: the drum voices\n");
@@ -2683,6 +2798,7 @@ int main(int argc, char **argv)
     test_hades_clean();
     printf("snd: the styles' own sounds\n");
     test_patches();
+    test_lead_level();
     printf("snd: the mix\n");
     test_mix();
     test_mix_at();

@@ -69,7 +69,7 @@ class Presets(private val s: Store, dir: File) {
                 .put("chop", INSTRUMENTS[s.chopTarget].key)
         }
         if (kind != "rig") {
-            o.put("mix", JSONArray(s.mix.toList()))
+            o.put("mix", JSONArray(s.mix.toList())).put("mixVer", F.SND_MIX_VER)
             o.put("sounds", JSONObject().apply { for ((k, page) in s.slotPages()) put(k, JSONObject(page)) })
             s.slotDrums()?.let { d -> o.put("drums", JSONObject().apply { for ((cc, v) in d) put("$cc", v) }) }
         }
@@ -104,9 +104,10 @@ class Presets(private val s: Store, dir: File) {
             vs.add(if (v != Int.MIN_VALUE) v else Native.nDefault(id))   // (newer than the slot, or not a number: default)
         }
         if (kind == "rig") return finish(ids, vs, name)
+        val ver = o.optInt("mixVer", 1)                              // (0.31.0: as the saved mix, Store.kt)
         val mix = o.optJSONArray("mix")?.let { m ->
             List(F.SND_MIX_N) { p ->                                 // (newer than the slot, or not a number: default)
-                m.optInt(p, -1).takeIf { it in 0..127 } ?: Native.nSndMixDefault(p)
+                m.optInt(p, -1).takeIf { it in 0..127 }?.let { Native.nSndMixSaved(p, it, ver) } ?: Native.nSndMixDefault(p)
             }
         }
         val pages = o.optJSONObject("sounds")?.let { all ->

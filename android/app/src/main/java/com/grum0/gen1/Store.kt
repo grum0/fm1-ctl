@@ -406,12 +406,16 @@ class Store(ctx: Context) {
 
     private val pairBuf = IntArray(80)
 
-    /** A built-in instrument's knobs for a style, controller to value (empty: it has none of its own). */
-    private fun styleSound(style: Int, inst: Int): List<Pair<Int, Int>> =
-        List(Native.nStyleSound(style, INSTRUMENTS[inst].out, pairBuf)) { pairBuf[2 * it] to pairBuf[2 * it + 1] }
+    /** A built-in instrument's knobs for a style, controller to value (empty: it has none of its own); 0.31.0: the one
+     *  that plays the lead (the style's, or the player's own choice) with the lead's level in that style. */
+    private fun styleSound(style: Int, inst: Int): List<Pair<Int, Int>> {
+        val lead = if (instFollows) Native.nStyleInst(style, F.GP_LEAD) else target[F.GP_LEAD]
+        return List(Native.nStyleSound(style, inst, inst == lead, pairBuf)) { pairBuf[2 * it] to pairBuf[2 * it + 1] }
+    }
 
     /** The styles bring this instrument a sound (its page offers them; the kits' kit and break are chosen on Drums). */
-    fun hasStyleSound(inst: Int) = INSTRUMENTS[inst].out != F.SND_SAMPLER && styleSound(0, inst).isNotEmpty()
+    fun hasStyleSound(inst: Int) = INSTRUMENTS[inst].out.let { it != F.SND_SAMPLER && it != F.SND_FM && it != F.SND_JV } &&
+        styleSound(0, inst).isNotEmpty()
 
     /** An instrument's page as a style has it: the one playing (or coming in), or any other. */
     fun takeStyleSound(inst: Int, style: Int = Native.nNextStyle()) {
@@ -1009,6 +1013,7 @@ class Store(ctx: Context) {
             .putBoolean("soundFollows", soundFollows)
             .putString("tanz", tanz.entries.joinToString(",") { "${it.key}=${it.value}" })
             .putString("mix", mix.joinToString(","))
+            .putInt("mixVer", F.SND_MIX_VER)
             .putInt("wavLoud", wavLoud)
             .apply()
     }
@@ -1077,7 +1082,8 @@ class Store(ctx: Context) {
         if (!prefs.contains("soundFollows")) ccVals.remove("gen1lead:43")?.let { ccVals["gen1lead:74"] = it }
         soundFollows = prefs.getBoolean("soundFollows", true)
         prefs.getString("mix", null)?.let { m ->          // 0.16.0 (a shorter list from an older build: the rest default)
-            ints(m).forEachIndexed { p, v -> if (p < F.SND_MIX_N) mix[p] = v.coerceIn(0, 127) }
+            val ver = prefs.getInt("mixVer", 1)            // (0.31.0: what was left at an older starting value takes the new one)
+            ints(m).forEachIndexed { p, v -> if (p < F.SND_MIX_N) mix[p] = Native.nSndMixSaved(p, v.coerceIn(0, 127), ver) }
         }
         if (prefs.getString("fields", null) == null) applyStyleSettings()   // (a new setup; an older one at its next style)
         mix.forEachIndexed { p, v -> Native.nSndMix(p, v) }

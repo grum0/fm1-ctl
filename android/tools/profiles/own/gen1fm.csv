@@ -10,3 +10,4 @@ GEN-1,GEN-1 FM (built in),LFO,LFO rate,"Replaces the program's until another pro
 GEN-1,GEN-1 FM (built in),LFO,LFO pitch depth,"Replaces the program's until another program is chosen",47,,0,127,0,,,,,,0-based,,,cc,
 GEN-1,GEN-1 FM (built in),LFO,Mod wheel,"Pitch modulation (vibrato), as the pajen firmware's default",1,,0,127,0,,,,,,0-based,,,cc,
 GEN-1,GEN-1 FM (built in),Mix,Volume,"The FM's level",7,,0,127,100,,,,,,0-based,,,cc,
+GEN-1,GEN-1 FM (built in),Mix,Level trim,"The part's own level, set by the style where it plays the lead: 64 none, 12 dB either way",83,,0,127,64,,,,,,0-based,app 0.31.0,app,cc,

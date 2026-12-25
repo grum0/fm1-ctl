@@ -28,7 +28,7 @@ sound	lead	nerd	v1wave=saw v2wave=saw v2level=112 v2pitch=-9c cutoff=85 res=19 d
 sound	lead	abstract	v1wave=saw v1shape=62 v2wave=saw v2level=106 v2pitch=70c sync=ring cutoff=95 res=52 egtype=ad decay=62 egint=101 drive=106 trim=90
 sound	lead	oldschool	v1wave=sq v1shape=31 v2wave=saw v2oct=16 v2pitch=0c v2level=65 cutoff=75 res=19 decay=55 egint=89 drive=81 trim=33
 sound	lead	screwed	v1wave=sq v1level=60 v2wave=saw v2level=60 v2oct=8 v2pitch=7c v3wave=saw v3oct=-2 v3level=42 cutoff=62 res=36 poles=4 ktrack=43 egtype=gate egint=64 glide=65 glideall=on drive=0 trim=80
-sound	lead	pfunk	v1wave=saw v1level=90 v2wave=saw v2level=75 v2pitch=-8c v3wave=saw v3oct=-1 v3level=50 cutoff=47 res=88 poles=4 egtype=gate decay=84 egint=108 drive=47 glide=40 trim=56
+sound	lead	pfunk	v1wave=saw v1level=90 v2wave=saw v2level=75 v2pitch=-8c v3wave=saw v3oct=-1 v3level=50 cutoff=47 res=88 poles=4 egtype=gate decay=84 egint=108 drive=47 glide=40 trim=58
 sound	lead	jazz	v1wave=sq v1shape=22 v1level=100 v2wave=saw v2level=75 v2pitch=6c cutoff=60 res=60 poles=4 egtype=gate decay=80 egint=99 drive=30 glide=20 trim=48
 sound	lead	talkbox	v1wave=saw v1level=100 v2wave=saw v2level=87 v2pitch=-5c cutoff=52 res=96 poles=4 egtype=gate egint=64 lfotgt=cut lforate=66 lfoint=88 glide=45 glideall=on trim=64
 sound	lead	modboogie	v1wave=sq v1shape=40 v1level=95 v2wave=saw v2level=62 v2pitch=7c v3wave=saw v3oct=-1 v3level=40 cutoff=72 res=45 poles=4 attack=30 decay=65 egint=84 glide=35 trim=54
@@ -75,34 +75,34 @@ sound	lead	kuduro	v1wave=sq v1shape=37 v2wave=saw v2level=87 v2pitch=-15c cutoff
 sound	lead	melodica	v1wave=sq v1shape=60 v2level=0 cutoff=72 res=20 attack=40 decay=45 egint=72 lfoint=71 lforate=92 drive=0 trim=54
 sound	lead	pluck	v1wave=tri v1shape=30 v2wave=saw v2oct=4 v2pitch=0c v2level=35 cutoff=70 res=30 egtype=ad decay=74 egint=92 drive=0 trim=101
 
-sound	hades	round	wave=20 sub=100 fold=0 cutoff=44 res=20 env=30 decay=45 drive=15 rel=15 trim=72
-sound	hades	warm	wave=30 sub=95 fold=0 cutoff=50 res=25 env=35 decay=60 drive=20 glide=35 rel=25 trim=68
-sound	hades	gfunk	wave=10 sub=85 fold=0 cutoff=50 res=50 env=58 decay=62 drive=35 glide=45 rel=25 trim=66
+sound	hades	round	wave=20 sub=100 fold=0 cutoff=44 res=20 env=30 decay=45 drive=15 rel=15 trim=70
+sound	hades	warm	wave=30 sub=95 fold=0 cutoff=50 res=25 env=35 decay=60 drive=20 glide=35 rel=25 trim=66
+sound	hades	gfunk	wave=10 sub=85 fold=0 cutoff=50 res=50 env=58 decay=62 drive=35 glide=45 rel=25 trim=63
 sound	hades	dirt	wave=70 sub=80 fold=45 cutoff=50 res=40 env=60 decay=32 drive=80 rel=8 trim=56
-sound	hades	punch	wave=15 sub=80 fold=0 cutoff=46 res=45 env=68 decay=36 drive=30 rel=10 trim=70
-sound	hades	tight	wave=60 sub=60 fold=5 cutoff=46 res=45 env=62 decay=30 drive=30 rel=6 trim=73
-sound	hades	rubber	wave=0 sub=33 fold=0 detune=25 cutoff=72 res=45 env=27 decay=47 drive=16 glide=18 rel=7 trim=82
-sound	hades	jazz	wave=35 sub=70 fold=10 cutoff=44 res=62 env=70 decay=48 drive=30 glide=28 trim=70
-sound	hades	electro	wave=100 sub=50 fold=0 cutoff=48 res=50 env=60 decay=32 drive=25 rel=6 trim=67
-sound	hades	acid	wave=10 sub=40 fold=30 cutoff=38 res=95 env=90 decay=46 drive=85 trim=54
-sound	hades	slap	wave=40 sub=45 fold=25 cutoff=44 res=70 env=80 decay=28 drive=45 rel=6 trim=71
-sound	hades	growl	wave=60 sub=75 fold=65 cutoff=46 res=60 env=60 decay=44 drive=85 trim=52
+sound	hades	punch	wave=15 sub=80 fold=0 cutoff=46 res=45 env=68 decay=36 drive=30 rel=10 trim=65
+sound	hades	tight	wave=60 sub=60 fold=5 cutoff=46 res=45 env=62 decay=30 drive=30 rel=6 trim=60
+sound	hades	rubber	wave=0 sub=33 fold=0 detune=25 cutoff=72 res=45 env=27 decay=47 drive=16 glide=18 rel=7 trim=79
+sound	hades	jazz	wave=35 sub=70 fold=10 cutoff=44 res=62 env=70 decay=48 drive=30 glide=28 trim=61
+sound	hades	electro	wave=100 sub=50 fold=0 cutoff=48 res=50 env=60 decay=32 drive=25 rel=6 trim=58
+sound	hades	acid	wave=10 sub=40 fold=30 cutoff=38 res=95 env=90 decay=46 drive=85 trim=48
+sound	hades	slap	wave=40 sub=45 fold=25 cutoff=44 res=70 env=80 decay=28 drive=45 rel=6 trim=55
+sound	hades	growl	wave=60 sub=75 fold=65 cutoff=46 res=60 env=60 decay=44 drive=85 trim=50
 sound	hades	sub	wave=20 sub=127 fold=0 cutoff=28 res=10 env=12 decay=40 drive=10 glide=35 rel=25 trim=80
 sound	hades	slide808	wave=20 sub=127 fold=0 cutoff=30 res=12 env=22 decay=45 drive=30 glide=60 rel=40 trim=68
 sound	hades	dub	wave=20 sub=115 fold=0 cutoff=34 res=15 env=18 decay=55 drive=12 glide=30 rel=30 trim=75
-sound	hades	upright	wave=15 sub=85 fold=0 cutoff=42 res=10 env=8 decay=40 drive=10 rel=30 trim=80
+sound	hades	upright	wave=15 sub=85 fold=0 cutoff=42 res=10 env=8 decay=40 drive=10 rel=30 trim=76
 sound	hades	dull	wave=30 sub=100 fold=0 cutoff=36 res=15 env=20 decay=35 drive=20 rel=10 trim=73
-sound	hades	wonky	wave=60 sub=100 fold=35 cutoff=42 res=65 env=55 decay=60 drive=50 glide=60 trim=59
-sound	hades	sweep	wave=50 sub=60 fold=40 cutoff=34 res=85 env=95 decay=56 drive=50 rel=10 trim=60
-sound	hades	reese	wave=30 sub=100 fold=25 cutoff=40 res=25 env=25 decay=60 drive=45 rel=25 trim=60
-sound	hades	disco	wave=10 sub=60 fold=0 cutoff=52 res=35 env=55 decay=34 drive=25 rel=8 trim=75
-sound	hades	seq	wave=10 sub=50 fold=0 cutoff=50 res=45 env=58 decay=30 drive=20 rel=6 trim=78
-sound	hades	soft	wave=20 sub=95 fold=0 cutoff=36 res=15 env=22 decay=60 attack=6 drive=10 rel=35 trim=79
-sound	hades	pluck	wave=45 sub=60 fold=8 cutoff=42 res=30 env=66 decay=24 drive=25 rel=6 trim=79
+sound	hades	wonky	wave=60 sub=100 fold=35 cutoff=42 res=65 env=55 decay=60 drive=50 glide=60 trim=63
+sound	hades	sweep	wave=50 sub=60 fold=40 cutoff=34 res=85 env=95 decay=56 drive=50 rel=10 trim=55
+sound	hades	reese	wave=30 sub=100 fold=25 cutoff=40 res=25 env=25 decay=60 drive=45 rel=25 trim=62
+sound	hades	disco	wave=10 sub=60 fold=0 cutoff=52 res=35 env=55 decay=34 drive=25 rel=8 trim=68
+sound	hades	seq	wave=10 sub=50 fold=0 cutoff=50 res=45 env=58 decay=30 drive=20 rel=6 trim=70
+sound	hades	soft	wave=20 sub=95 fold=0 cutoff=36 res=15 env=22 decay=60 attack=6 drive=10 rel=35 trim=77
+sound	hades	pluck	wave=45 sub=60 fold=8 cutoff=42 res=30 env=66 decay=24 drive=25 rel=6 trim=66
 sound	hades	drone	wave=40 sub=110 fold=15 cutoff=34 res=30 env=10 attack=20 drive=30 rel=60
 sound	hades	deep	wave=25 sub=110 fold=0 cutoff=36 res=25 env=25 decay=65 drive=20 glide=60 rel=30 trim=69
 sound	hades	bounce	wave=30 sub=100 fold=0 cutoff=44 res=55 env=55 decay=38 drive=30 glide=45 rel=12
-sound	hades	odyssey	wave=88 sub=122 fold=0 cutoff=68 res=66 env=74 decay=35 drive=12 glide=28 rel=27 trim=64
+sound	hades	odyssey	wave=0 sub=127 fold=0 cutoff=77 res=47 env=62 decay=53 drive=3 glide=28 rel=33 trim=64
 
 sound	bass	line
 sound	bass	hard	cutoff=44 res=100 env=85 decay=40 accent=105 drive=70 trim=52
@@ -136,97 +136,99 @@ fx	club	size=70 room=98 time=8d fb=55 echo=102
 
 # Per style: each kit's sound, the sampler's kit (1-9: Dusty, Studio, Vintage, Electro, Club, Heavy, Dusty Room, Velvet
 # Cut, Break Pit) and break (1-12, near the style's tempo), the Flair of drums, chords, arp, bass, lead and melodic kick
-# (48 is the generator's default; Marble's Chance is left alone), and the effects.
-# style	lead	hades	bass	kick	kit	break	flair	fx
-GS_DILLA	soul	round	round	round	7	1	60,35,30,40,40,40	room
-GS_SOULQ	soul	warm	round	round	7	7	60,45,30,45,45,40	jazz
-GS_GFUNK	gfunk	gfunk	funk	boom	8	6	35,30,20,55,65,20	std
-GS_BOMB	siren	dirt	hard	hard	9	9	75,60,60,50,80,40	slap
-GS_QUINCY	quincy	punch	funk	funk	2	11	40,45,25,40,45,30	big
-GS_JUSTIFIED	justified	tight	funk	dry	8	5	45,30,30,40,35,30	dry
-GS_MPLS	mpls	tight	funk	dry	2	11	45,50,30,35,50,25	big
-GS_NPG	npg	jazz	funk	funk	2	3	65,50,50,65,60,45	room
-GS_NJS	njs	punch	funk	punch	5	5	60,50,40,50,45,40	big
-GS_BOOGIE	boogie	punch	funk	funk	3	12	40,45,25,55,55,30	room
-GS_PFUNK	pfunk	rubber	funk	funk	1	9	65,55,40,85,85,50	room
-GS_JAZZFUNK	jazz	odyssey	funk	funk	3	9	60,50,45,55,75,45	jazz
-GS_ELECTRO	electro	electro	dark	boom	4	11	45,25,25,35,30,15	std
-GS_ELECTRO2	drexciya	electro	dark	short	4	11	30,20,25,35,25,10	club
-GS_WONKY	wonky	wonky	funk	boom	4	3	70,65,60,75,85,45	big
-GS_BIGBEAT	bigbeat	acid	hard	hard	9	11	75,55,40,75,70,40	room
-GS_BRAINDANCE	drill	slap	hard	hard	9	11	110,55,90,85,80,60	room
-GS_DETROIT	detroit	disco	line	punch	5	11	35,45,35,35,40,20	club
-GS_808	blip	electro	dark	boom	4	11	50,25,25,30,30,20	std
-GS_GLITCH	glitch	growl	hard	hard	9	9	90,50,85,80,75,50	room
-GS_HALFTIME	gritstab	sub	dark	punch	6	10	60,40,40,45,50,25	club
-GS_FLAT	flat	sweep	line	dry	4	12	25,15,10,60,20,20	dry
-GS_RAVE	hoover	reese	hard	hard	9	11	75,60,55,60,65,35	big
-GS_ACIDDREAM	detroit	slap	line	punch	5	11	35,25,30,60,30,15	club
-GS_BOOMBAP	soul	round	round	round	7	8	55,25,25,35,35,30	dry
-GS_NEP_MIN	nepmin	sub	dark	boom	4	3	25,15,10,20,20,10	dry
-GS_NEP_CLICK	nepwhine	sub	dark	boom	4	1	25,15,10,25,20,10	dry
-GS_NEP_CLUB	nepclub	punch	funk	short	8	5	45,35,30,40,40,25	dry
-GS_NEP_SYNTH	nepsynth	tight	funk	dry	8	5	40,35,40,45,50,25	std
-GS_NEP_DARK	nepdark	sub	dark	short	6	7	25,25,20,30,30,10	room
-GS_NEP_STOMP	nepstomp	punch	dark	hard	6	5	45,30,20,30,35,15	slap
-GS_NERD	nerd	growl	funk	funk	2	5	70,55,40,70,70,40	room
-GS_DUB	melodica	dub	round	round	1	4	55,40,30,35,45,25	dub
-GS_MEMPHIS	nepdark	sub	dark	long	4	10	35,30,35,20,30,10	haze
-GS_TRAP	pluck	slide808	dark	long	4	10	75,30,45,40,35,10	haze
-GS_NATIVE	soul	upright	round	round	7	2	55,35,25,40,40,30	jazz
-GS_WUTANG	nepdark	dull	dark	dry	9	7	40,25,25,25,30,20	room
-GS_MADLIB	soul	round	round	round	1	8	65,40,35,45,45,40	room
-GS_ABSTRACT	abstract	dirt	hard	hard	9	8	70,55,70,55,65,40	room
-GS_OLDSCHOOL	oldschool	dirt	dark	punch	6	9	45,30,20,20,35,15	slap
-GS_BOUNCE	blip	sub	dark	boom	4	9	50,20,25,15,30,10	std
-GS_CHOPPED	screwed	deep	round	long	1	4	30,45,20,45,55,15	haze
-GS_BELLFUNK	vox	electro	dark	boom	4	11	45,25,25,40,35,15	std
-GS_MIAMIBELL	miami	sub	dark	long	4	11	45,20,20,15,25,5	std
-GS_DETBELL	detroit	disco	line	punch	5	11	30,40,30,25,30,15	club
-GS_AFROBELL	npg	pluck	funk	funk	2	9	65,45,45,60,50,40	room
-GS_TALKBOX	talkbox	punch	funk	funk	2	9	45,40,30,60,80,30	room
-GS_MODBOOGIE	modboogie	gfunk	funk	round	3	9	40,60,40,65,80,30	big
-GS_GOGO	jazz	pluck	funk	funk	2	9	75,45,40,55,55,40	room
-GS_BLAX	jazz	round	funk	funk	3	9	60,60,45,50,55,35	room
-GS_TIMBALAND	pluck	sub	dark	short	8	3	70,35,45,35,45,45	dry
-GS_GATED	gated	seq	funk	punch	2	11	40,55,35,25,50,15	big
-GS_KRAFTWERK	kraftwerk	seq	line	dry	4	11	15,20,15,15,20,5	std
-GS_ITALO	italo	seq	line	punch	5	11	30,40,30,20,40,10	big
-GS_MIAMI	miami	slide808	dark	long	4	11	55,35,30,30,40,5	std
-GS_LABEATS	wonky	deep	round	round	1	2	75,60,70,60,60,45	haze
-GS_TRIPHOP	theremin	deep	round	round	1	4	45,55,30,35,70,25	haze
-GS_BROKEN	jazz	bounce	funk	funk	8	12	70,50,45,65,55,45	jazz
-GS_MONTREAL	chop	bounce	funk	round	8	12	55,50,40,65,50,35	club
-GS_FRENCH	robot	disco	line	punch	5	11	30,30,30,40,40,15	club
-GS_DUBTECH	warp	sub	round	round	8	11	20,60,20,20,30,10	dubtech
-GS_JUNGLE	jsiren	sub	dark	punch	9	11	95,45,45,35,60,30	dub
-GS_UKG	chop	bounce	funk	short	8	11	60,45,45,70,55,35	club
-GS_DUBSTEP	wobble	sub	hard	short	6	10	50,40,35,70,40,20	dub
-GS_REPHLEX	braindance	slap	dream	short	4	11	60,45,65,60,45,35	std
-GS_DANCEHALL	melodica	dub	dark	short	4	2	45,40,25,30,40,20	dub
-GS_REGGAETON	reggaeton	slide808	dark	boom	6	3	45,30,30,20,50,10	std
-GS_REGGAETON2	pluck	slide808	dark	boom	8	2	35,45,35,50,40,10	haze
-GS_AFROBEAT	npg	pluck	funk	funk	2	11	70,45,60,50,50,40	room
-GS_BAILE	baile	sub	dark	short	6	11	60,35,25,15,45,10	dry
-GS_GRIME	grime	sub	dark	short	4	11	35,25,25,55,30,10	slap
-GS_DNB	reese	sub	hard	punch	6	11	65,50,40,50,35,20	big
-GS_JACK	detroit	disco	line	punch	5	11	40,25,25,30,30,15	dry
-GS_JUKE	juke	sub	dark	hard	5	11	65,40,50,15,50,25	dry
-GS_APHEX	aphex	slap	dream	short	4	11	50,50,50,65,45,30	room
-GS_BOC	boc	soft	round	soft	7	6	20,55,30,25,40,10	haze
-GS_AUTECHRE	autechre	dirt	hard	hard	4	9	80,45,70,40,45,40	room
-GS_WARP	warp	soft	dream	soft	5	11	20,60,45,25,45,10	haze
-GS_BALLROOM	blip	sub	line	punch	5	11	45,35,20,20,35,10	std
-GS_JERSEY	chop	sub	dark	short	5	11	55,30,35,15,50,10	std
-GS_GQOM	whistle	drone	dark	hard	6	11	45,35,20,30,45,15	haze
-GS_KUDURO	kuduro	sub	dark	hard	6	11	70,30,40,20,55,20	dry
-GS_TRIBAL	boc	sub	round	punch	5	11	60,35,30,20,45,15	room
-GS_GHETTOTECH	electro	sub	hard	short	4	11	45,25,40,20,45,15	dry
-GS_CUMBIA	melodica	dub	round	round	2	8	50,40,30,30,50,20	room
-GS_FREESTYLE	freestyle	electro	funk	punch	4	11	55,55,40,45,60,25	big
-GS_PUNKFUNK	flat	pluck	funk	dry	2	11	50,30,20,35,20,20	slap
-GS_ACIDTECH	detroit	acid	hard	hard	5	11	35,30,20,45,20,10	club
-GS_DISCO	boogie	disco	funk	round	3	11	35,45,40,45,45,20	room
-GS_JBFUNK	jazz	pluck	funk	funk	3	9	55,35,30,45,45,40	dry
-GS_NEWJAZZ	soul	warm	round	soft	3	2	70,55,45,45,55,40	jazz
-GS_OLDSCHOOLB	oldschool	dirt	dark	punch	6	9	15,25,15,15,25,5	dry
+# (48 is the generator's default; Marble's Chance is left alone), the effects, and (0.31.0) the lead's level in dB, on
+# whichever instrument plays it. Measured (host-test/snd_test leads): it brings the lead to about 8 dB under the rest of
+# the band, a third of a style's own difference kept, and never turns one up.
+# style	lead	hades	bass	kick	kit	break	flair	fx	leadlev
+GS_DILLA	soul	round	round	round	7	1	60,35,30,40,40,40	room	-3
+GS_SOULQ	soul	warm	round	round	7	7	60,45,30,45,45,40	jazz	-6
+GS_GFUNK	gfunk	gfunk	funk	boom	8	6	35,30,20,55,65,20	std	-6
+GS_BOMB	siren	dirt	hard	hard	9	9	75,60,60,50,80,40	slap	-6
+GS_QUINCY	quincy	punch	funk	funk	2	11	40,45,25,40,45,30	big	-6.5
+GS_JUSTIFIED	justified	tight	funk	dry	8	5	45,30,30,40,35,30	dry	-8
+GS_MPLS	mpls	tight	funk	dry	2	11	45,50,30,35,50,25	big	-7.5
+GS_NPG	npg	jazz	funk	funk	2	3	65,50,50,65,60,45	room	-6
+GS_NJS	njs	punch	funk	punch	5	5	60,50,40,50,45,40	big	-6.5
+GS_BOOGIE	boogie	punch	funk	funk	3	12	40,45,25,55,55,30	room	-5
+GS_PFUNK	pfunk	rubber	funk	funk	1	9	65,55,40,85,85,50	room	-9
+GS_JAZZFUNK	jazz	odyssey	funk	funk	3	9	60,50,45,55,75,45	jazz	-7
+GS_ELECTRO	electro	electro	dark	boom	4	11	45,25,25,35,30,15	std	-6.5
+GS_ELECTRO2	drexciya	electro	dark	short	4	11	30,20,25,35,25,10	club	-5
+GS_WONKY	wonky	wonky	funk	boom	4	3	70,65,60,75,85,45	big	-5
+GS_BIGBEAT	bigbeat	acid	hard	hard	9	11	75,55,40,75,70,40	room	-8
+GS_BRAINDANCE	drill	slap	hard	hard	9	11	110,55,90,85,80,60	room	-5.5
+GS_DETROIT	detroit	disco	line	punch	5	11	35,45,35,35,40,20	club	-6
+GS_808	blip	electro	dark	boom	4	11	50,25,25,30,30,20	std	-3
+GS_GLITCH	glitch	growl	hard	hard	9	9	90,50,85,80,75,50	room	-5
+GS_HALFTIME	gritstab	sub	dark	punch	6	10	60,40,40,45,50,25	club	-3
+GS_FLAT	flat	sweep	line	dry	4	12	25,15,10,60,20,20	dry	-3.5
+GS_RAVE	hoover	reese	hard	hard	9	11	75,60,55,60,65,35	big	-6
+GS_ACIDDREAM	detroit	slap	line	punch	5	11	35,25,30,60,30,15	club	-4
+GS_BOOMBAP	soul	round	round	round	7	8	55,25,25,35,35,30	dry	-4
+GS_NEP_MIN	nepmin	sub	dark	boom	4	3	25,15,10,20,20,10	dry	-3.5
+GS_NEP_CLICK	nepwhine	sub	dark	boom	4	1	25,15,10,25,20,10	dry	-2.5
+GS_NEP_CLUB	nepclub	punch	funk	short	8	5	45,35,30,40,40,25	dry	-5.5
+GS_NEP_SYNTH	nepsynth	tight	funk	dry	8	5	40,35,40,45,50,25	std	-6
+GS_NEP_DARK	nepdark	sub	dark	short	6	7	25,25,20,30,30,10	room	-4.5
+GS_NEP_STOMP	nepstomp	punch	dark	hard	6	5	45,30,20,30,35,15	slap	-6
+GS_NERD	nerd	growl	funk	funk	2	5	70,55,40,70,70,40	room	-6
+GS_DUB	melodica	dub	round	round	1	4	55,40,30,35,45,25	dub	-5.5
+GS_MEMPHIS	nepdark	sub	dark	long	4	10	35,30,35,20,30,10	haze	-1.5
+GS_TRAP	pluck	slide808	dark	long	4	10	75,30,45,40,35,10	haze	-1.5
+GS_NATIVE	soul	upright	round	round	7	2	55,35,25,40,40,30	jazz	-3.5
+GS_WUTANG	nepdark	dull	dark	dry	9	7	40,25,25,25,30,20	room	-3.5
+GS_MADLIB	soul	round	round	round	1	8	65,40,35,45,45,40	room	-1
+GS_ABSTRACT	abstract	dirt	hard	hard	9	8	70,55,70,55,65,40	room	-2.5
+GS_OLDSCHOOL	oldschool	dirt	dark	punch	6	9	45,30,20,20,35,15	slap	-5.5
+GS_BOUNCE	blip	sub	dark	boom	4	9	50,20,25,15,30,10	std	-3
+GS_CHOPPED	screwed	deep	round	long	1	4	30,45,20,45,55,15	haze	-6
+GS_BELLFUNK	vox	electro	dark	boom	4	11	45,25,25,40,35,15	std	-5
+GS_MIAMIBELL	miami	sub	dark	long	4	11	45,20,20,15,25,5	std	-4.5
+GS_DETBELL	detroit	disco	line	punch	5	11	30,40,30,25,30,15	club	-5.5
+GS_AFROBELL	npg	pluck	funk	funk	2	9	65,45,45,60,50,40	room	-4
+GS_TALKBOX	talkbox	punch	funk	funk	2	9	45,40,30,60,80,30	room	-6.5
+GS_MODBOOGIE	modboogie	gfunk	funk	round	3	9	40,60,40,65,80,30	big	-4.5
+GS_GOGO	jazz	pluck	funk	funk	2	9	75,45,40,55,55,40	room	-4
+GS_BLAX	jazz	round	funk	funk	3	9	60,60,45,50,55,35	room	-3
+GS_TIMBALAND	pluck	sub	dark	short	8	3	70,35,45,35,45,45	dry	-3
+GS_GATED	gated	seq	funk	punch	2	11	40,55,35,25,50,15	big	-5.5
+GS_KRAFTWERK	kraftwerk	seq	line	dry	4	11	15,20,15,15,20,5	std	-5.5
+GS_ITALO	italo	seq	line	punch	5	11	30,40,30,20,40,10	big	-4.5
+GS_MIAMI	miami	slide808	dark	long	4	11	55,35,30,30,40,5	std	-4
+GS_LABEATS	wonky	deep	round	round	1	2	75,60,70,60,60,45	haze	-1.5
+GS_TRIPHOP	theremin	deep	round	round	1	4	45,55,30,35,70,25	haze	-6
+GS_BROKEN	jazz	bounce	funk	funk	8	12	70,50,45,65,55,45	jazz	-4.5
+GS_MONTREAL	chop	bounce	funk	round	8	12	55,50,40,65,50,35	club	-1
+GS_FRENCH	robot	disco	line	punch	5	11	30,30,30,40,40,15	club	-6.5
+GS_DUBTECH	warp	sub	round	round	8	11	20,60,20,20,30,10	dubtech	-1.5
+GS_JUNGLE	jsiren	sub	dark	punch	9	11	95,45,45,35,60,30	dub	0
+GS_UKG	chop	bounce	funk	short	8	11	60,45,45,70,55,35	club	-1.5
+GS_DUBSTEP	wobble	sub	hard	short	6	10	50,40,35,70,40,20	dub	-3
+GS_REPHLEX	braindance	slap	dream	short	4	11	60,45,65,60,45,35	std	-3
+GS_DANCEHALL	melodica	dub	dark	short	4	2	45,40,25,30,40,20	dub	-5.5
+GS_REGGAETON	reggaeton	slide808	dark	boom	6	3	45,30,30,20,50,10	std	-6
+GS_REGGAETON2	pluck	slide808	dark	boom	8	2	35,45,35,50,40,10	haze	-3
+GS_AFROBEAT	npg	pluck	funk	funk	2	11	70,45,60,50,50,40	room	-2
+GS_BAILE	baile	sub	dark	short	6	11	60,35,25,15,45,10	dry	-5
+GS_GRIME	grime	sub	dark	short	4	11	35,25,25,55,30,10	slap	0
+GS_DNB	reese	sub	hard	punch	6	11	65,50,40,50,35,20	big	0
+GS_JACK	detroit	disco	line	punch	5	11	40,25,25,30,30,15	dry	-2
+GS_JUKE	juke	sub	dark	hard	5	11	65,40,50,15,50,25	dry	-4
+GS_APHEX	aphex	slap	dream	short	4	11	50,50,50,65,45,30	room	-4.5
+GS_BOC	boc	soft	round	soft	7	6	20,55,30,25,40,10	haze	-5.5
+GS_AUTECHRE	autechre	dirt	hard	hard	4	9	80,45,70,40,45,40	room	-6.5
+GS_WARP	warp	soft	dream	soft	5	11	20,60,45,25,45,10	haze	-4.5
+GS_BALLROOM	blip	sub	line	punch	5	11	45,35,20,20,35,10	std	-3
+GS_JERSEY	chop	sub	dark	short	5	11	55,30,35,15,50,10	std	0
+GS_GQOM	whistle	drone	dark	hard	6	11	45,35,20,30,45,15	haze	-2.5
+GS_KUDURO	kuduro	sub	dark	hard	6	11	70,30,40,20,55,20	dry	-4.5
+GS_TRIBAL	boc	sub	round	punch	5	11	60,35,30,20,45,15	room	-1
+GS_GHETTOTECH	electro	sub	hard	short	4	11	45,25,40,20,45,15	dry	-1.5
+GS_CUMBIA	melodica	dub	round	round	2	8	50,40,30,30,50,20	room	-3.5
+GS_FREESTYLE	freestyle	electro	funk	punch	4	11	55,55,40,45,60,25	big	-7
+GS_PUNKFUNK	flat	pluck	funk	dry	2	11	50,30,20,35,20,20	slap	-1.5
+GS_ACIDTECH	detroit	acid	hard	hard	5	11	35,30,20,45,20,10	club	0
+GS_DISCO	boogie	disco	funk	round	3	11	35,45,40,45,45,20	room	0
+GS_JBFUNK	jazz	pluck	funk	funk	3	9	55,35,30,45,45,40	dry	-3
+GS_NEWJAZZ	soul	warm	round	soft	3	2	70,55,45,45,55,40	jazz	-5.5
+GS_OLDSCHOOLB	oldschool	dirt	dark	punch	6	9	15,25,15,15,25,5	dry	-6.5

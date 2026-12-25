@@ -1561,7 +1561,7 @@ static void fm_defaults(snd_t *s)
         uint8_t *k = s->fcc[c];
         k[7] = 100;
         k[SND_F_WHEEL] = 0;
-        k[SND_F_TRANSPOSE] = k[SND_F_MATTACK] = k[SND_F_MDECAY] = k[SND_F_CATTACK] = k[SND_F_CDECAY] = 64;
+        k[SND_F_TRANSPOSE] = k[SND_F_MATTACK] = k[SND_F_MDECAY] = k[SND_F_CATTACK] = k[SND_F_CDECAY] = k[SND_TRIM] = 64;
         s->fm.pt[c].lrand = 0x55;
         fm_program(s, c, 0);
     }
@@ -1655,7 +1655,7 @@ static void fm_run(snd_t *s, float *lr, int n)  /* adds n frames */
         if (!(used >> c & 1u))
             continue;
         cs[nc++] = (uint8_t)c;
-        vol[c] = (float)s->fcc[c][7] * (1.0f / 100.0f);
+        vol[c] = (float)s->fcc[c][7] * (1.0f / 100.0f) * sound_trim(s->fcc[c][SND_TRIM]);
         pmd[c] = (float)((fmcc(s, c, SND_F_LFOPITCH, p->lpmd) * 165) >> 6);
         pms[c] = (float)FM_PMS[p->lpms];
         amd[c] = (float)((p->lamd * 165) >> 6);
@@ -2152,10 +2152,12 @@ static int jv_sounding(const snd_t *s)
 
 static void jv_run(snd_t *s, float *lr, int n)  /* adds n frames */
 {
-    float rs[16];
+    float rs[16], vol[16];
     uint8_t live[16];
-    for (int c = 0; c < 16; c++)
+    for (int c = 0; c < 16; c++) {
         live[c] = snd_chan(s, c) == SND_JV;
+        vol[c] = (float)s->jcc[c][7] * (float)s->jcc[c][SND_J_EXPR] * (1.0f / (100.0f * 127.0f)) * sound_trim(s->jcc[c][SND_TRIM]);
+    }
     for (int j = 0; j < SND_JV_NV; j++)          /* (0.24.0: a recording replaced in its slot: stopped) */
         for (int k = 0; k < 2; k++)
             if (s->jv[j].sm[k].d && snd_slot_get(s, s->jv[j].sm[k].slot) != s->jv[j].sm[k].d)
@@ -2178,8 +2180,7 @@ static void jv_run(snd_t *s, float *lr, int n)  /* adds n frames */
             float x, pan, l, r;
             if (!v->on)
                 continue;
-            x = jv_voice(s, v, live[c] ? rs[c] : 0.0f) * (float)s->jcc[c][7] * (float)s->jcc[c][SND_J_EXPR] *
-                (1.0f / (100.0f * 127.0f));
+            x = jv_voice(s, v, live[c] ? rs[c] : 0.0f) * vol[c];
             pan = 0.5f + 0.5f * jcc(s, c, SND_J_PAN) + 0.004f * ((float)v->note - 60.0f);   /* (a little spread by note) */
             pan = pan < 0.0f ? 0.0f : pan > 1.0f ? 1.0f : pan;
             l = 1.414f * sqrtf(1.0f - pan);
@@ -2259,7 +2260,7 @@ static void jv_midi(snd_t *s, const uint8_t *m, int len)
 
 /* -------------------------------------------------------------------------------- the Hades (0.15.0) --- */
 
-#define HADES_GAIN 0.32f
+#define HADES_GAIN 0.341f
 static float ch_(const snd_t *s, int cc) { return (float)s->hcc[cc] * (1.0f / 127.0f); }
 
 static void hades_defaults(snd_t *s)             /* a starting sound: dark, a strong sub, a little fold and drive */
@@ -2382,13 +2383,13 @@ static float hades_voice(snd_t *s)               /* one frame, mono */
         h->sph += 0.5f * dt;                     /* (the sub: a square an octave down) */
         if (h->sph >= 1.0f)
             h->sph -= 1.0f;
-        x = (1.0f - w) * (2.0f * h->ph - 1.0f - blep(h->ph, dt)) + w * sq_bl(h->ph, dt);
+        x = (1.0f - w) * (1.0f - 2.0f * h->ph + blep(h->ph, dt)) + w * sq_bl(h->ph, dt);
         if (det) {
             h->ph2 += dt2;
             if (h->ph2 >= 1.0f)
                 h->ph2 -= 1.0f;
             x = (1.0f - HADES_SECOND) * x +
-                HADES_SECOND * ((1.0f - w) * (2.0f * h->ph2 - 1.0f - blep(h->ph2, dt2)) + w * sq_bl(h->ph2, dt2));
+                HADES_SECOND * ((1.0f - w) * (1.0f - 2.0f * h->ph2 + blep(h->ph2, dt2)) + w * sq_bl(h->ph2, dt2));
         }
         x = 0.7f * x + sublev * sq_bl(h->sph, 0.5f * dt);
         if (fold > 0.0f) {                       /* the wavefolder: folded back over itself as it is pushed */
@@ -2631,11 +2632,12 @@ static float mix_gain(int v) { return v <= 0 ? 0.0f : powf(10.0f, (float)(v - 10
 int snd_mix_default(int p)
 {
     /* the starting mix, from measuring the styles' demos: every kit at 0 dB but the Hades-style bass (4 dB hotter
-     * than the 303-style one); a little room on the drums and the sampler (about 14 dB under a snare), more on the
+     * than the 303-style one); a touch of room on the drums and the sampler (0.31.0: about 24 dB under a snare; it was
+     * 14, too much for Grumo in every style), more on the
      * keys (10 to 12 dB under); echoes on the lead and the FM (the first 14 dB under); the drum bus held together,
      * the bass a little and ducked 6 dB at each kick; the master at 0 dB (the whole band's peaks go 5 dB into the
      * soft clip, as before the mix: its saturation is part of the sound Grumo has heard; the master takes it out) */
-    static const uint8_t REV[SND_NKIT] = {0, 60, 62, 0, 0, 57, 66, 68, 0};
+    static const uint8_t REV[SND_NKIT] = {0, 36, 38, 0, 0, 57, 66, 68, 0};
     static const uint8_t DLY[SND_NKIT] = {0, 0, 0, 0, 0, 65, 65, 0, 0};
     if (p >= SND_MIX_LEVEL && p < SND_MIX_LEVEL + 16)
         return p == SND_MIX_LEVEL + SND_HADES ? 90 : 100;
@@ -2655,6 +2657,13 @@ int snd_mix_default(int p)
     case SND_MIX_MASTER: return 100;
     default: return 0;
     }
+}
+
+int snd_mix_saved(int p, int v, int ver)          /* (a setting left at its old starting value takes the new one) */
+{
+    if (ver < 2 && ((p == SND_MIX_REV + SND_DRUMS && v == 60) || (p == SND_MIX_REV + SND_SAMPLER && v == 62)))
+        return snd_mix_default(p);
+    return v;
 }
 
 static uint8_t mix_val(int v) { return (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v); }

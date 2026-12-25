@@ -298,6 +298,26 @@ the MPC plugin read. `make_profiles.py` writes `InstrumentData.kt` (replacing th
 table in `profile_data.h`; `check.sh` fails if either is stale. A new instrument: an `inst` line at the end (a
 profile row too if it has one), `ENG_NINST` in `gen1_engine.h`, then the script.
 
+**0.31.0** (2026-12-25, Grumo's picks and notes on the before / after snippets of the basses):
+
+- **The built-in Hades' Waveform no longer cancels the note's own pitch** in the middle of its range: the saw and the square were
+  in opposite phase (at 42 the fundamental was 41 dB down), so the saw's sign is turned round, on Detune's oscillator too. It
+  changes nearly every style's Hades: the played note comes up and the sub stands back, at the same loudness (`HADES_GAIN` and
+  the trims measured again, within 0.3 dB). P-Funk's hardly changes (0.4 dB off its model, 0.7 before); Jazz-funk's was fitted
+  again (0.9 dB off over the whole line, 0.8 before; followed through time 2.7, 4.5 before).
+- **Drier drums**: the starting mix sends 9.6 dB less of the built-in drums and kits to the room, in every style ("excessive on
+  all examples").
+- **The lead stands lower in every style** ("always too loud"). Measured against the rest of the band it was between 2.5 dB over
+  it (P-Funk) and 12 dB under. Each style now has a level for its lead (`leadlev` in `patches.tsv`, 0 to -9 dB, 4.5 in the
+  middle), which brings it to 6 to 10 dB under the rest (the ones further down stay), whichever built-in instrument plays it. It goes on that instrument's
+  Level trim, new on the FM's and the JV's pages (CC 83, per channel; the app only). Measured by `build/snd_test leads |
+  python3 make_patches.py --leads`.
+- A saved mix, and the mix in a slot, from before (`mixVer`): the drums' room moves to the new start where it was still at the old
+  one; a value of your own stays. The basses and the lead change at the next style change; a slot from before keeps the
+  instruments' settings it was saved with, the louder lead too, and its Hades sounds through the new Waveform.
+- Tests: `test_lead_level`, the saved mixes in `test_mix`; the wheel's test on the Hades measures the level above 700 Hz (its
+  share fell with the louder fundamental). No pattern and no MIDI out changed; the MPC plugin is as it was.
+
 **0.30.0** (2026-12-25, two basses Grumo asked for, picked from before / after snippets):
 
 - **P-Funk's Hades** (`rubber`) is after "Flash Light", **Jazz-funk's** (`odyssey`, new) after "Chameleon". Each recipe was
@@ -560,8 +580,8 @@ the mix*, and **the built-in sounds as a WAV**, Rig → *Export MIDI* → *Expor
   built-in drums' bass drum, the kits' two kick pads, the kick's notes; the depth follows the kick's velocity (18 dB
   at most), back in half a beat. Then the master and the soft clip, as before. Levels and returns are 0.4 dB a step,
   100 = 0 dB (where they were before the mixer). Saved with the app; *Back to the starting mix* restores the defaults.
-- *The starting mix*, from measuring the styles' demos (no listening notes on levels yet): every kit at 0 dB but the
-  Hades-style bass, 4 dB down (it measured 4 dB hotter than the 303-style bass in the same styles); a little room on
+- *The starting mix*, from measuring the styles' demos (0.31.0: after Grumo's first notes): every kit at 0 dB but the
+  Hades-style bass, 4 dB down (it measured 4 dB hotter than the 303-style bass in the same styles); a touch of room on
   the drums and the kits, more on the keys; echoes on the lead and the FM; the drum bus a little held, the bass a
   little, ducked 6 dB; the master at 0 dB. The band demos come out at the same loudness as before (EBU R128 within
   half a dB). The whole band's peaks still go about 5 dB into the soft clip, as they did: the master takes it out.

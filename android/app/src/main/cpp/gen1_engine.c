@@ -1257,6 +1257,21 @@ int eng_style_sound(int style, int kit, uint8_t *cc, uint8_t *val)
         cc[i] = k[i], val[i] = v[i];
     return n;
 }
+int eng_style_inst_sound(int style, int inst, int lead, uint8_t *cc, uint8_t *val)
+{
+    const int kit = eng_inst_info(inst, II_OUT);
+    int i, n = eng_style_sound(style, kit, cc, val);
+    if (style < 0 || style >= GEN_NSTYLES)
+        return 0;
+    if (kit == SND_FM || kit == SND_JV)
+        cc[n] = SND_TRIM, val[n++] = 64;         /* (their programs are the style's, and even: the trim is the lead's alone) */
+    for (i = 0; lead && i < n; i++)
+        if (cc[i] == SND_TRIM) {
+            const int v = val[i] + PATCH_LEAD_LEV[style];
+            val[i] = (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v);
+        }
+    return n;
+}
 int eng_style_flair(int style, int part)
 {
     return style >= 0 && style < GEN_NSTYLES && part >= 0 && part < PS_FX - PS_FLAIR ? PATCH_STYLE[style][PS_FLAIR + part] : -1;

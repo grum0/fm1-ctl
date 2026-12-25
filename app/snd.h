@@ -76,7 +76,8 @@ enum { SND_B_ENV = 12, SND_B_ACCENT = 16, SND_B_DRIVE = 17, SND_B_WAVE = 70, SND
 /* the lead's controllers (0.12.0): the monologue's numbers, and a glide time of its own (CC 5). 0.26.0: more of its own:
  * the cutoff (74), which the monologue's CC 43 now moves around (the core's Flair, macro and wobble: 64 none, so they
  * no longer leave their own cutoff behind); a third oscillator, a 4-pole filter, how far the cutoff follows the key, a
- * glide on every note, and a trim to make sounds as loud as each other (SND_TRIM, also the basses' and the kick's) */
+ * glide on every note, and a trim to make sounds as loud as each other (SND_TRIM, also the basses' and the kick's;
+ * 0.31.0 the FM's and the JV's, per channel) */
 enum { SND_L_MOD = 1, SND_L_GLIDE = 5, SND_L_ATTACK = 16, SND_L_DECAY = 17, SND_L_LFORATE = 24, SND_L_EGINT = 25, SND_L_LFOINT = 26,
        SND_L_DRIVE = 28, SND_L_V2PITCH = 35, SND_L_V1SHAPE = 36, SND_L_V2SHAPE = 37, SND_L_V1LEVEL = 39,
        SND_L_V2LEVEL = 40, SND_L_CUTOFF = 43, SND_L_RES = 44, SND_L_V2OCT = 49, SND_L_V1WAVE = 50, SND_L_V2WAVE = 51,
@@ -365,6 +366,10 @@ void snd_mix_at(snd_t *s, const uint8_t *values, int64_t when);
 int snd_scene_at(snd_t *s, const uint8_t *values, const uint8_t (*msg)[3], int n, int64_t when);
 int snd_mix_get(const snd_t *s, int param);
 int snd_mix_default(int param);
+/* (0.31.0) a setting of a mix saved with version ver of the starting mix (1 before it was saved with one): its value, or
+ * today's starting value where it was still at that version's */
+#define SND_MIX_VER 2
+int snd_mix_saved(int param, int value, int ver);
 void snd_mix_neutral(snd_t *s);
 void snd_set_tempo(snd_t *s, int bpm10);
 /* (0.16.0, the WAV export) the settings and sounds of src into dst, silent: no voices, no queue, the effects empty.

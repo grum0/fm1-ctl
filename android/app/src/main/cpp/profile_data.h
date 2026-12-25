@@ -223,6 +223,7 @@ static const prof_cc_t PROF_CC[] = {
     {"LFO pitch depth", "LFO", "", PK_CC, 47, 0, 127, 0, 0},
     {"Mod wheel", "LFO", "", PK_CC, 1, 0, 127, 0, 0},
     {"Volume", "Mix", "", PK_CC, 7, 0, 127, 100, 0},
+    {"Level trim", "Mix", "", PK_CC, 83, 0, 127, 64, 1},
     {"Program", "Program", "Jazz Rhodes|Vinyl Rhodes|Grungy Wurly|Clav1|WahWah Clav1|B3 Sermon|House Organ|Moody Tron|Space Tron|Piano|Tron Choir|Old Lead|MKS-80 Brass|OrchestraHit|Harp|House Chord|Strings|Slow Pad|Synth Brass|Brass Section|Vibes|Choir Pad|Poly Synth|Jazz Organ|Dark Pad", PK_PC, 0, 0, 24, 0, 0},
     {"Cutoff", "Sound", "", PK_CC, 74, 0, 127, 64, 0},
     {"Resonance", "Sound", "", PK_CC, 71, 0, 127, 64, 0},
@@ -232,6 +233,7 @@ static const prof_cc_t PROF_CC[] = {
     {"Pan", "Mix", "", PK_CC, 10, 0, 127, 64, 0},
     {"Expression", "Mix", "", PK_CC, 11, 0, 127, 127, 0},
     {"Volume", "Mix", "", PK_CC, 7, 0, 127, 100, 0},
+    {"Level trim", "Mix", "", PK_CC, 83, 0, 127, 64, 1},
     {"Program", "Program", "Jazz Rhodes|Vinyl Rhodes|Grungy Wurly|Clav1|WahWah Clav1|B3 Sermon|House Organ|Moody Tron|Space Tron|Piano|Tron Choir|Old Lead|MKS-80 Brass|OrchestraHit|Harp|House Chord|Strings|Slow Pad|Synth Brass|Brass Section|Vibes|Choir Pad|Poly Synth|Jazz Organ|Dark Pad", PK_PC, 0, 0, 24, 0, 0},
     {"Cutoff", "Sound", "", PK_CC, 74, 0, 127, 64, 0},
     {"Resonance", "Sound", "", PK_CC, 71, 0, 127, 64, 0},
@@ -241,6 +243,7 @@ static const prof_cc_t PROF_CC[] = {
     {"Pan", "Mix", "", PK_CC, 10, 0, 127, 64, 0},
     {"Expression", "Mix", "", PK_CC, 11, 0, 127, 127, 0},
     {"Volume", "Mix", "", PK_CC, 7, 0, 127, 100, 0},
+    {"Level trim", "Mix", "", PK_CC, 83, 0, 127, 64, 1},
     {"Waveform", "Oscillator", "", PK_CC, 70, 0, 127, 30, 0},
     {"Sub", "Oscillator", "", PK_CC, 18, 0, 127, 90, 0},
     {"Fold", "Oscillator", "", PK_CC, 76, 0, 127, 20, 0},
@@ -268,6 +271,7 @@ static const prof_cc_t PROF_CC[] = {
     {"LFO pitch depth", "LFO", "", PK_CC, 47, 0, 127, 0, 0},
     {"Mod wheel", "LFO", "", PK_CC, 1, 0, 127, 0, 0},
     {"Volume", "Mix", "", PK_CC, 7, 0, 127, 100, 0},
+    {"Level trim", "Mix", "", PK_CC, 83, 0, 127, 64, 1},
 };
 static const prof_drum_t PROF_DRUM[] = {
     {"Kick", 36},
@@ -360,11 +364,11 @@ static const prof_t PROF[] = {
     {"gen1bass", "GEN-1 bass (built in)", "own/gen1bass.csv", 14, PV_MONO, 1, 74, 156, 9, 74, 0},
     {"gen1kick", "GEN-1 kick (built in)", "own/gen1kick.csv", 15, PV_MONO, 1, -1, 165, 9, 74, 0},
     {"gen1lead", "GEN-1 lead (built in)", "own/gen1lead.csv", 5, PV_MONO, 1, 43, 174, 34, 74, 0},
-    {"gen1fm", "GEN-1 FM (built in)", "own/gen1fm.csv", 6, PV_POLY, 1, -1, 208, 11, 74, 0},
-    {"gen1jv", "GEN-1 JV (built in)", "own/gen1jv.csv", 13, PV_POLY, 16, 74, 219, 9, 74, 0},
-    {"gen1jvb", "GEN-1 JV, 2nd part (built in)", "own/gen1jv.csv", 7, PV_POLY, 16, 74, 228, 9, 74, 0},
-    {"gen1hades", "GEN-1 Hades (built in)", "own/gen1hades.csv", 9, PV_MONO, 1, 1, 237, 16, 74, 0},
-    {"gen1fm2", "GEN-1 FM, 2nd part (built in)", "own/gen1fm.csv", 2, PV_POLY, 1, -1, 253, 11, 74, 0},
+    {"gen1fm", "GEN-1 FM (built in)", "own/gen1fm.csv", 6, PV_POLY, 1, -1, 208, 12, 74, 0},
+    {"gen1jv", "GEN-1 JV (built in)", "own/gen1jv.csv", 13, PV_POLY, 16, 74, 220, 10, 74, 0},
+    {"gen1jvb", "GEN-1 JV, 2nd part (built in)", "own/gen1jv.csv", 7, PV_POLY, 16, 74, 230, 10, 74, 0},
+    {"gen1hades", "GEN-1 Hades (built in)", "own/gen1hades.csv", 9, PV_MONO, 1, 1, 240, 16, 74, 0},
+    {"gen1fm2", "GEN-1 FM, 2nd part (built in)", "own/gen1fm.csv", 2, PV_POLY, 1, -1, 256, 12, 74, 0},
 };
 #define PROF_N 19
 
